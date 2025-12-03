@@ -1,0 +1,80 @@
+import { useRef, useEffect } from 'react';
+import { Globe, Clock, Search, Cloud } from 'lucide-react';
+import { useLayoutStore } from '../store/layoutStore';
+
+export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
+  const { addItem, toggleAddShortcut } = useLayoutStore();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [onClose]);
+
+  const handleAddWidget = (type: string, w: number, h: number, minW: number, minH: number) => {
+    const id = `${type}-${Date.now()}`;
+    addItem({
+      i: id,
+      x: 0,
+      y: Infinity,
+      w,
+      h,
+      minW,
+      minH,
+      type,
+    });
+    onClose();
+  };
+
+  return (
+    <div ref={menuRef} className="absolute top-16 right-20 z-50 w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200">
+      <div className="px-2 py-2 mb-1">
+        <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>
+      </div>
+      
+      <div className="space-y-1">
+        <button 
+          onClick={() => handleAddWidget('clock', 2, 2, 2, 2)}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Clock size={18} className="text-blue-500 group-hover:text-white/80"/>
+            <span className="text-sm">时钟</span>
+        </button>
+
+        <button 
+          onClick={() => handleAddWidget('search', 4, 1, 4, 1)}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Search size={18} className="text-purple-500 group-hover:text-white/80"/>
+            <span className="text-sm">搜索栏</span>
+        </button>
+
+        <button 
+          onClick={() => handleAddWidget('weather', 2, 2, 2, 2)}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Cloud size={18} className="text-orange-500 group-hover:text-white/80"/>
+            <span className="text-sm">天气</span>
+        </button>
+        
+        <div className="my-2 border-t border-zinc-200 dark:border-zinc-800"></div>
+        
+        <button 
+          onClick={() => {
+              toggleAddShortcut();
+              onClose();
+          }}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Globe size={18} className="text-green-500 group-hover:text-white/80"/>
+            <span className="text-sm">网页快捷方式</span>
+        </button>
+      </div>
+    </div>
+  );
+}

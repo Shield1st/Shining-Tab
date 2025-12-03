@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Nexus Tab",
+  "version": "0.1.0",
+  "description": "A modern, privacy-first new tab dashboard.",
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [],
+  "icons": {
+    "16": "vite.svg",
+    "48": "vite.svg",
+    "128": "vite.svg"
+  },
+  "action": {
+    "default_icon": {
+      "16": "vite.svg",
+      "48": "vite.svg",
+      "128": "vite.svg"
+    }
+  }
+}

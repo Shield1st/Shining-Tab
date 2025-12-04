@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
-import { Globe, Clock, Search, Cloud, Plus, Settings, ChevronRight, ExternalLink, Edit2, Trash2 } from 'lucide-react';
+import { Globe, Clock, Search, Cloud, Plus, Settings, ChevronRight, ChevronLeft, ExternalLink, Edit2, Trash2 } from 'lucide-react';
 
 export function ContextMenu() {
   const { 
@@ -13,7 +13,12 @@ export function ContextMenu() {
     setEditingWidgetId, 
     layout,
     general,
+    wallpaper,
     setPendingAddPosition,
+    nextBingWallpaper,
+    prevBingWallpaper,
+    nextUnsplashWallpaper,
+    prevUnsplashWallpaper,
   } = useLayoutStore();
   
   const [visible, setVisible] = useState(false);
@@ -225,6 +230,33 @@ export function ContextMenu() {
         </div>
 
         <div className="my-1.5 h-px bg-zinc-200 dark:bg-white/10 mx-2" />
+
+        {/* Wallpaper Controls - Bing & Unsplash */}
+        {(wallpaper.mode === 'bing' || wallpaper.mode === 'unsplash') && (
+            <>
+                <button 
+                    onClick={() => {
+                        if (wallpaper.mode === 'bing') prevBingWallpaper();
+                        if (wallpaper.mode === 'unsplash') prevUnsplashWallpaper();
+                    }}
+                    className="w-full px-3 py-2 text-left flex items-center gap-3 hover:bg-indigo-500 hover:text-white text-zinc-700 dark:text-zinc-200 text-sm transition-colors group"
+                >
+                    <ChevronLeft size={16} className="text-zinc-400 dark:text-zinc-500 group-hover:text-white/80" />
+                    <span>{wallpaper.mode === 'unsplash' ? '返回上一张' : '上一张壁纸'}</span>
+                </button>
+                <button 
+                    onClick={() => {
+                        if (wallpaper.mode === 'bing') nextBingWallpaper();
+                        if (wallpaper.mode === 'unsplash') nextUnsplashWallpaper();
+                    }}
+                    className="w-full px-3 py-2 text-left flex items-center gap-3 hover:bg-indigo-500 hover:text-white text-zinc-700 dark:text-zinc-200 text-sm transition-colors group"
+                >
+                    <ChevronRight size={16} className="text-zinc-400 dark:text-zinc-500 group-hover:text-white/80" />
+                    <span>{wallpaper.mode === 'unsplash' ? '随机切换' : '下一张壁纸'}</span>
+                </button>
+                <div className="my-1.5 h-px bg-zinc-200 dark:bg-white/10 mx-2" />
+            </>
+        )}
 
         <button 
             onClick={() => {

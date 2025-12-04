@@ -29,11 +29,21 @@ const WIDGET_NAMES: Record<string, string> = {
 
 export function GridWrapper() {
   const { layout, updateLayout, isEditMode } = useLayoutStore();
-  const [mounted, setMounted] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [animationsEnabled, setAnimationsEnabled] = useState(false);
 
   useEffect(() => {
-      const timer = setTimeout(() => setMounted(true), 500);
-      return () => clearTimeout(timer);
+      // 1. Allow RGL to mount and calculate layout while invisible (opacity-0)
+      // but with transitions DISABLED so it snaps to final position instantly.
+      const timer1 = setTimeout(() => setVisible(true), 70);
+      
+      // 2. Enable animations/transitions only after the layout is stable and visible
+      const timer2 = setTimeout(() => setAnimationsEnabled(true), 300);
+
+      return () => {
+          clearTimeout(timer1);
+          clearTimeout(timer2);
+      };
   }, []);
 
   // Apply constraints to existing layout items (fixes old data from localStorage)
@@ -92,9 +102,13 @@ export function GridWrapper() {
   };
 
   return (
-    <div className="w-full min-h-screen pb-40">
+    <div className={clsx(
+        "w-full min-h-screen pb-40", 
+        visible ? "opacity-100" : "opacity-0",
+        animationsEnabled && "app-loaded"
+    )}>
       <ResponsiveGridLayout
-        className={clsx("layout", !mounted && "disable-transitions")}
+        className={clsx("layout", !animationsEnabled && "disable-transitions")}
         layouts={layouts}
         // Fix: Make 'lg' breakpoint much smaller to ensure we stay in 12-col mode on most desktops/laptops
         breakpoints={{ lg: 900, md: 800, sm: 768, xs: 480, xxs: 0 }}

@@ -57,9 +57,9 @@ export function SearchWidget() {
             className={`
                 relative flex items-center w-full
                 rounded-full
-                transition-colors duration-300 ease-out
                 border
                 backdrop-blur-xl
+                widget-transition-colors
                 
                 ${isFocused 
                     ? 'bg-white dark:bg-zinc-900 border-indigo-500 dark:border-indigo-400' 

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import storage from '../utils/storage';
+import { UNSPLASH_IMAGES } from '../config/wallpapers';
 
 export interface LayoutItem {
   i: string;
@@ -15,13 +16,43 @@ export interface LayoutItem {
 }
 
 export interface WallpaperConfig {
-  type: 'preset' | 'custom' | 'bing';
-  value: string;
+  mode: 'preset' | 'bing' | 'unsplash' | 'local';
+  // Common props
+  presetId?: string;
+  // Bing props
+  bingIndex?: number;
+  // Unsplash props
+  unsplashId?: string; // ID from UNSPLASH_IMAGES
+  // Local props
+  localTimestamp?: number; // Timestamp of upload to force refresh
 }
+
+export interface WallpaperDefinition {
+  id: string;
+  name: string;
+  type: 'preset';
+  value: string;
+  isDark: boolean;
+}
+
+export const AVAILABLE_PRESETS: WallpaperDefinition[] = [
+  { id: 'mesh-light', name: '棉花糖', type: 'preset', value: 'mesh-light', isDark: false },
+  { id: 'mesh-dark', name: '午夜', type: 'preset', value: 'mesh-dark', isDark: true },
+  { id: 'gradient-blue', name: '深海', type: 'preset', value: 'gradient-blue', isDark: true },
+  { id: 'gradient-purple', name: '星云', type: 'preset', value: 'gradient-purple', isDark: true },
+  { id: 'solid-gray', name: '极简灰', type: 'preset', value: 'solid-gray', isDark: false },
+];
 
 export interface GeneralConfig {
   searchEngine: 'google' | 'bing' | 'baidu' | 'duckduckgo';
   openInNewTab: boolean;
+}
+
+interface BingImageItem {
+  startdate: string;
+  fullUrl: string;
+  base64: string;
+  copyright: string;
 }
 
 interface LayoutState {
@@ -32,8 +63,14 @@ interface LayoutState {
   contextMenuTargetId: string | null;
   editingWidgetId: string | null;
   pendingAddPosition: { x: number; y: number } | null;
+  
+  // Wallpaper State
   wallpaper: WallpaperConfig;
+  bingCache: BingImageItem[]; // Array of last 8 days
+  unsplashHistory: string[]; // Array of past Unsplash IDs (max 10)
+  
   general: GeneralConfig;
+  
   updateLayout: (newLayout: LayoutItem[]) => void;
   toggleEditMode: () => void;
   toggleSettings: () => void;
@@ -45,7 +82,28 @@ interface LayoutState {
   editItem: (id: string, data: any) => void;
   removeItem: (id: string) => void;
   updateItemData: (id: string, data: any) => void;
-  setWallpaper: (config: WallpaperConfig) => void;
+  
+  // Wallpaper Actions
+  setWallpaperMode: (mode: 'preset' | 'bing' | 'unsplash' | 'local') => void;
+  setPreset: (id: string) => void;
+  
+  // Bing Actions
+  fetchBingWallpaper: () => Promise<void>;
+  nextBingWallpaper: () => void;
+  prevBingWallpaper: () => void;
+  
+  // Unsplash Actions
+  setUnsplashId: (id: string) => void;
+  nextUnsplashWallpaper: () => void;
+  prevUnsplashWallpaper: () => void;
+
+  // Local Actions
+  notifyLocalWallpaperChanged: () => void;
+  
+  // System Actions
+  hasHydrated: boolean;
+  setHydrated: (state: boolean) => void;
+
   setGeneralConfig: (config: Partial<GeneralConfig>) => void;
 }
 
@@ -94,8 +152,20 @@ export const useLayoutStore = create<LayoutState>()(
       contextMenuTargetId: null,
       editingWidgetId: null,
       pendingAddPosition: null,
-      wallpaper: { type: 'preset', value: 'mesh-light' },
+      
+      // Initial State
+      wallpaper: { 
+          mode: 'preset', 
+          presetId: 'mesh-light',
+          bingIndex: 0,
+          unsplashId: 'nature-1',
+      },
+      bingCache: [],
+      unsplashHistory: [],
+      hasHydrated: false,
+      
       general: { searchEngine: 'google', openInNewTab: true },
+      
       updateLayout: (newLayout) => set({ layout: newLayout }),
       toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
@@ -107,18 +177,11 @@ export const useLayoutStore = create<LayoutState>()(
       addItem: (item) => {
         const { layout } = get();
         let newItem = { ...item };
-        
-        // If x/y are NOT provided (or Infinity), find best spot
         if (item.x === Infinity || item.y === Infinity) {
             const { x, y } = findFirstAvailablePosition(layout, item.w, item.h);
             newItem.x = x;
             newItem.y = y;
-        } else {
-            // If explicit pos provided, check collision. If collides, we might want to push items or just fail?
-            // Grid layout usually handles pushing if we add it. But for simplicity, we just add it.
-            // React-grid-layout will handle the reflow if we just add it to the array.
         }
-        
         set({ layout: [...layout, newItem] });
       },
 
@@ -138,12 +201,143 @@ export const useLayoutStore = create<LayoutState>()(
           ),
         })),
         
-      setWallpaper: (config) => set({ wallpaper: config }),
+      setWallpaperMode: (mode) => set((state) => ({ wallpaper: { ...state.wallpaper, mode } })),
+      
+      setPreset: (id) => set((state) => ({ wallpaper: { ...state.wallpaper, mode: 'preset', presetId: id } })),
+
+      nextBingWallpaper: () => set((state) => {
+          const maxIndex = state.bingCache.length - 1;
+          if (maxIndex < 0) return {};
+          const newIndex = (state.wallpaper.bingIndex! + 1) % (maxIndex + 1);
+          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
+      }),
+
+      prevBingWallpaper: () => set((state) => {
+          const maxIndex = state.bingCache.length - 1;
+          if (maxIndex < 0) return {};
+          const newIndex = (state.wallpaper.bingIndex! - 1 + (maxIndex + 1)) % (maxIndex + 1);
+          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
+      }),
+
+      fetchBingWallpaper: async () => {
+        const { bingCache } = get();
+        const today = new Date().toISOString().split('T')[0];
+        
+        if (bingCache.length > 0 && bingCache[0].startdate === today.replace(/-/g, '')) {
+            return;
+        }
+
+        try {
+            const res = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
+            const json = await res.json();
+            const images = json.images;
+            
+            const newCache: BingImageItem[] = [];
+
+            for (const img of images) {
+                const fullUrl = `https://cn.bing.com${img.url}`;
+                const existing = bingCache.find(c => c.startdate === img.startdate);
+                
+                if (existing && existing.base64) {
+                    newCache.push(existing);
+                } else {
+                    try {
+                        const imageRes = await fetch(fullUrl);
+                        const blob = await imageRes.blob();
+                        const base64 = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onloadend = () => resolve(reader.result as string);
+                            reader.onerror = reject;
+                            reader.readAsDataURL(blob);
+                        });
+                        
+                        newCache.push({
+                            startdate: img.startdate,
+                            fullUrl,
+                            base64,
+                            copyright: img.copyright
+                        });
+                    } catch (e) {
+                        console.error('Failed to load image', fullUrl, e);
+                    }
+                }
+            }
+            
+            set({ bingCache: newCache });
+            
+        } catch (error) {
+            console.error('Failed to fetch Bing wallpaper list:', error);
+        }
+      },
+
+      setUnsplashId: (id) => set((state) => {
+          // Add current to history if different
+          const currentId = state.wallpaper.unsplashId;
+          let newHistory = state.unsplashHistory;
+          
+          if (currentId && currentId !== id) {
+              // Add to history, max 10
+              newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
+          }
+
+          return { 
+              wallpaper: { ...state.wallpaper, unsplashId: id },
+              unsplashHistory: newHistory
+          };
+      }),
+
+      nextUnsplashWallpaper: () => set((state) => {
+          // Randomly pick one that is NOT the current one
+          const currentId = state.wallpaper.unsplashId;
+          let available = UNSPLASH_IMAGES.filter(img => img.id !== currentId);
+          if (available.length === 0) available = UNSPLASH_IMAGES; // Should not happen with enough images
+          
+          const randomImg = available[Math.floor(Math.random() * available.length)];
+          
+          // Add current to history
+          let newHistory = state.unsplashHistory;
+          if (currentId) {
+               newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
+          }
+
+          return {
+              wallpaper: { ...state.wallpaper, unsplashId: randomImg.id },
+              unsplashHistory: newHistory
+          };
+      }),
+
+      prevUnsplashWallpaper: () => set((state) => {
+          if (state.unsplashHistory.length === 0) return {};
+          
+          const [prevId, ...restHistory] = state.unsplashHistory;
+          
+          // If we go back, should we delete the cached image of the current one?
+          // For now, let's keep it simple. Browser cache handles HTTP images.
+          // If we implement IDB caching for Unsplash later, we'd manage it here.
+          
+          return {
+              wallpaper: { ...state.wallpaper, unsplashId: prevId },
+              unsplashHistory: restHistory
+          };
+      }),
+
+      notifyLocalWallpaperChanged: () => set((state) => ({
+          wallpaper: {
+              ...state.wallpaper,
+              localTimestamp: Date.now()
+          }
+      })),
+      
+      setHydrated: (hasHydrated) => set({ hasHydrated }),
+
       setGeneralConfig: (config) => set((state) => ({ general: { ...state.general, ...config } })),
     }),
     {
       name: 'nexus-layout-storage',
       storage: createJSONStorage(() => storage),
+      onRehydrateStorage: () => (state) => {
+          state?.setHydrated(true);
+      }
     }
   )
 );

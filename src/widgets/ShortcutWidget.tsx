@@ -17,15 +17,12 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
   const getFaviconUrl = (siteUrl: string) => {
     if (!siteUrl) return null;
     try {
-      // Use t2.gstatic.com for better high-res icons
       return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(siteUrl)}&size=128`;
     } catch (e) {
       return null;
     }
   };
 
-  // Priority: 1. Base64/Stored Icon 2. Custom URL 3. Google API
-  // We assume data.icon might store the base64 string in the future
   const favicon = (data as any).base64Icon || iconUrl || getFaviconUrl(url);
 
   const handleClick = (e: React.MouseEvent) => {
@@ -58,14 +55,15 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
           />
         ) : null}
         <Globe 
-          className={`w-10 h-10 text-zinc-400 dark:text-zinc-500 ${favicon ? 'hidden' : ''}`} 
+          className={`w-10 h-10 text-zinc-600 dark:text-zinc-300 opacity-80 ${favicon ? 'hidden' : ''}`} 
         />
       </div>
       
-      {/* Title */}
-      <div className="px-2 py-1 rounded-md transition-colors group-hover:bg-white/20 dark:group-hover:bg-black/20">
+      {/* Title Container with Auto-Glass Effect */}
+      {/* Always visible semi-transparent background for better legibility, enhances on hover */}
+      <div className="px-3 py-1 rounded-full bg-white/40 dark:bg-black/30 backdrop-blur-md border border-white/20 shadow-sm group-hover:bg-white/60 dark:group-hover:bg-black/50 group-hover:scale-105 widget-transition-all">
         <span 
-          className="text-xs font-medium truncate max-w-[100%] text-center text-zinc-700 dark:text-zinc-200 block leading-tight shadow-black/5 drop-shadow-sm"
+          className="text-[11px] font-medium truncate max-w-[80px] text-center text-zinc-800 dark:text-white block leading-tight"
         >
           {title}
         </span>

@@ -50,4 +50,16 @@
   .disable-transitions .react-grid-item {
     transition: none !important;
   }
+
+  /* Delayed Transition Activation for Widgets */
+  /* Transitions are ONLY enabled when the parent has .app-loaded class */
+  .app-loaded .widget-transition-all {
+    transition: all 0.2s ease-out;
+  }
+  
+  .app-loaded .widget-transition-colors {
+    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    transition-duration: 300ms;
+  }
 }

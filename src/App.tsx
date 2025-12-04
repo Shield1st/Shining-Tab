@@ -1,21 +1,111 @@
 import { Settings, Check, Edit2, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { GridWrapper } from './layout/GridWrapper';
-import { useLayoutStore } from './store/layoutStore';
+import { useLayoutStore, AVAILABLE_PRESETS } from './store/layoutStore';
+import { UNSPLASH_IMAGES } from './config/wallpapers';
 import { SettingsPanel } from './components/SettingsPanel';
 import { AddWidgetMenu } from './components/AddWidgetMenu';
 import { ContextMenu } from './components/ContextMenu';
 import { AddShortcutModal } from './components/AddShortcutModal';
+import { getImage } from './utils/imageStorage';
 import clsx from 'clsx';
 
 function App() {
-  const { isEditMode, toggleEditMode, toggleSettings, wallpaper } = useLayoutStore();
+  const { isEditMode, toggleEditMode, toggleSettings, wallpaper, bingCache, fetchBingWallpaper, hasHydrated } = useLayoutStore();
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
+
+  // Hydration Lock - Prevent FOUC
+  const [isReady, setIsReady] = useState(false);
+  useEffect(() => {
+      if (hasHydrated) {
+          setIsReady(true);
+      }
+  }, [hasHydrated]);
+
+  // Effect to fetch Bing wallpaper
+  useEffect(() => {
+      if (wallpaper.mode === 'bing') {
+          fetchBingWallpaper();
+      }
+  }, [wallpaper.mode, fetchBingWallpaper]);
+
+  // Effect to load local image from IDB
+  useEffect(() => {
+      if (wallpaper.mode === 'local') {
+          const loadLocal = async () => {
+              try {
+                  const blob = await getImage('local-wallpaper');
+                  if (blob) {
+                      const url = URL.createObjectURL(blob);
+                      setLocalImageUrl(url);
+                      return () => URL.revokeObjectURL(url);
+                  } else {
+                      setLocalImageUrl(null);
+                  }
+              } catch (e) {
+                  console.error('Failed to load local wallpaper', e);
+              }
+          };
+          loadLocal();
+      }
+  }, [wallpaper.mode, wallpaper.localTimestamp]); // Re-run when timestamp updates
 
   // Render background based on wallpaper config
   const renderBackground = () => {
-    if (wallpaper.type === 'preset') {
-        switch (wallpaper.value) {
+    if (wallpaper.mode === 'bing') {
+        const currentBing = bingCache[wallpaper.bingIndex || 0] || bingCache[0];
+        if (currentBing) {
+             return (
+                <>
+                    <div 
+                        className="fixed inset-0 z-[-10] bg-cover bg-center transition-opacity duration-700"
+                        style={{ backgroundImage: `url(${currentBing.base64 || currentBing.fullUrl})` }}
+                    />
+                    <div className="fixed inset-0 z-[-9] bg-black/20" />
+                    <div className="fixed bottom-4 right-4 z-[-9] text-white/80 text-xs bg-black/30 px-3 py-1.5 rounded-full backdrop-blur-md shadow-sm">
+                        {currentBing.copyright}
+                    </div>
+                </>
+            );
+        }
+        return <div className="fixed inset-0 z-[-10] bg-black" />;
+    }
+
+    if (wallpaper.mode === 'unsplash') {
+        const currentImg = UNSPLASH_IMAGES.find(img => img.id === wallpaper.unsplashId) || UNSPLASH_IMAGES[0];
+        return (
+            <>
+                <div 
+                    className="fixed inset-0 z-[-10] bg-cover bg-center transition-opacity duration-700"
+                    style={{ backgroundImage: `url(${currentImg.fullUrl})` }}
+                />
+                <div className="fixed inset-0 z-[-9] bg-black/20" />
+                {/* Credit Author */}
+                <div className="fixed bottom-4 right-4 z-[-9] text-white/80 text-xs bg-black/30 px-3 py-1.5 rounded-full backdrop-blur-md shadow-sm">
+                    Photo by {currentImg.author} / Unsplash
+                </div>
+            </>
+        );
+    }
+
+    if (wallpaper.mode === 'local') {
+        if (localImageUrl) {
+            return (
+                <>
+                    <div 
+                        className="fixed inset-0 z-[-10] bg-cover bg-center transition-opacity duration-700"
+                        style={{ backgroundImage: `url(${localImageUrl})` }}
+                    />
+                    <div className="fixed inset-0 z-[-9] bg-black/20" />
+                </>
+            );
+        }
+        return <div className="fixed inset-0 z-[-10] bg-zinc-900 flex items-center justify-center text-white/20">No Image Selected</div>;
+    }
+
+    if (wallpaper.mode === 'preset') {
+        switch (wallpaper.presetId) {
             case 'mesh-dark':
                 return (
                     <div className="fixed inset-0 z-[-10] bg-[#0f172a]">
@@ -45,7 +135,19 @@ function App() {
     return null;
   };
 
-  const isDarkBg = wallpaper.value === 'mesh-dark' || wallpaper.value.includes('gradient') || wallpaper.value === 'solid-dark';
+  // Determine theme
+  let isDarkBg = false;
+  if (wallpaper.mode === 'bing' || wallpaper.mode === 'unsplash' || wallpaper.mode === 'local') {
+      isDarkBg = true; // Always dark mode (white text) for images
+  } else {
+      const currentPreset = AVAILABLE_PRESETS.find(w => w.id === wallpaper.presetId);
+      isDarkBg = currentPreset ? currentPreset.isDark : false;
+  }
+
+  // Show nothing or loader until hydrated
+  if (!isReady) {
+      return <div className="min-h-screen bg-zinc-50 dark:bg-zinc-900 transition-colors" />;
+  }
 
   return (
     <div className={clsx(
@@ -83,8 +185,8 @@ function App() {
             </>
           )}
           
-          {/* Action Buttons Group */}
-          <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md p-1 rounded-full border border-white/20 shadow-sm">
+          {/* Action Buttons Group - Improved Visibility */}
+          <div className="flex items-center gap-2 bg-white/60 dark:bg-black/40 backdrop-blur-xl p-1 rounded-full border border-white/40 dark:border-white/10 shadow-md">
             {/* Edit Mode Toggle */}
             <button
               onClick={toggleEditMode}
@@ -92,7 +194,7 @@ function App() {
                 "p-2.5 rounded-full transition-all active:scale-95",
                 isEditMode 
                   ? "bg-white text-indigo-600 shadow-sm" 
-                  : "hover:bg-white/20 text-zinc-600 dark:text-zinc-300"
+                  : "hover:bg-black/5 dark:hover:bg-white/10 text-zinc-700 dark:text-zinc-200"
               )}
               title={isEditMode ? "Done" : "Edit Layout"}
             >
@@ -102,7 +204,7 @@ function App() {
             {/* Settings Button */}
             <button 
               onClick={toggleSettings}
-              className="p-2.5 rounded-full hover:bg-white/20 text-zinc-600 dark:text-zinc-300 transition-all active:scale-95"
+              className="p-2.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-zinc-700 dark:text-zinc-200 transition-all active:scale-95"
               title="Settings"
             >
               <Settings size={18} />

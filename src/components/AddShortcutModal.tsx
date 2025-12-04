@@ -6,6 +6,8 @@ export function AddShortcutModal() {
   const { isAddShortcutOpen, toggleAddShortcut, addItem, editItem, editingWidgetId, setEditingWidgetId, layout, pendingAddPosition, setPendingAddPosition } = useLayoutStore();
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
+  const [base64Icon, setBase64Icon] = useState<string>('');
+  const [isFetching, setIsFetching] = useState(false);
 
   useEffect(() => {
     if (isAddShortcutOpen) {
@@ -14,11 +16,12 @@ export function AddShortcutModal() {
             if (item && item.data) {
                 setUrlInput(item.data.url || '');
                 setTitleInput(item.data.title || '');
+                setBase64Icon(item.data.base64Icon || '');
             }
         } else {
-            // Reset fields when opening new
             setUrlInput('');
             setTitleInput('');
+            setBase64Icon('');
         }
     }
   }, [isAddShortcutOpen, editingWidgetId, layout]);
@@ -26,7 +29,8 @@ export function AddShortcutModal() {
   const handleClose = () => {
       toggleAddShortcut();
       setEditingWidgetId(null);
-      setPendingAddPosition(null); // Clear pending position
+      setPendingAddPosition(null);
+      setIsFetching(false);
   };
 
   const handleAddShortcut = (e: React.FormEvent) => {
@@ -40,50 +44,93 @@ export function AddShortcutModal() {
 
     const title = titleInput || new URL(finalUrl).hostname.replace(/^www\./, '');
 
+    const widgetData = {
+        title: title,
+        url: finalUrl,
+        base64Icon: base64Icon || undefined // Save the cached icon
+    };
+
     if (editingWidgetId) {
-        editItem(editingWidgetId, {
-            title: title,
-            url: finalUrl
-        });
+        editItem(editingWidgetId, widgetData);
     } else {
         const id = `shortcut-${Date.now()}`;
         addItem({
             i: id,
-            x: pendingAddPosition?.x ?? Infinity, // Use pending position or auto
-            y: pendingAddPosition?.y ?? Infinity, // Use pending position or auto
+            x: pendingAddPosition?.x ?? Infinity,
+            y: pendingAddPosition?.y ?? Infinity,
             w: 1,
             h: 1,
             minW: 1,
             minH: 1,
             type: 'shortcut',
-            data: {
-                title: title,
-                url: finalUrl
-            },
+            data: widgetData,
         });
     }
     handleClose();
   };
 
+  const fetchMetadata = async (url: string) => {
+      if (!url) return;
+      
+      let targetUrl = url;
+      if (!/^https?:\/\//i.test(targetUrl)) {
+          targetUrl = 'https://' + targetUrl;
+      }
+
+      setIsFetching(true);
+      
+      try {
+          // 1. Fetch Icon (Convert to Base64 for caching)
+          // Using Google's t2 service which is CORS-friendly usually
+          const iconUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetUrl)}&size=128`;
+          try {
+              const iconRes = await fetch(iconUrl);
+              const blob = await iconRes.blob();
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                  if (typeof reader.result === 'string') {
+                      setBase64Icon(reader.result);
+                  }
+              };
+              reader.readAsDataURL(blob);
+          } catch (e) {
+              console.warn("Icon fetch failed", e);
+          }
+
+          // 2. Fetch Title (Best Effort)
+          if (!titleInput) {
+             try {
+                 // Note: fetching external HTML might fail CORS if not in extension background
+                 // But we try anyway.
+                 const res = await fetch(targetUrl);
+                 const text = await res.text();
+                 const doc = new DOMParser().parseFromString(text, 'text/html');
+                 if (doc.title) {
+                     setTitleInput(doc.title);
+                 } else {
+                     throw new Error("No title tag");
+                 }
+             } catch (e) {
+                 // Fallback to hostname
+                 try {
+                    const hostname = new URL(targetUrl).hostname;
+                    const parts = hostname.split('.');
+                    let name = parts[0];
+                    if (name === 'www' && parts.length > 1) name = parts[1];
+                    name = name.charAt(0).toUpperCase() + name.slice(1);
+                    setTitleInput(name);
+                 } catch {}
+             }
+          }
+
+      } finally {
+          setIsFetching(false);
+      }
+  };
+
   const handleUrlBlur = () => {
       if (!urlInput) return;
-      if (!titleInput) {
-          try {
-              let tempUrl = urlInput;
-              if (!/^https?:\/\//i.test(tempUrl)) {
-                  tempUrl = 'https://' + tempUrl;
-              }
-              const hostname = new URL(tempUrl).hostname;
-              const parts = hostname.split('.');
-              let name = parts[0];
-              if (name === 'www' && parts.length > 1) name = parts[1];
-              
-              name = name.charAt(0).toUpperCase() + name.slice(1);
-              setTitleInput(name);
-          } catch (e) {
-              // Ignore invalid URLs during typing
-          }
-      }
+      fetchMetadata(urlInput);
   };
 
   if (!isAddShortcutOpen) return null;
@@ -105,25 +152,39 @@ export function AddShortcutModal() {
         <form onSubmit={handleAddShortcut} className="space-y-4">
             <div>
                 <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">网址链接 (URL)</label>
-                <input 
-                    autoFocus
-                    type="text" 
-                    placeholder="例如: bilibili.com" 
-                    className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    onBlur={handleUrlBlur}
-                />
+                <div className="relative">
+                    <input 
+                        autoFocus
+                        type="text" 
+                        placeholder="例如: bilibili.com" 
+                        className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
+                        value={urlInput}
+                        onChange={(e) => setUrlInput(e.target.value)}
+                        onBlur={handleUrlBlur}
+                    />
+                    {isFetching && (
+                        <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                            <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                        </div>
+                    )}
+                </div>
             </div>
-            <div>
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">标题 (可选)</label>
-                <input 
-                    type="text" 
-                    placeholder="我的网站" 
-                    className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
-                    value={titleInput}
-                    onChange={(e) => setTitleInput(e.target.value)}
-                />
+            <div className="flex gap-4 items-end">
+                <div className="flex-1">
+                    <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">标题 (可选)</label>
+                    <input 
+                        type="text" 
+                        placeholder="网站标题" 
+                        className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
+                        value={titleInput}
+                        onChange={(e) => setTitleInput(e.target.value)}
+                    />
+                </div>
+                {base64Icon && (
+                    <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shrink-0">
+                        <img src={base64Icon} alt="Icon" className="w-6 h-6 object-contain" />
+                    </div>
+                )}
             </div>
             <button 
                 type="submit"

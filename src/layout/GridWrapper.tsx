@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Responsive, WidthProvider } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -29,6 +29,12 @@ const WIDGET_NAMES: Record<string, string> = {
 
 export function GridWrapper() {
   const { layout, updateLayout, isEditMode } = useLayoutStore();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+      const timer = setTimeout(() => setMounted(true), 500);
+      return () => clearTimeout(timer);
+  }, []);
 
   // Apply constraints to existing layout items (fixes old data from localStorage)
   const constrainedLayout = useMemo(() => {
@@ -88,7 +94,7 @@ export function GridWrapper() {
   return (
     <div className="w-full min-h-screen pb-40">
       <ResponsiveGridLayout
-        className="layout"
+        className={clsx("layout", !mounted && "disable-transitions")}
         layouts={layouts}
         // Fix: Make 'lg' breakpoint much smaller to ensure we stay in 12-col mode on most desktops/laptops
         breakpoints={{ lg: 900, md: 800, sm: 768, xs: 480, xxs: 0 }}
@@ -110,9 +116,9 @@ export function GridWrapper() {
                id={item.i} 
                title={isEditMode ? (WIDGET_NAMES[item.type] || item.type.toUpperCase()) : undefined}
                // Custom styling: Force transparency for 'shortcut' and 'search'
-               // Remove overflow-hidden for shortcuts so hover scaling isn't clipped
+               // Disable container hover scale for these types as they handle their own animations
                className={clsx(
-                 (item.type === 'shortcut' || item.type === 'search') && '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none',
+                 (item.type === 'shortcut' || item.type === 'search') && '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
                  item.type === 'shortcut' && '!overflow-visible'
                )}
              >

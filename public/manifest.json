@@ -10,7 +10,10 @@
     "storage",
     "unlimitedStorage"
   ],
-  "host_permissions": [],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "icons": {
     "16": "vite.svg",
     "48": "vite.svg",

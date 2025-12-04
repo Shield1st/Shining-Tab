@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
+import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
 import { forwardRef, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -35,11 +36,6 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     };
 
     const handleContextMenu = () => {
-        // e.preventDefault is handled by global listener usually, but we need to ensure we set the target
-        // The global listener in ContextMenu.tsx captures the event. 
-        // However, we need to tell the store *which* item was clicked.
-        // Since ContextMenu listens on `document`, it will fire. 
-        // We can set the ID here.
         setContextMenuTargetId(id);
     };
 
@@ -62,22 +58,22 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             handlePointerUp();
             onTouchEnd?.(e);
         }}
-        className={clsx(
-          // Base styles
-          'group relative rounded-[2rem] transition-all duration-300 ease-out',
-          // Default overflow hidden, but can be overridden with !overflow-visible
-          'overflow-hidden', 
-          // Light Mode Glass effect (Adaptive)
-          // Light: More opaque white, dark text context
-          // Dark: More transparent black, white text context
-          'bg-white/40 dark:bg-black/20 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
-          
-          // Hover effect (only when not editing)
-          !isEditMode && 'hover:bg-white/60 dark:hover:bg-black/30 hover:scale-[1.02] hover:shadow-2xl transition-all duration-300',
-          
-          // Edit mode styles
-          isEditMode && 'animate-pulse ring-2 ring-indigo-500/50 cursor-grab active:cursor-grabbing z-50',
-          className
+        className={twMerge(
+          clsx(
+            // Base styles
+            'group relative rounded-[2rem] transition-[transform,background-color,border-color,box-shadow,opacity] duration-300 ease-out',
+            // Default overflow hidden
+            'overflow-hidden', 
+            // Light Mode Glass effect (Adaptive)
+            'bg-white/40 dark:bg-black/20 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
+            
+            // Hover effect (only when not editing)
+            !isEditMode && 'hover:bg-white/60 dark:hover:bg-black/30 hover:scale-[1.02] hover:shadow-2xl',
+            
+            // Edit mode styles
+            isEditMode && 'animate-pulse ring-2 ring-indigo-500/50 cursor-grab active:cursor-grabbing z-50',
+            className
+          )
         )}
         {...props}
       >

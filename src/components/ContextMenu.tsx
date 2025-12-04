@@ -27,13 +27,28 @@ export function ContextMenu() {
 
     useEffect(() => {
         const handleContextMenu = (e: MouseEvent) => {
+            const target = e.target as HTMLElement;
+
+            // Don't show custom context menu in these cases:
+            // 1. Inside input/textarea (allow paste)
+            // 2. Inside dialogs (settings, add shortcut modal, delete page dialog)
+            // 3. Inside elements with data-no-context-menu attribute
+            const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+            const isInDialog = target.closest('[role="dialog"]') ||
+                target.closest('.fixed.inset-0') || // Modals use this pattern
+                target.closest('[data-no-context-menu]');
+
+            if (isInput || isInDialog) {
+                // Let the browser handle the default context menu
+                return;
+            }
+
             e.preventDefault();
             setVisible(true);
             const x = Math.min(e.clientX, window.innerWidth - 220);
             const y = Math.min(e.clientY, window.innerHeight - 200);
             setPosition({ x, y });
 
-            const target = e.target as HTMLElement;
             const widgetEl = target.closest('.react-grid-item');
             if (!widgetEl) {
                 setContextMenuTargetId(null);
@@ -242,7 +257,7 @@ export function ContextMenu() {
                         className="w-full px-3 py-2 text-left flex items-center gap-3 hover:bg-indigo-500 hover:text-white text-zinc-700 dark:text-zinc-200 text-sm transition-colors group"
                     >
                         <ChevronLeft size={16} className="text-zinc-400 dark:text-zinc-500 group-hover:text-white/80" />
-                        <span>{wallpaper.mode === 'unsplash' ? '返回上一张' : '上一张壁纸'}</span>
+                        <span>上一张壁纸</span>
                     </button>
                     <button
                         onClick={() => {
@@ -252,7 +267,7 @@ export function ContextMenu() {
                         className="w-full px-3 py-2 text-left flex items-center gap-3 hover:bg-indigo-500 hover:text-white text-zinc-700 dark:text-zinc-200 text-sm transition-colors group"
                     >
                         <ChevronRight size={16} className="text-zinc-400 dark:text-zinc-500 group-hover:text-white/80" />
-                        <span>{wallpaper.mode === 'unsplash' ? '随机切换' : '下一张壁纸'}</span>
+                        <span>下一张壁纸</span>
                     </button>
                     <div className="my-1.5 h-px bg-zinc-200 dark:bg-white/10 mx-2" />
                 </>

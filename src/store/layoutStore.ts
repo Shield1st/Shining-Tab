@@ -428,10 +428,10 @@ export const useLayoutStore = create<LayoutState>()(
 
       nextUnsplashWallpaper: () => set((state) => {
         const currentId = state.wallpaper.unsplashId;
-        let available = UNSPLASH_IMAGES.filter(img => img.id !== currentId);
-        if (available.length === 0) available = UNSPLASH_IMAGES;
-
-        const randomImg = available[Math.floor(Math.random() * available.length)];
+        // Find current index and get next in order (sequential, not random)
+        const currentIndex = UNSPLASH_IMAGES.findIndex(img => img.id === currentId);
+        const nextIndex = (currentIndex + 1) % UNSPLASH_IMAGES.length;
+        const nextImg = UNSPLASH_IMAGES[nextIndex];
 
         let newHistory = state.unsplashHistory;
         if (currentId) {
@@ -439,7 +439,7 @@ export const useLayoutStore = create<LayoutState>()(
         }
 
         return {
-          wallpaper: { ...state.wallpaper, unsplashId: randomImg.id },
+          wallpaper: { ...state.wallpaper, unsplashId: nextImg.id },
           unsplashHistory: newHistory
         };
       }),

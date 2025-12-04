@@ -43,27 +43,27 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
       <div className="relative mb-2 transition-transform duration-300 group-hover:scale-105">
         {/* Icon Container */}
         {favicon ? (
-          <img 
-            src={favicon} 
-            alt={title} 
+          <img
+            src={favicon}
+            alt={title}
             loading="lazy"
             className="w-12 h-12 object-contain drop-shadow-md"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = 'none';
               (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
-            }} 
+            }}
           />
         ) : null}
-        <Globe 
-          className={`w-10 h-10 text-zinc-600 dark:text-zinc-300 opacity-80 ${favicon ? 'hidden' : ''}`} 
+        <Globe
+          className={`w-10 h-10 text-zinc-600 dark:text-zinc-300 opacity-80 ${favicon ? 'hidden' : ''}`}
         />
       </div>
-      
-      {/* Title Container with Auto-Glass Effect */}
-      {/* Always visible semi-transparent background for better legibility, enhances on hover */}
-      <div className="px-3 py-1 rounded-full bg-white/40 dark:bg-black/30 backdrop-blur-md border border-white/20 shadow-sm group-hover:bg-white/60 dark:group-hover:bg-black/50 group-hover:scale-105 widget-transition-all">
-        <span 
+
+      {/* Title Container with Glass Effect - restored original max-width */}
+      <div className="px-3 py-1 rounded-full bg-white/40 dark:bg-black/30 backdrop-blur-md border border-white/20 shadow-sm group-hover:bg-white/60 dark:group-hover:bg-black/50 group-hover:scale-105 transition-all">
+        <span
           className="text-[11px] font-medium truncate max-w-[80px] text-center text-zinc-800 dark:text-white block leading-tight"
+          title={title}
         >
           {title}
         </span>

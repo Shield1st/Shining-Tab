@@ -11,20 +11,17 @@ export interface LayoutItem {
   h: number;
   minW?: number;
   minH?: number;
-  type: string; // 'clock' | 'search' | 'weather' | 'shortcut' | ...
-  data?: any; // Generic container for widget specific data (e.g. { url: '...', title: '...' })
+  type: string;
+  data?: any;
+  pinned?: boolean;  // Widget appears on all pages
 }
 
 export interface WallpaperConfig {
   mode: 'preset' | 'bing' | 'unsplash' | 'local';
-  // Common props
   presetId?: string;
-  // Bing props
   bingIndex?: number;
-  // Unsplash props
-  unsplashId?: string; // ID from UNSPLASH_IMAGES
-  // Local props
-  localTimestamp?: number; // Timestamp of upload to force refresh
+  unsplashId?: string;
+  localTimestamp?: number;
 }
 
 export interface WallpaperDefinition {
@@ -55,22 +52,29 @@ interface BingImageItem {
   copyright: string;
 }
 
+export const MAX_PAGES = 5;
+
 interface LayoutState {
-  layout: LayoutItem[];
+  // Multi-page layout
+  pages: LayoutItem[][];
+  currentPage: number;
+
   isEditMode: boolean;
   isSettingsOpen: boolean;
   isAddShortcutOpen: boolean;
+  isDeletePageDialogOpen: boolean;
   contextMenuTargetId: string | null;
   editingWidgetId: string | null;
   pendingAddPosition: { x: number; y: number } | null;
-  
+
   // Wallpaper State
   wallpaper: WallpaperConfig;
-  bingCache: BingImageItem[]; // Array of last 8 days
-  unsplashHistory: string[]; // Array of past Unsplash IDs (max 10)
-  
+  bingCache: BingImageItem[];
+  unsplashHistory: string[];
+
   general: GeneralConfig;
-  
+
+  // Layout Actions
   updateLayout: (newLayout: LayoutItem[]) => void;
   toggleEditMode: () => void;
   toggleSettings: () => void;
@@ -82,28 +86,30 @@ interface LayoutState {
   editItem: (id: string, data: any) => void;
   removeItem: (id: string) => void;
   updateItemData: (id: string, data: any) => void;
-  
+
+  // Page Actions
+  setCurrentPage: (page: number) => void;
+  addPage: () => void;
+  removePage: (pageIndex: number) => void;
+  toggleDeletePageDialog: () => void;
+  togglePinned: (itemId: string) => void;
+  getVisibleLayout: () => LayoutItem[];
+  hasNonPinnedItems: (pageIndex: number) => boolean;
+
   // Wallpaper Actions
   setWallpaperMode: (mode: 'preset' | 'bing' | 'unsplash' | 'local') => void;
   setPreset: (id: string) => void;
-  
-  // Bing Actions
   fetchBingWallpaper: () => Promise<void>;
   nextBingWallpaper: () => void;
   prevBingWallpaper: () => void;
-  
-  // Unsplash Actions
   setUnsplashId: (id: string) => void;
   nextUnsplashWallpaper: () => void;
   prevUnsplashWallpaper: () => void;
-
-  // Local Actions
   notifyLocalWallpaperChanged: () => void;
-  
+
   // System Actions
   hasHydrated: boolean;
   setHydrated: (state: boolean) => void;
-
   setGeneralConfig: (config: Partial<GeneralConfig>) => void;
 }
 
@@ -138,206 +144,352 @@ export const findFirstAvailablePosition = (layout: LayoutItem[], w: number, h: n
   }
 };
 
+const DEFAULT_PAGE: LayoutItem[] = [
+  { i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+  { i: 'search', x: 3, y: 0, w: 6, h: 1, type: 'search', pinned: true },
+  { i: 'weather', x: 10, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
+];
+
 export const useLayoutStore = create<LayoutState>()(
   persist(
     (set, get) => ({
-      layout: [
-        { i: 'clock', x: 0, y: 0, w: 2, h: 2, minW: 2, minH: 2, type: 'clock' },
-        { i: 'search', x: 2, y: 0, w: 4, h: 1, minW: 2, minH: 1, type: 'search' },
-        { i: 'weather', x: 6, y: 0, w: 2, h: 2, minW: 2, minH: 2, type: 'weather' },
-      ],
+      pages: [DEFAULT_PAGE],
+      currentPage: 0,
       isEditMode: false,
       isSettingsOpen: false,
       isAddShortcutOpen: false,
+      isDeletePageDialogOpen: false,
       contextMenuTargetId: null,
       editingWidgetId: null,
       pendingAddPosition: null,
-      
-      // Initial State
-      wallpaper: { 
-          mode: 'preset', 
-          presetId: 'mesh-light',
-          bingIndex: 0,
-          unsplashId: 'nature-1',
+
+      wallpaper: {
+        mode: 'preset',
+        presetId: 'mesh-light',
+        bingIndex: 0,
+        unsplashId: 'nature-1',
       },
       bingCache: [],
       unsplashHistory: [],
       hasHydrated: false,
-      
+
       general: { searchEngine: 'google', openInNewTab: true },
-      
-      updateLayout: (newLayout) => set({ layout: newLayout }),
+
+      // Get visible layout: pinned items + current page non-pinned items
+      getVisibleLayout: () => {
+        const { pages, currentPage } = get();
+        const pinnedItems = pages[0].filter(item => item.pinned);
+        const currentPageItems = (pages[currentPage] || []).filter(item => !item.pinned);
+        return [...pinnedItems, ...currentPageItems];
+      },
+
+      hasNonPinnedItems: (pageIndex: number) => {
+        const { pages } = get();
+        if (pageIndex < 0 || pageIndex >= pages.length) return false;
+        return pages[pageIndex].some(item => !item.pinned);
+      },
+
+      updateLayout: (newLayout) => {
+        const { pages, currentPage } = get();
+        const newPages = [...pages];
+
+        // Separate pinned and non-pinned items
+        const pinnedItems = newLayout.filter(item => item.pinned);
+        const nonPinnedItems = newLayout.filter(item => !item.pinned);
+
+        // Update page 0 with pinned items (keep their structure)
+        // For page 0, we keep pinned items and any non-pinned items that belong to page 0
+        if (currentPage === 0) {
+          newPages[0] = newLayout;
+        } else {
+          // Update pinned items in page 0
+          newPages[0] = newPages[0].map(item => {
+            if (item.pinned) {
+              const updated = pinnedItems.find(p => p.i === item.i);
+              return updated || item;
+            }
+            return item;
+          });
+          // Update current page with non-pinned items
+          newPages[currentPage] = nonPinnedItems;
+        }
+
+        set({ pages: newPages });
+      },
+
       toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
       toggleAddShortcut: () => set((state) => ({ isAddShortcutOpen: !state.isAddShortcutOpen })),
+      toggleDeletePageDialog: () => set((state) => ({ isDeletePageDialogOpen: !state.isDeletePageDialogOpen })),
       setContextMenuTargetId: (id) => set({ contextMenuTargetId: id }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
-      
+
       addItem: (item) => {
-        const { layout } = get();
-        let newItem = { ...item };
+        const { pages, currentPage } = get();
+        const visibleLayout = get().getVisibleLayout();
+        let newItem = { ...item, pinned: false };
+
         if (item.x === Infinity || item.y === Infinity) {
-            const { x, y } = findFirstAvailablePosition(layout, item.w, item.h);
-            newItem.x = x;
-            newItem.y = y;
+          const { x, y } = findFirstAvailablePosition(visibleLayout, item.w, item.h);
+          newItem.x = x;
+          newItem.y = y;
         }
-        set({ layout: [...layout, newItem] });
+
+        const newPages = [...pages];
+        newPages[currentPage] = [...(newPages[currentPage] || []), newItem];
+        set({ pages: newPages });
       },
 
-      editItem: (id, data) => set((state) => ({
-        layout: state.layout.map((item) => 
+      editItem: (id, data) => {
+        const { pages } = get();
+        const newPages = pages.map(page =>
+          page.map(item =>
             item.i === id ? { ...item, data: { ...item.data, ...data } } : item
-        )
-      })),
-      
-      removeItem: (id) =>
-        set((state) => ({ layout: state.layout.filter((item) => item.i !== id) })),
-        
-      updateItemData: (id, data) =>
-        set((state) => ({
-          layout: state.layout.map((item) =>
+          )
+        );
+        set({ pages: newPages });
+      },
+
+      removeItem: (id) => {
+        const { pages } = get();
+        const newPages = pages.map(page => page.filter(item => item.i !== id));
+        set({ pages: newPages });
+      },
+
+      updateItemData: (id, data) => {
+        const { pages } = get();
+        const newPages = pages.map(page =>
+          page.map(item =>
             item.i === id ? { ...item, data: { ...item.data, ...data } } : item
-          ),
-        })),
-        
+          )
+        );
+        set({ pages: newPages });
+      },
+
+      // Page Actions
+      setCurrentPage: (page) => {
+        const { pages } = get();
+        if (page >= 0 && page < pages.length) {
+          set({ currentPage: page });
+        }
+      },
+
+      addPage: () => {
+        const { pages } = get();
+        if (pages.length >= MAX_PAGES) return;
+        const newPages = [...pages, []];
+        set({ pages: newPages, currentPage: newPages.length - 1 });
+      },
+
+      removePage: (pageIndex) => {
+        const { pages, currentPage } = get();
+        if (pages.length <= 1 || pageIndex === 0) return; // Can't remove first or only page
+
+        const newPages = pages.filter((_, i) => i !== pageIndex);
+        const newCurrentPage = currentPage >= newPages.length ? newPages.length - 1 : currentPage;
+        set({ pages: newPages, currentPage: newCurrentPage, isDeletePageDialogOpen: false });
+      },
+
+      togglePinned: (itemId) => {
+        const { pages, currentPage } = get();
+        const newPages = [...pages];
+
+        // Find the item
+        let foundItem: LayoutItem | null = null;
+        let foundPageIndex = -1;
+
+        for (let i = 0; i < pages.length; i++) {
+          const item = pages[i].find(p => p.i === itemId);
+          if (item) {
+            foundItem = item;
+            foundPageIndex = i;
+            break;
+          }
+        }
+
+        if (!foundItem) return;
+
+        const newPinnedState = !foundItem.pinned;
+
+        if (newPinnedState) {
+          // Pinning: Move item to page 0 with pinned=true
+          if (foundPageIndex !== 0) {
+            newPages[foundPageIndex] = newPages[foundPageIndex].filter(p => p.i !== itemId);
+          }
+          // Add or update in page 0
+          const existsInPage0 = newPages[0].find(p => p.i === itemId);
+          if (existsInPage0) {
+            newPages[0] = newPages[0].map(p =>
+              p.i === itemId ? { ...p, pinned: true } : p
+            );
+          } else {
+            newPages[0] = [...newPages[0], { ...foundItem, pinned: true }];
+          }
+        } else {
+          // Unpinning: Keep item on current page only
+          newPages[0] = newPages[0].map(p =>
+            p.i === itemId ? { ...p, pinned: false } : p
+          );
+          // If we're not on page 0, move the item to current page
+          if (currentPage !== 0) {
+            const itemToMove = newPages[0].find(p => p.i === itemId);
+            if (itemToMove) {
+              newPages[0] = newPages[0].filter(p => p.i !== itemId);
+              newPages[currentPage] = [...(newPages[currentPage] || []), { ...itemToMove, pinned: false }];
+            }
+          }
+        }
+
+        set({ pages: newPages });
+      },
+
+      // Wallpaper Actions
       setWallpaperMode: (mode) => set((state) => ({ wallpaper: { ...state.wallpaper, mode } })),
-      
       setPreset: (id) => set((state) => ({ wallpaper: { ...state.wallpaper, mode: 'preset', presetId: id } })),
 
       nextBingWallpaper: () => set((state) => {
-          const maxIndex = state.bingCache.length - 1;
-          if (maxIndex < 0) return {};
-          const newIndex = (state.wallpaper.bingIndex! + 1) % (maxIndex + 1);
-          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
+        const maxIndex = state.bingCache.length - 1;
+        if (maxIndex < 0) return {};
+        const newIndex = (state.wallpaper.bingIndex! + 1) % (maxIndex + 1);
+        return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
       }),
 
       prevBingWallpaper: () => set((state) => {
-          const maxIndex = state.bingCache.length - 1;
-          if (maxIndex < 0) return {};
-          const newIndex = (state.wallpaper.bingIndex! - 1 + (maxIndex + 1)) % (maxIndex + 1);
-          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
+        const maxIndex = state.bingCache.length - 1;
+        if (maxIndex < 0) return {};
+        const newIndex = (state.wallpaper.bingIndex! - 1 + (maxIndex + 1)) % (maxIndex + 1);
+        return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
       }),
 
       fetchBingWallpaper: async () => {
         const { bingCache } = get();
         const today = new Date().toISOString().split('T')[0];
-        
+
         if (bingCache.length > 0 && bingCache[0].startdate === today.replace(/-/g, '')) {
-            return;
+          return;
         }
 
         try {
-            const res = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
-            const json = await res.json();
-            const images = json.images;
-            
-            const newCache: BingImageItem[] = [];
+          const res = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
+          const json = await res.json();
+          const images = json.images;
 
-            for (const img of images) {
-                const fullUrl = `https://cn.bing.com${img.url}`;
-                const existing = bingCache.find(c => c.startdate === img.startdate);
-                
-                if (existing && existing.base64) {
-                    newCache.push(existing);
-                } else {
-                    try {
-                        const imageRes = await fetch(fullUrl);
-                        const blob = await imageRes.blob();
-                        const base64 = await new Promise<string>((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onloadend = () => resolve(reader.result as string);
-                            reader.onerror = reject;
-                            reader.readAsDataURL(blob);
-                        });
-                        
-                        newCache.push({
-                            startdate: img.startdate,
-                            fullUrl,
-                            base64,
-                            copyright: img.copyright
-                        });
-                    } catch (e) {
-                        console.error('Failed to load image', fullUrl, e);
-                    }
-                }
+          const newCache: BingImageItem[] = [];
+
+          for (const img of images) {
+            const fullUrl = `https://cn.bing.com${img.url}`;
+            const existing = bingCache.find(c => c.startdate === img.startdate);
+
+            if (existing && existing.base64) {
+              newCache.push(existing);
+            } else {
+              try {
+                const imageRes = await fetch(fullUrl);
+                const blob = await imageRes.blob();
+                const base64 = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => resolve(reader.result as string);
+                  reader.onerror = reject;
+                  reader.readAsDataURL(blob);
+                });
+
+                newCache.push({
+                  startdate: img.startdate,
+                  fullUrl,
+                  base64,
+                  copyright: img.copyright
+                });
+              } catch (e) {
+                console.error('Failed to load image', fullUrl, e);
+              }
             }
-            
-            set({ bingCache: newCache });
-            
+          }
+
+          set({ bingCache: newCache });
         } catch (error) {
-            console.error('Failed to fetch Bing wallpaper list:', error);
+          console.error('Failed to fetch Bing wallpaper list:', error);
         }
       },
 
       setUnsplashId: (id) => set((state) => {
-          // Add current to history if different
-          const currentId = state.wallpaper.unsplashId;
-          let newHistory = state.unsplashHistory;
-          
-          if (currentId && currentId !== id) {
-              // Add to history, max 10
-              newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
-          }
+        const currentId = state.wallpaper.unsplashId;
+        let newHistory = state.unsplashHistory;
 
-          return { 
-              wallpaper: { ...state.wallpaper, unsplashId: id },
-              unsplashHistory: newHistory
-          };
+        if (currentId && currentId !== id) {
+          newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
+        }
+
+        return {
+          wallpaper: { ...state.wallpaper, unsplashId: id },
+          unsplashHistory: newHistory
+        };
       }),
 
       nextUnsplashWallpaper: () => set((state) => {
-          // Randomly pick one that is NOT the current one
-          const currentId = state.wallpaper.unsplashId;
-          let available = UNSPLASH_IMAGES.filter(img => img.id !== currentId);
-          if (available.length === 0) available = UNSPLASH_IMAGES; // Should not happen with enough images
-          
-          const randomImg = available[Math.floor(Math.random() * available.length)];
-          
-          // Add current to history
-          let newHistory = state.unsplashHistory;
-          if (currentId) {
-               newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
-          }
+        const currentId = state.wallpaper.unsplashId;
+        let available = UNSPLASH_IMAGES.filter(img => img.id !== currentId);
+        if (available.length === 0) available = UNSPLASH_IMAGES;
 
-          return {
-              wallpaper: { ...state.wallpaper, unsplashId: randomImg.id },
-              unsplashHistory: newHistory
-          };
+        const randomImg = available[Math.floor(Math.random() * available.length)];
+
+        let newHistory = state.unsplashHistory;
+        if (currentId) {
+          newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
+        }
+
+        return {
+          wallpaper: { ...state.wallpaper, unsplashId: randomImg.id },
+          unsplashHistory: newHistory
+        };
       }),
 
       prevUnsplashWallpaper: () => set((state) => {
-          if (state.unsplashHistory.length === 0) return {};
-          
-          const [prevId, ...restHistory] = state.unsplashHistory;
-          
-          // If we go back, should we delete the cached image of the current one?
-          // For now, let's keep it simple. Browser cache handles HTTP images.
-          // If we implement IDB caching for Unsplash later, we'd manage it here.
-          
-          return {
-              wallpaper: { ...state.wallpaper, unsplashId: prevId },
-              unsplashHistory: restHistory
-          };
+        if (state.unsplashHistory.length === 0) return {};
+        const [prevId, ...restHistory] = state.unsplashHistory;
+        return {
+          wallpaper: { ...state.wallpaper, unsplashId: prevId },
+          unsplashHistory: restHistory
+        };
       }),
 
       notifyLocalWallpaperChanged: () => set((state) => ({
-          wallpaper: {
-              ...state.wallpaper,
-              localTimestamp: Date.now()
-          }
+        wallpaper: {
+          ...state.wallpaper,
+          localTimestamp: Date.now()
+        }
       })),
-      
-      setHydrated: (hasHydrated) => set({ hasHydrated }),
 
+      setHydrated: (hasHydrated) => set({ hasHydrated }),
       setGeneralConfig: (config) => set((state) => ({ general: { ...state.general, ...config } })),
     }),
     {
-      name: 'nexus-layout-storage',
+      name: 'shining-layout-storage',
       storage: createJSONStorage(() => storage),
       onRehydrateStorage: () => (state) => {
-          state?.setHydrated(true);
-      }
+        state?.setHydrated(true);
+      },
+      // Migration: convert old layout to pages format
+      migrate: (persistedState: any, _version: number) => {
+        if (persistedState.layout && !persistedState.pages) {
+          // Old format: single layout array
+          // Convert to new format: pages array with single page
+          const oldLayout = persistedState.layout as LayoutItem[];
+          // Mark existing items as pinned to preserve backward compatibility
+          const migratedLayout = oldLayout.map(item => ({
+            ...item,
+            pinned: ['clock', 'search', 'weather'].includes(item.type)
+          }));
+          return {
+            ...persistedState,
+            pages: [migratedLayout],
+            currentPage: 0,
+            layout: undefined // Remove old field
+          };
+        }
+        return persistedState;
+      },
+      version: 1,
     }
   )
 );

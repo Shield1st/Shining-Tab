@@ -1,0 +1,114 @@
+import { Plus, Minus } from 'lucide-react';
+import { useLayoutStore, MAX_PAGES } from '../store/layoutStore';
+import { motion, AnimatePresence } from 'framer-motion';
+import clsx from 'clsx';
+
+export function PageIndicator() {
+    const {
+        pages,
+        currentPage,
+        setCurrentPage,
+        addPage,
+        isEditMode,
+        toggleDeletePageDialog,
+        hasNonPinnedItems
+    } = useLayoutStore();
+
+    const totalPages = pages.length;
+    const canAddPage = totalPages < MAX_PAGES;
+    const canRemovePage = totalPages > 1 && currentPage !== 0;
+
+    const handleRemovePage = () => {
+        if (hasNonPinnedItems(currentPage)) {
+            toggleDeletePageDialog();
+        } else {
+            const { removePage } = useLayoutStore.getState();
+            removePage(currentPage);
+        }
+    };
+
+    // Don't show anything if only 1 page and not in edit mode
+    if (totalPages === 1 && !isEditMode) {
+        return null;
+    }
+
+    return (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
+            <motion.div
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/60 dark:bg-black/40 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-lg"
+            >
+                {/* Page Dots - only show if more than 1 page */}
+                {totalPages > 1 && (
+                    <div className="flex items-center gap-2">
+                        {pages.map((_, index) => (
+                            <button
+                                key={index}
+                                onClick={() => setCurrentPage(index)}
+                                className={clsx(
+                                    "w-2.5 h-2.5 rounded-full transition-all duration-300",
+                                    currentPage === index
+                                        ? "bg-indigo-500 scale-125 shadow-md"
+                                        : "bg-zinc-400/50 dark:bg-white/30 hover:bg-zinc-500 dark:hover:bg-white/50"
+                                )}
+                            />
+                        ))}
+                    </div>
+                )}
+
+                {/* Edit Mode: Add/Remove Page Buttons with + - icons */}
+                <AnimatePresence>
+                    {isEditMode && (
+                        <motion.div
+                            initial={{ width: 0, opacity: 0 }}
+                            animate={{ width: 'auto', opacity: 1 }}
+                            exit={{ width: 0, opacity: 0 }}
+                            className={clsx(
+                                "flex items-center gap-1 overflow-hidden",
+                                totalPages > 1 && "ml-2 pl-2 border-l border-zinc-300/50 dark:border-white/20"
+                            )}
+                        >
+                            {/* Remove Page Button */}
+                            <button
+                                onClick={handleRemovePage}
+                                disabled={!canRemovePage}
+                                className={clsx(
+                                    "p-1.5 rounded-full transition-all",
+                                    !canRemovePage
+                                        ? "opacity-30 cursor-not-allowed"
+                                        : "hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 active:scale-90"
+                                )}
+                                title="删除当前页"
+                            >
+                                <Minus size={16} />
+                            </button>
+
+                            {/* Add Page Button */}
+                            <button
+                                onClick={addPage}
+                                disabled={!canAddPage}
+                                className={clsx(
+                                    "p-1.5 rounded-full transition-all",
+                                    !canAddPage
+                                        ? "opacity-30 cursor-not-allowed"
+                                        : "hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-500 active:scale-90"
+                                )}
+                                title="添加新页面"
+                            >
+                                <Plus size={16} />
+                            </button>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+            </motion.div>
+
+            {/* Page Number Text - only show if more than 1 page */}
+            {totalPages > 1 && (
+                <div className="text-center mt-2 text-xs font-medium text-zinc-500 dark:text-white/50">
+                    {currentPage + 1} / {totalPages}
+                </div>
+            )}
+        </div>
+    );
+}

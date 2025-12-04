@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Nexus Tab",
+  "name": "Shining Tab",
   "version": "0.1.0",
   "description": "A modern, privacy-first new tab dashboard.",
   "chrome_url_overrides": {

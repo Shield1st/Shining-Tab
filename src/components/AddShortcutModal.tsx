@@ -3,198 +3,198 @@ import { X } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 
 export function AddShortcutModal() {
-  const { isAddShortcutOpen, toggleAddShortcut, addItem, editItem, editingWidgetId, setEditingWidgetId, layout, pendingAddPosition, setPendingAddPosition } = useLayoutStore();
-  const [urlInput, setUrlInput] = useState('');
-  const [titleInput, setTitleInput] = useState('');
-  const [base64Icon, setBase64Icon] = useState<string>('');
-  const [isFetching, setIsFetching] = useState(false);
+    const { isAddShortcutOpen, toggleAddShortcut, addItem, editItem, editingWidgetId, setEditingWidgetId, getVisibleLayout, pendingAddPosition, setPendingAddPosition } = useLayoutStore();
+    const [urlInput, setUrlInput] = useState('');
+    const [titleInput, setTitleInput] = useState('');
+    const [base64Icon, setBase64Icon] = useState<string>('');
+    const [isFetching, setIsFetching] = useState(false);
 
-  useEffect(() => {
-    if (isAddShortcutOpen) {
-        if (editingWidgetId) {
-            const item = layout.find(i => i.i === editingWidgetId);
-            if (item && item.data) {
-                setUrlInput(item.data.url || '');
-                setTitleInput(item.data.title || '');
-                setBase64Icon(item.data.base64Icon || '');
+    useEffect(() => {
+        if (isAddShortcutOpen) {
+            if (editingWidgetId) {
+                const item = getVisibleLayout().find((i: any) => i.i === editingWidgetId);
+                if (item && item.data) {
+                    setUrlInput(item.data.url || '');
+                    setTitleInput(item.data.title || '');
+                    setBase64Icon(item.data.base64Icon || '');
+                }
+            } else {
+                setUrlInput('');
+                setTitleInput('');
+                setBase64Icon('');
             }
-        } else {
-            setUrlInput('');
-            setTitleInput('');
-            setBase64Icon('');
         }
-    }
-  }, [isAddShortcutOpen, editingWidgetId, layout]);
+    }, [isAddShortcutOpen, editingWidgetId, getVisibleLayout]);
 
-  const handleClose = () => {
-      toggleAddShortcut();
-      setEditingWidgetId(null);
-      setPendingAddPosition(null);
-      setIsFetching(false);
-  };
-
-  const handleAddShortcut = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!urlInput) return;
-    
-    let finalUrl = urlInput;
-    if (!/^https?:\/\//i.test(finalUrl)) {
-        finalUrl = 'https://' + finalUrl;
-    }
-
-    const title = titleInput || new URL(finalUrl).hostname.replace(/^www\./, '');
-
-    const widgetData = {
-        title: title,
-        url: finalUrl,
-        base64Icon: base64Icon || undefined // Save the cached icon
+    const handleClose = () => {
+        toggleAddShortcut();
+        setEditingWidgetId(null);
+        setPendingAddPosition(null);
+        setIsFetching(false);
     };
 
-    if (editingWidgetId) {
-        editItem(editingWidgetId, widgetData);
-    } else {
-        const id = `shortcut-${Date.now()}`;
-        addItem({
-            i: id,
-            x: pendingAddPosition?.x ?? Infinity,
-            y: pendingAddPosition?.y ?? Infinity,
-            w: 1,
-            h: 1,
-            minW: 1,
-            minH: 1,
-            type: 'shortcut',
-            data: widgetData,
-        });
-    }
-    handleClose();
-  };
+    const handleAddShortcut = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!urlInput) return;
 
-  const fetchMetadata = async (url: string) => {
-      if (!url) return;
-      
-      let targetUrl = url;
-      if (!/^https?:\/\//i.test(targetUrl)) {
-          targetUrl = 'https://' + targetUrl;
-      }
+        let finalUrl = urlInput;
+        if (!/^https?:\/\//i.test(finalUrl)) {
+            finalUrl = 'https://' + finalUrl;
+        }
 
-      setIsFetching(true);
-      
-      try {
-          // 1. Fetch Icon (Convert to Base64 for caching)
-          // Using Google's t2 service which is CORS-friendly usually
-          const iconUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetUrl)}&size=128`;
-          try {
-              const iconRes = await fetch(iconUrl);
-              const blob = await iconRes.blob();
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                  if (typeof reader.result === 'string') {
-                      setBase64Icon(reader.result);
-                  }
-              };
-              reader.readAsDataURL(blob);
-          } catch (e) {
-              console.warn("Icon fetch failed", e);
-          }
+        const title = titleInput || new URL(finalUrl).hostname.replace(/^www\./, '');
 
-          // 2. Fetch Title (Best Effort)
-          if (!titleInput) {
-             try {
-                 // Note: fetching external HTML might fail CORS if not in extension background
-                 // But we try anyway.
-                 const res = await fetch(targetUrl);
-                 const text = await res.text();
-                 const doc = new DOMParser().parseFromString(text, 'text/html');
-                 if (doc.title) {
-                     setTitleInput(doc.title);
-                 } else {
-                     throw new Error("No title tag");
-                 }
-             } catch (e) {
-                 // Fallback to hostname
-                 try {
-                    const hostname = new URL(targetUrl).hostname;
-                    const parts = hostname.split('.');
-                    let name = parts[0];
-                    if (name === 'www' && parts.length > 1) name = parts[1];
-                    name = name.charAt(0).toUpperCase() + name.slice(1);
-                    setTitleInput(name);
-                 } catch {}
-             }
-          }
+        const widgetData = {
+            title: title,
+            url: finalUrl,
+            base64Icon: base64Icon || undefined // Save the cached icon
+        };
 
-      } finally {
-          setIsFetching(false);
-      }
-  };
+        if (editingWidgetId) {
+            editItem(editingWidgetId, widgetData);
+        } else {
+            const id = `shortcut-${Date.now()}`;
+            addItem({
+                i: id,
+                x: pendingAddPosition?.x ?? Infinity,
+                y: pendingAddPosition?.y ?? Infinity,
+                w: 1,
+                h: 1,
+                minW: 1,
+                minH: 1,
+                type: 'shortcut',
+                data: widgetData,
+            });
+        }
+        handleClose();
+    };
 
-  const handleUrlBlur = () => {
-      if (!urlInput) return;
-      fetchMetadata(urlInput);
-  };
+    const fetchMetadata = async (url: string) => {
+        if (!url) return;
 
-  if (!isAddShortcutOpen) return null;
+        let targetUrl = url;
+        if (!/^https?:\/\//i.test(targetUrl)) {
+            targetUrl = 'https://' + targetUrl;
+        }
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
-      
-      <div className="relative z-10 w-full max-w-md p-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-white/20 dark:border-zinc-800 animate-in zoom-in-95 duration-200">
-        <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-semibold text-zinc-800 dark:text-zinc-100">
-                {editingWidgetId ? '编辑快捷方式' : '添加网页快捷方式'}
-            </h3>
-            <button onClick={handleClose} className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-zinc-500 dark:text-zinc-400 transition-colors">
-                <X size={20}/>
-            </button>
-        </div>
-        
-        <form onSubmit={handleAddShortcut} className="space-y-4">
-            <div>
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">网址链接 (URL)</label>
-                <div className="relative">
-                    <input 
-                        autoFocus
-                        type="text" 
-                        placeholder="例如: bilibili.com" 
-                        className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
-                        value={urlInput}
-                        onChange={(e) => setUrlInput(e.target.value)}
-                        onBlur={handleUrlBlur}
-                    />
-                    {isFetching && (
-                        <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                            <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        setIsFetching(true);
+
+        try {
+            // 1. Fetch Icon (Convert to Base64 for caching)
+            // Using Google's t2 service which is CORS-friendly usually
+            const iconUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetUrl)}&size=128`;
+            try {
+                const iconRes = await fetch(iconUrl);
+                const blob = await iconRes.blob();
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    if (typeof reader.result === 'string') {
+                        setBase64Icon(reader.result);
+                    }
+                };
+                reader.readAsDataURL(blob);
+            } catch (e) {
+                console.warn("Icon fetch failed", e);
+            }
+
+            // 2. Fetch Title (Best Effort)
+            if (!titleInput) {
+                try {
+                    // Note: fetching external HTML might fail CORS if not in extension background
+                    // But we try anyway.
+                    const res = await fetch(targetUrl);
+                    const text = await res.text();
+                    const doc = new DOMParser().parseFromString(text, 'text/html');
+                    if (doc.title) {
+                        setTitleInput(doc.title);
+                    } else {
+                        throw new Error("No title tag");
+                    }
+                } catch (e) {
+                    // Fallback to hostname
+                    try {
+                        const hostname = new URL(targetUrl).hostname;
+                        const parts = hostname.split('.');
+                        let name = parts[0];
+                        if (name === 'www' && parts.length > 1) name = parts[1];
+                        name = name.charAt(0).toUpperCase() + name.slice(1);
+                        setTitleInput(name);
+                    } catch { }
+                }
+            }
+
+        } finally {
+            setIsFetching(false);
+        }
+    };
+
+    const handleUrlBlur = () => {
+        if (!urlInput) return;
+        fetchMetadata(urlInput);
+    };
+
+    if (!isAddShortcutOpen) return null;
+
+    return (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
+
+            <div className="relative z-10 w-full max-w-md p-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-white/20 dark:border-zinc-800 animate-in zoom-in-95 duration-200">
+                <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-lg font-semibold text-zinc-800 dark:text-zinc-100">
+                        {editingWidgetId ? '编辑快捷方式' : '添加网页快捷方式'}
+                    </h3>
+                    <button onClick={handleClose} className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-zinc-500 dark:text-zinc-400 transition-colors">
+                        <X size={20} />
+                    </button>
+                </div>
+
+                <form onSubmit={handleAddShortcut} className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">网址链接 (URL)</label>
+                        <div className="relative">
+                            <input
+                                autoFocus
+                                type="text"
+                                placeholder="例如: bilibili.com"
+                                className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
+                                value={urlInput}
+                                onChange={(e) => setUrlInput(e.target.value)}
+                                onBlur={handleUrlBlur}
+                            />
+                            {isFetching && (
+                                <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                                    <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                                </div>
+                            )}
                         </div>
-                    )}
-                </div>
-            </div>
-            <div className="flex gap-4 items-end">
-                <div className="flex-1">
-                    <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">标题 (可选)</label>
-                    <input 
-                        type="text" 
-                        placeholder="网站标题" 
-                        className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
-                        value={titleInput}
-                        onChange={(e) => setTitleInput(e.target.value)}
-                    />
-                </div>
-                {base64Icon && (
-                    <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shrink-0">
-                        <img src={base64Icon} alt="Icon" className="w-6 h-6 object-contain" />
                     </div>
-                )}
+                    <div className="flex gap-4 items-end">
+                        <div className="flex-1">
+                            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">标题 (可选)</label>
+                            <input
+                                type="text"
+                                placeholder="网站标题"
+                                className="w-full px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-transparent focus:bg-white dark:focus:bg-zinc-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-zinc-800 dark:text-zinc-100 transition-all"
+                                value={titleInput}
+                                onChange={(e) => setTitleInput(e.target.value)}
+                            />
+                        </div>
+                        {base64Icon && (
+                            <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shrink-0">
+                                <img src={base64Icon} alt="Icon" className="w-6 h-6 object-contain" />
+                            </div>
+                        )}
+                    </div>
+                    <button
+                        type="submit"
+                        disabled={!urlInput}
+                        className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 text-white rounded-xl font-medium transition-all shadow-lg shadow-indigo-500/20"
+                    >
+                        {editingWidgetId ? '保存修改' : '确认添加'}
+                    </button>
+                </form>
             </div>
-            <button 
-                type="submit"
-                disabled={!urlInput}
-                className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 text-white rounded-xl font-medium transition-all shadow-lg shadow-indigo-500/20"
-            >
-                {editingWidgetId ? '保存修改' : '确认添加'}
-            </button>
-        </form>
-      </div>
-    </div>
-  );
+        </div>
+    );
 }

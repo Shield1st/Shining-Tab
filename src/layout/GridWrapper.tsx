@@ -120,6 +120,10 @@ export function GridWrapper() {
   }), [constrainedLayout]);
 
   const handleLayoutChange = (currentLayout: any[]) => {
+    // Only persist layout changes when in edit mode
+    // This prevents responsive breakpoint changes from permanently altering the layout
+    if (!isEditMode) return;
+
     const newLayout = currentLayout.map((item) => {
       const original = visibleLayout.find((l) => l.i === item.i);
       const fixedConfig = original?.type ? FIXED_WIDGETS[original.type] : null;

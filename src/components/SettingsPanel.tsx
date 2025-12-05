@@ -47,6 +47,39 @@ export function SettingsPanel() {
 
                 <div className="flex-1 overflow-y-auto space-y-8 pr-4">
 
+                     {/* General Settings */}
+                     <section className="space-y-4">
+                        <h3 className="text-sm font-semibold text-zinc-500 uppercase tracking-wider">通用</h3>
+
+                        <div className="flex items-center justify-between">
+                            <label className="text-sm text-zinc-700 dark:text-zinc-300">链接打开方式</label>
+                            <select
+                                value={general.openInNewTab ? 'new' : 'current'}
+                                onChange={(e) => setGeneralConfig({ openInNewTab: e.target.value === 'new' })}
+                                className="text-sm bg-zinc-100 dark:bg-zinc-800 border-none rounded-lg px-3 py-1.5 text-zinc-700 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500"
+                            >
+                                <option value="new">新标签页</option>
+                                <option value="current">当前页</option>
+                            </select>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                            <label className="text-sm text-zinc-700 dark:text-zinc-300">默认搜索引擎</label>
+                            <select
+                                value={general.searchEngine}
+                                onChange={(e) => setGeneralConfig({ searchEngine: e.target.value as any })}
+                                className="text-sm bg-zinc-100 dark:bg-zinc-800 border-none rounded-lg px-3 py-1.5 text-zinc-700 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500"
+                            >
+                                <option value="google">Google</option>
+                                <option value="bing">Bing</option>
+                                <option value="baidu">Baidu</option>
+                                <option value="duckduckgo">DuckDuckGo</option>
+                            </select>
+                        </div>
+                    </section>
+
+                    <div className="h-px bg-zinc-200 dark:bg-white/10" />
+
                     {/* Background Section */}
                     <section>
                         <h3 className="text-sm font-semibold text-zinc-500 mb-4 uppercase tracking-wider">背景风格</h3>
@@ -166,7 +199,7 @@ export function SettingsPanel() {
                                 </div>
 
                                 <p className="text-xs text-indigo-600/70 dark:text-indigo-400 mt-2 mb-4">
-                                    提示：右键点击桌面空白处可“随机切换”或“返回上一张”。
+                                    提示：右键点击桌面空白处，选择“下一张壁纸”或“上一张壁纸”进行切换。
                                 </p>
                             </div>
                         )}
@@ -198,43 +231,10 @@ export function SettingsPanel() {
 
                     </section>
 
-                    <div className="h-px bg-zinc-200 dark:bg-white/10" />
-
-                    {/* General Settings */}
-                    <section className="space-y-4">
-                        <h3 className="text-sm font-semibold text-zinc-500 uppercase tracking-wider">通用</h3>
-
-                        <div className="flex items-center justify-between">
-                            <label className="text-sm text-zinc-700 dark:text-zinc-300">链接打开方式</label>
-                            <select
-                                value={general.openInNewTab ? 'new' : 'current'}
-                                onChange={(e) => setGeneralConfig({ openInNewTab: e.target.value === 'new' })}
-                                className="text-sm bg-zinc-100 dark:bg-zinc-800 border-none rounded-lg px-3 py-1.5 text-zinc-700 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500"
-                            >
-                                <option value="new">新标签页</option>
-                                <option value="current">当前页</option>
-                            </select>
-                        </div>
-
-                        <div className="flex items-center justify-between">
-                            <label className="text-sm text-zinc-700 dark:text-zinc-300">默认搜索引擎</label>
-                            <select
-                                value={general.searchEngine}
-                                onChange={(e) => setGeneralConfig({ searchEngine: e.target.value as any })}
-                                className="text-sm bg-zinc-100 dark:bg-zinc-800 border-none rounded-lg px-3 py-1.5 text-zinc-700 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500"
-                            >
-                                <option value="google">Google</option>
-                                <option value="bing">Bing</option>
-                                <option value="baidu">Baidu</option>
-                                <option value="duckduckgo">DuckDuckGo</option>
-                            </select>
-                        </div>
-                    </section>
-
                 </div>
 
                 <div className="mt-6 pt-6 border-t border-zinc-200 dark:border-white/10 text-center">
-                    <p className="text-xs text-zinc-400">Shining Tab v0.1.0</p>
+                    <p className="text-xs text-zinc-400">Shining Tab v0.1.1</p>
                 </div>
 
             </div>

@@ -86,6 +86,7 @@ interface LayoutState {
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   addItem: (item: LayoutItem) => void;
   editItem: (id: string, data: any) => void;
+  resizeItem: (id: string, w: number, h: number) => void;
   removeItem: (id: string) => void;
   updateItemData: (id: string, data: any) => void;
 
@@ -294,6 +295,16 @@ export const useLayoutStore = create<LayoutState>()(
         set({ pages: newPages });
       },
 
+      resizeItem: (id, w, h) => {
+        const { pages } = get();
+        const newPages = pages.map(page =>
+          page.map(item =>
+            item.i === id ? { ...item, w, h } : item
+          )
+        );
+        set({ pages: newPages });
+      },
+
       removeItem: (id) => {
         const { pages } = get();
         const newPages = pages.map(page => page.filter(item => item.i !== id));
@@ -471,14 +482,14 @@ export const useLayoutStore = create<LayoutState>()(
 
       nextUnsplashWallpaper: () => set((state) => {
         const currentId = state.wallpaper.unsplashId;
-        // Find current index and get next in order (sequential, not random)
+        // Find current index and get next in order (sequential)
         const currentIndex = UNSPLASH_IMAGES.findIndex(img => img.id === currentId);
         const nextIndex = (currentIndex + 1) % UNSPLASH_IMAGES.length;
         const nextImg = UNSPLASH_IMAGES[nextIndex];
 
         let newHistory = state.unsplashHistory;
         if (currentId) {
-          newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
+          newHistory = [currentId, ...state.unsplashHistory].slice(0, 20);
         }
 
         return {

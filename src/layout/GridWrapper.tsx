@@ -12,11 +12,12 @@ import clsx from 'clsx';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
-const FIXED_WIDGETS: Record<string, { w: number; h: number; isResizable: false }> = {
-  clock: { w: 2, h: 2, isResizable: false },
-  weather: { w: 2, h: 2, isResizable: false },
-  search: { w: 6, h: 1, isResizable: false },
-  shortcut: { w: 1, h: 1, isResizable: false },
+// Default sizes for initial add, NOT forced constraints anymore
+const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
+  clock: { w: 2, h: 2 },
+  weather: { w: 2, h: 2 },
+  search: { w: 6, h: 1 },
+  shortcut: { w: 1, h: 1 },
 };
 
 export function GridWrapper() {
@@ -93,48 +94,39 @@ export function GridWrapper() {
     return [...pinnedItems, ...currentPageItems];
   }, [pages, currentPage]);
 
-  // Apply fixed sizes
-  const constrainedLayout = useMemo(() => {
+  // Prepare layout for RGL
+  const rglLayout = useMemo(() => {
     return visibleLayout.map((item) => {
-      const fixedConfig = FIXED_WIDGETS[item.type];
-      if (fixedConfig) {
-        return {
-          ...item,
-          w: fixedConfig.w,
-          h: fixedConfig.h,
-          minW: fixedConfig.w,
-          minH: fixedConfig.h,
-          maxW: fixedConfig.w,
-          maxH: fixedConfig.h,
-          isResizable: false,
-        };
-      }
-      return item;
+      const defaults = DEFAULT_SIZES[item.type] || { w: 2, h: 2 };
+      return {
+        ...item,
+        w: item.w || defaults.w,
+        h: item.h || defaults.h,
+        isResizable: false, // Resizing is handled via Context Menu variants
+      };
     });
   }, [visibleLayout]);
 
   const layouts = useMemo(() => ({
-    lg: constrainedLayout,
-    md: constrainedLayout,
-    sm: constrainedLayout,
-  }), [constrainedLayout]);
+    lg: rglLayout,
+    md: rglLayout,
+    sm: rglLayout,
+  }), [rglLayout]);
 
   const handleLayoutChange = (currentLayout: any[]) => {
     // Only persist layout changes when in edit mode
-    // This prevents responsive breakpoint changes from permanently altering the layout
     if (!isEditMode) return;
 
     const newLayout = currentLayout.map((item) => {
       const original = visibleLayout.find((l) => l.i === item.i);
-      const fixedConfig = original?.type ? FIXED_WIDGETS[original.type] : null;
 
       return {
         ...item,
         type: original?.type || 'unknown',
         data: original?.data,
         pinned: original?.pinned,
-        w: fixedConfig ? fixedConfig.w : item.w,
-        h: fixedConfig ? fixedConfig.h : item.h,
+        w: item.w,
+        h: item.h,
       };
     });
 
@@ -144,13 +136,13 @@ export function GridWrapper() {
   const renderWidgetContent = (item: LayoutItem) => {
     switch (item.type) {
       case 'search':
-        return <SearchWidget />;
+        return <SearchWidget id={item.i} />;
       case 'clock':
-        return <ClockWidget />;
+        return <ClockWidget id={item.i} />;
       case 'shortcut':
         return <ShortcutWidget data={item.data} />;
       case 'weather':
-        return <WeatherWidget />;
+        return <WeatherWidget id={item.i} />;
       default:
         return (
           <div className="flex items-center justify-center h-full text-zinc-500">
@@ -184,31 +176,39 @@ export function GridWrapper() {
         preventCollision={true}
         useCSSTransforms={true}
       >
-        {visibleLayout.map((item) => (
-          <div
-            key={item.i}
-            className={clsx(
-              item.type === 'shortcut' && 'z-10',
-              // Opacity-only animation for non-pinned items (no transform to avoid conflicts)
-              !item.pinned && 'fade-in-widget'
-            )}
-          >
-            <WidgetContainer
-              id={item.i}
-              pinned={item.pinned}
+        {visibleLayout.map((item) => {
+          // Determine if widget should be fully transparent (no glass background)
+          const isAnalogClock = item.type === 'clock' && item.data?.variant === 'analog';
+          const isTransparent = item.type === 'shortcut' || item.type === 'search' || isAnalogClock;
+
+          return (
+            <div
+              key={item.i}
               className={clsx(
-                (item.type === 'shortcut' || item.type === 'search') && '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
-                item.type === 'shortcut' && '!overflow-visible'
+                item.type === 'shortcut' && 'z-10',
+                // Opacity-only animation for non-pinned items (no transform to avoid conflicts)
+                !item.pinned && 'fade-in-widget'
               )}
-              contentClassName={item.type === 'shortcut' ? 'overflow-visible' : 'overflow-hidden rounded-[2rem]'}
             >
-              {renderWidgetContent(item)}
-            </WidgetContainer>
-          </div>
-        ))}
+              <WidgetContainer
+                id={item.i}
+                pinned={item.pinned}
+                className={clsx(
+                  // Disable backdrop-blur for clock and weather to prevent white fill issue
+                  (item.type === 'clock' || item.type === 'weather') && '!backdrop-blur-none',
+                  // Fully transparent widgets (no glass background)
+                  isTransparent && '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
+                  item.type === 'shortcut' && '!overflow-visible'
+                )}
+                contentClassName={item.type === 'shortcut' || isTransparent ? 'overflow-visible' : 'overflow-hidden rounded-[2rem]'}
+              >
+                {renderWidgetContent(item)}
+              </WidgetContainer>
+            </div>
+          );
+        })}
       </ResponsiveGridLayout>
 
-      {/* Opacity-only fade animation (no transform to avoid conflicts with grid positioning) */}
       <style>{`
         .fade-in-widget {
           animation: fade-in-only-${pageChangeKey} 0.4s ease-out both;

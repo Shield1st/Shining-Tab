@@ -80,21 +80,52 @@ export function AddShortcutModal() {
         setIsFetching(true);
 
         try {
-            // 1. Fetch Icon (Convert to Base64 for caching)
-            // Using Google's t2 service which is CORS-friendly usually
-            const iconUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetUrl)}&size=128`;
-            try {
-                const iconRes = await fetch(iconUrl);
-                const blob = await iconRes.blob();
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    if (typeof reader.result === 'string') {
-                        setBase64Icon(reader.result);
-                    }
-                };
-                reader.readAsDataURL(blob);
-            } catch (e) {
-                console.warn("Icon fetch failed", e);
+            // 1. Fetch Icon with fallback
+            // Try Google's t2 service first, then fallback to direct /favicon.ico
+            const googleIconUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetUrl)}&size=128`;
+
+            // Helper to try fetching an icon and convert to base64
+            const tryFetchIcon = async (iconUrl: string): Promise<string | null> => {
+                try {
+                    const iconRes = await fetch(iconUrl);
+                    if (!iconRes.ok) return null;
+                    const blob = await iconRes.blob();
+                    // If blob is too small (< 100 bytes), it's likely a failed/default response
+                    if (blob.size < 100) return null;
+
+                    return new Promise((resolve) => {
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                            if (typeof reader.result === 'string') {
+                                resolve(reader.result);
+                            } else {
+                                resolve(null);
+                            }
+                        };
+                        reader.onerror = () => resolve(null);
+                        reader.readAsDataURL(blob);
+                    });
+                } catch {
+                    return null;
+                }
+            };
+
+            // Try Google first
+            let icon = await tryFetchIcon(googleIconUrl);
+
+            // If Google didn't return a good icon, try direct /favicon.ico
+            if (!icon) {
+                try {
+                    const urlObj = new URL(targetUrl);
+                    const directFaviconUrl = `${urlObj.origin}/favicon.ico`;
+                    icon = await tryFetchIcon(directFaviconUrl);
+                } catch {
+                    // URL parsing failed, skip direct favicon
+                }
+            }
+
+            if (icon) {
+                setBase64Icon(icon);
             }
 
             // 2. Fetch Title (Best Effort)

@@ -1,35 +1,49 @@
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
-import { useLayoutStore } from '../store/layoutStore';
+import { useLayoutStore, findNextPositionAfterLast, findFirstAvailablePosition } from '../store/layoutStore';
 
 export function AddShortcutModal() {
-    const { isAddShortcutOpen, toggleAddShortcut, addItem, editItem, editingWidgetId, setEditingWidgetId, getVisibleLayout, pendingAddPosition, setPendingAddPosition } = useLayoutStore();
+    const { isAddShortcutOpen, toggleAddShortcut, addItem, editItem, editingWidgetId, setEditingWidgetId, getVisibleLayout, pendingAddPosition, setPendingAddPosition, pendingShortcutData, setPendingShortcutData } = useLayoutStore();
     const [urlInput, setUrlInput] = useState('');
     const [titleInput, setTitleInput] = useState('');
     const [base64Icon, setBase64Icon] = useState<string>('');
     const [isFetching, setIsFetching] = useState(false);
 
+    const [pendingFetchUrl, setPendingFetchUrl] = useState<string | null>(null);
+
     useEffect(() => {
         if (isAddShortcutOpen) {
             if (editingWidgetId) {
+                // Editing existing shortcut
                 const item = getVisibleLayout().find((i: any) => i.i === editingWidgetId);
                 if (item && item.data) {
                     setUrlInput(item.data.url || '');
                     setTitleInput(item.data.title || '');
                     setBase64Icon(item.data.base64Icon || '');
                 }
+                setPendingFetchUrl(null);
+            } else if (pendingShortcutData) {
+                // Adding from browser context menu
+                setUrlInput(pendingShortcutData.url || '');
+                setTitleInput(pendingShortcutData.title || '');
+                setBase64Icon('');
+                // Set URL to fetch icon
+                setPendingFetchUrl(pendingShortcutData.url || null);
             } else {
+                // New shortcut from scratch
                 setUrlInput('');
                 setTitleInput('');
                 setBase64Icon('');
+                setPendingFetchUrl(null);
             }
         }
-    }, [isAddShortcutOpen, editingWidgetId, getVisibleLayout]);
+    }, [isAddShortcutOpen, editingWidgetId, getVisibleLayout, pendingShortcutData]);
 
     const handleClose = () => {
         toggleAddShortcut();
         setEditingWidgetId(null);
         setPendingAddPosition(null);
+        setPendingShortcutData(null);
         setIsFetching(false);
     };
 
@@ -54,10 +68,26 @@ export function AddShortcutModal() {
             editItem(editingWidgetId, widgetData);
         } else {
             const id = `shortcut-${Date.now()}`;
+            const visibleLayout = getVisibleLayout();
+
+            // Determine position
+            let position: { x: number; y: number };
+            if (pendingAddPosition) {
+                // From right-click context menu on page (specific position)
+                position = pendingAddPosition;
+            } else if (pendingShortcutData) {
+                // From browser context menu - place after last widget
+                const afterLast = findNextPositionAfterLast(visibleLayout, 1, 1);
+                position = afterLast || findFirstAvailablePosition(visibleLayout, 1, 1);
+            } else {
+                // Default - find first available
+                position = findFirstAvailablePosition(visibleLayout, 1, 1);
+            }
+
             addItem({
                 i: id,
-                x: pendingAddPosition?.x ?? Infinity,
-                y: pendingAddPosition?.y ?? Infinity,
+                x: position.x,
+                y: position.y,
                 w: 1,
                 h: 1,
                 minW: 1,
@@ -158,6 +188,15 @@ export function AddShortcutModal() {
             setIsFetching(false);
         }
     };
+
+    // Auto-fetch icon when pendingFetchUrl is set (from context menu)
+    useEffect(() => {
+        if (pendingFetchUrl) {
+            fetchMetadata(pendingFetchUrl);
+            setPendingFetchUrl(null);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pendingFetchUrl]);
 
     const handleUrlBlur = () => {
         if (!urlInput) return;

@@ -66,6 +66,7 @@ interface LayoutState {
   contextMenuTargetId: string | null;
   editingWidgetId: string | null;
   pendingAddPosition: { x: number; y: number } | null;
+  pendingShortcutData: { url: string; title: string } | null;
 
   // Wallpaper State
   wallpaper: WallpaperConfig;
@@ -82,6 +83,7 @@ interface LayoutState {
   setContextMenuTargetId: (id: string | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
+  setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   addItem: (item: LayoutItem) => void;
   editItem: (id: string, data: any) => void;
   removeItem: (id: string) => void;
@@ -144,6 +146,45 @@ export const findFirstAvailablePosition = (layout: LayoutItem[], w: number, h: n
   }
 };
 
+// Helper to find position after the last widget (rightmost on bottommost row)
+export const findNextPositionAfterLast = (layout: LayoutItem[], w: number, h: number, cols: number = 12): { x: number; y: number } | null => {
+  if (layout.length === 0) {
+    return { x: 0, y: 0 };
+  }
+
+  // Find the bottommost row that has widgets
+  const maxY = Math.max(...layout.map(item => item.y));
+
+  // Find all widgets on that row
+  const bottomRowItems = layout.filter(item => item.y === maxY);
+
+  // Find the rightmost widget on that row
+  const rightmost = bottomRowItems.reduce((max, item) =>
+    (item.x + item.w) > (max.x + max.w) ? item : max
+  );
+
+  // Try to place to the right of the rightmost widget
+  const newX = rightmost.x + rightmost.w;
+
+  if (newX + w <= cols) {
+    // There's space on the same row
+    const candidate = { i: 'temp', x: newX, y: maxY, w, h, type: 'temp' } as LayoutItem;
+    if (!collides(candidate, layout)) {
+      return { x: newX, y: maxY };
+    }
+  }
+
+  // No space on current row, try next row
+  const nextY = maxY + Math.max(...bottomRowItems.map(item => item.h));
+  const candidate = { i: 'temp', x: 0, y: nextY, w, h, type: 'temp' } as LayoutItem;
+  if (!collides(candidate, layout)) {
+    return { x: 0, y: nextY };
+  }
+
+  // Fallback to first available position
+  return null;
+};
+
 const DEFAULT_PAGE: LayoutItem[] = [
   { i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
   { i: 'search', x: 3, y: 0, w: 6, h: 1, type: 'search', pinned: true },
@@ -162,6 +203,7 @@ export const useLayoutStore = create<LayoutState>()(
       contextMenuTargetId: null,
       editingWidgetId: null,
       pendingAddPosition: null,
+      pendingShortcutData: null,
 
       wallpaper: {
         mode: 'preset',
@@ -224,6 +266,7 @@ export const useLayoutStore = create<LayoutState>()(
       setContextMenuTargetId: (id) => set({ contextMenuTargetId: id }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
+      setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
 
       addItem: (item) => {
         const { pages, currentPage } = get();

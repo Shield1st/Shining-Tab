@@ -13,7 +13,7 @@ import { getImage } from './utils/imageStorage';
 import clsx from 'clsx';
 
 function App() {
-    const { isEditMode, toggleEditMode, toggleSettings, wallpaper, bingCache, fetchBingWallpaper, hasHydrated } = useLayoutStore();
+    const { isEditMode, toggleEditMode, toggleSettings, wallpaper, bingCache, fetchBingWallpaper, hasHydrated, toggleAddShortcut, setPendingShortcutData } = useLayoutStore();
     const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
     const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
 
@@ -24,6 +24,31 @@ function App() {
             setIsReady(true);
         }
     }, [hasHydrated]);
+
+    // Check for pending shortcut from context menu
+    useEffect(() => {
+        if (!hasHydrated) return;
+
+        const checkPendingShortcut = async () => {
+            try {
+                const result = await chrome.storage.local.get('pendingShortcut');
+                const pending = result.pendingShortcut as { url: string; title: string } | undefined;
+                if (pending) {
+                    // Set the pending data for the modal
+                    setPendingShortcutData({ url: pending.url, title: pending.title });
+                    // Open the modal
+                    toggleAddShortcut();
+                    // Clear the pending data
+                    await chrome.storage.local.remove('pendingShortcut');
+                }
+            } catch (e) {
+                // chrome.storage might not be available in dev mode
+                console.log('Chrome storage not available');
+            }
+        };
+
+        checkPendingShortcut();
+    }, [hasHydrated, toggleAddShortcut, setPendingShortcutData]);
 
     // Effect to fetch Bing wallpaper
     useEffect(() => {

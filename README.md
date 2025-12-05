@@ -1,73 +1,109 @@
-# React + TypeScript + Vite
+# Shining Tab
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+<div align="center">
 
-Currently, two official plugins are available:
+**一款现代、隐私优先、高性能的新标签页扩展**
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+[特性](#-特性) • [技术栈](#-技术栈) • [安装指南](#-安装指南) • [开发](#-本地开发) • [Roadmap](#-路线图)
 
-## React Compiler
+</div>
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the ESLint configuration
+## 📖 简介 (Introduction)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+**Shining Tab** 是一款基于 React 和 Modern Web 技术构建的浏览器新标签页（New Tab）扩展。
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+与市面上其他同类产品相比，Shining Tab 坚持 **"零数据回传"** 的隐私原则。所有数据完全存储在本地（LocalStorage / IndexedDB），不追踪用户行为，不上传用户配置。它提供了极致的性能体验、高度自由的网格布局系统以及现代化的玻璃拟态（Glassmorphism）UI 设计。
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## ✨ 特性 (Features)
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- **🎨 现代化 UI 设计**
+  - 采用玻璃拟态 (Glassmorphism) 视觉风格。
+  - **智能主题系统**：根据壁纸亮度自动适配文字颜色（深/浅色模式）。
+  - **多页支持**：支持多达 5 个屏幕页面，告别拥挤的桌面。
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+- **🧩 自由布局系统 (Grid Layout)**
+  - 基于网格的拖拽布局，所见即所得。
+  - **组件固定 (Pinning)**：将时钟或搜索栏固定在所有页面显示。
+  - 拒绝自动压缩，组件位置精确保存。
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- **🖼️ 强大的壁纸系统**
+  - **Bing 每日一图**：自动更新，支持回看历史壁纸。
+  - **Unsplash 精选**：内置高质量摄影壁纸。
+  - **本地上传**：支持上传本地图片作为壁纸（存储于本地 IndexedDB）。
+  - **预设主题**：内置多款精心调制的渐变风格。
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- **🛠 实用组件 (Widgets)**
+  - **时钟**: 精确到秒，支持完整日期显示。
+  - **天气**: 接入 Open-Meteo，支持自动定位或手动搜索城市，精准预报。
+  - **搜索**: 聚合 Google, Bing, Baidu, DuckDuckGo，支持快速切换。
+  - **快捷方式**: 智能获取网站图标（Favicon）和标题，支持 Base64 缓存。
+
+- **🔒 隐私至上**
+  - **零数据收集**: 不上传任何用户数据。
+  - **权限克制**: 仅申请必要的网络权限，绝不读取历史记录。
+
+## 🛠 技术栈 (Tech Stack)
+
+- **Core**: [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/)
+- **Build**: [Vite](https://vitejs.dev/)
+- **Styling**: [Tailwind CSS 4](https://tailwindcss.com/)
+- **State Management**: [Zustand](https://github.com/pmndrs/zustand)
+- **Layout**: [React Grid Layout](https://github.com/react-grid-layout/react-grid-layout)
+- **Icons**: [Lucide React](https://lucide.dev/)
+- **Date Handling**: [Day.js](https://day.js.org/)
+- **Storage**: [idb-keyval](https://github.com/jakearchibald/idb-keyval) (IndexedDB wrapper)
+
+## 🚀 安装指南 (Installation)
+
+### 开发环境运行
+
+1.  **克隆仓库**
+    ```bash
+    git clone https://github.com/yourusername/shining-tab.git
+    cd shining-tab
+    ```
+
+2.  **安装依赖**
+    ```bash
+    npm install
+    # 或者
+    yarn install
+    ```
+
+3.  **启动开发服务器**
+    ```bash
+    npm run dev
+    ```
+    此时可以在浏览器访问 `http://localhost:5173` 进行预览。
+
+### 构建与加载 (Chrome/Edge)
+
+1.  **构建项目**
+    ```bash
+    npm run build
+    ```
+    构建完成后，会在根目录下生成 `dist` 文件夹。
+
+2.  **加载扩展**
+    - 打开 Chrome/Edge 浏览器，进入扩展程序管理页面 (`chrome://extensions` 或 `edge://extensions`)。
+    - 开启右上角的 **"开发者模式"**。
+    - 点击 **"加载已解压的扩展程序"**。
+    - 选择项目目录下的 `dist` 文件夹。
+
+## 🗺 路线图 (Roadmap)
+
+- [x] 基础网格布局与拖拽
+- [x] **多页支持 (Multi-page)**
+- [x] **组件固定 (Pinning)**
+- [x] **本地壁纸上传 (IndexedDB)**
+- [x] 天气组件 (Open-Meteo)
+- [x] 快捷方式智能获取图标
+- [ ] **v1.1**: 数据导出与导入 (JSON)
+- [ ] **v1.2**: WebDAV 数据同步
+- [ ] **v2.0**: 组件商店与更多实用组件 (Todo, Calendar)
+
+## 📄 许可证 (License)
+
+本项目基于 [MIT License](LICENSE) 开源。

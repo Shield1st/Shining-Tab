@@ -1,7 +1,10 @@
 {
-  "name": "edge-tab-plugin",
+  "name": "shining-tab",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "A modern, privacy-focused New Tab extension for Chrome and Edge featuring a grid layout and glassmorphism UI.",
+  "author": "",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

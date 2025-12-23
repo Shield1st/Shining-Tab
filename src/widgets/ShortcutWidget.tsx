@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Globe } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 
 interface ShortcutWidgetProps {
@@ -71,7 +70,26 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
     }
   };
 
+  const getGradientFromTitle = (title: string) => {
+    const gradients = [
+      'from-blue-400 to-indigo-500',
+      'from-emerald-400 to-teal-500',
+      'from-orange-400 to-pink-500',
+      'from-purple-400 to-indigo-500',
+      'from-cyan-400 to-blue-500',
+      'from-rose-400 to-red-500',
+      'from-amber-400 to-orange-500',
+      'from-lime-400 to-green-500',
+    ];
+    let hash = 0;
+    for (let i = 0; i < title.length; i++) {
+      hash = title.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return gradients[Math.abs(hash) % gradients.length];
+  };
+
   const showGlobe = !currentFavicon || (iconFailed && fallbackFailed);
+  const firstLetter = title ? title.charAt(0).toUpperCase() : '?';
 
   return (
     <a
@@ -88,13 +106,14 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
             src={currentFavicon}
             alt={title}
             loading="lazy"
-            className="w-12 h-12 object-contain drop-shadow-md"
+            className="w-12 h-12 object-contain drop-shadow-md rounded-xl"
             onError={handleIconError}
           />
-        ) : null}
-        <Globe
-          className={`w-10 h-10 text-zinc-600 dark:text-zinc-300 opacity-80 ${!showGlobe ? 'hidden' : ''}`}
-        />
+        ) : (
+          <div className={`w-12 h-12 rounded-xl flex items-center justify-center bg-gradient-to-br ${getGradientFromTitle(title)} shadow-md text-white font-bold text-2xl select-none`}>
+            {firstLetter}
+          </div>
+        )}
       </div>
 
       {/* Title Container with Glass Effect */}

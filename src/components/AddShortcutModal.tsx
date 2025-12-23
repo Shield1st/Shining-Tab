@@ -203,6 +203,24 @@ export function AddShortcutModal() {
         fetchMetadata(urlInput);
     };
 
+    const getGradientFromTitle = (title: string) => {
+        const gradients = [
+            'from-blue-400 to-indigo-500',
+            'from-emerald-400 to-teal-500',
+            'from-orange-400 to-pink-500',
+            'from-purple-400 to-indigo-500',
+            'from-cyan-400 to-blue-500',
+            'from-rose-400 to-red-500',
+            'from-amber-400 to-orange-500',
+            'from-lime-400 to-green-500',
+        ];
+        let hash = 0;
+        for (let i = 0; i < title.length; i++) {
+            hash = title.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        return gradients[Math.abs(hash) % gradients.length];
+    };
+
     if (!isAddShortcutOpen) return null;
 
     return (
@@ -250,11 +268,21 @@ export function AddShortcutModal() {
                                 onChange={(e) => setTitleInput(e.target.value)}
                             />
                         </div>
-                        {base64Icon && (
-                            <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shrink-0">
-                                <img src={base64Icon} alt="Icon" className="w-6 h-6 object-contain" />
-                            </div>
-                        )}
+                        <div className="shrink-0">
+                            {base64Icon ? (
+                                <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+                                    <img src={base64Icon} alt="Icon" className="w-8 h-8 object-contain" />
+                                </div>
+                            ) : titleInput ? (
+                                <div className={`w-11 h-11 rounded-xl flex items-center justify-center bg-gradient-to-br ${getGradientFromTitle(titleInput)} shadow-sm text-white font-bold text-xl select-none`}>
+                                    {titleInput.charAt(0).toUpperCase()}
+                                </div>
+                            ) : (
+                                <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 border-dashed flex items-center justify-center">
+                                    <div className="w-4 h-4 bg-zinc-300 dark:bg-zinc-600 rounded-full opacity-50" />
+                                </div>
+                            )}
+                        </div>
                     </div>
                     <button
                         type="submit"

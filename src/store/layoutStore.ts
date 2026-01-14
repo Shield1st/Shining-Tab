@@ -52,6 +52,11 @@ interface BingImageItem {
   copyright: string;
 }
 
+interface UnsplashCacheItem {
+  id: string;        // unsplash image ID like 'nature-1'
+  base64: string;    // base64 encoded image data
+}
+
 export const MAX_PAGES = 5;
 
 interface LayoutState {
@@ -71,6 +76,7 @@ interface LayoutState {
   // Wallpaper State
   wallpaper: WallpaperConfig;
   bingCache: BingImageItem[];
+  unsplashCache: UnsplashCacheItem[];
   unsplashHistory: string[];
 
   general: GeneralConfig;
@@ -106,6 +112,8 @@ interface LayoutState {
   nextBingWallpaper: () => void;
   prevBingWallpaper: () => void;
   setUnsplashId: (id: string) => void;
+  cacheUnsplashImage: (id: string) => Promise<void>;
+  getCachedUnsplashBase64: (id: string) => string | null;
   nextUnsplashWallpaper: () => void;
   prevUnsplashWallpaper: () => void;
   notifyLocalWallpaperChanged: () => void;
@@ -213,6 +221,7 @@ export const useLayoutStore = create<LayoutState>()(
         unsplashId: 'nature-1',
       },
       bingCache: [],
+      unsplashCache: [],
       unsplashHistory: [],
       hasHydrated: false,
 
@@ -466,7 +475,8 @@ export const useLayoutStore = create<LayoutState>()(
         }
       },
 
-      setUnsplashId: (id) => set((state) => {
+      setUnsplashId: (id) => {
+        const state = get();
         const currentId = state.wallpaper.unsplashId;
         let newHistory = state.unsplashHistory;
 
@@ -474,11 +484,50 @@ export const useLayoutStore = create<LayoutState>()(
           newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
         }
 
-        return {
+        set({
           wallpaper: { ...state.wallpaper, unsplashId: id },
           unsplashHistory: newHistory
-        };
-      }),
+        });
+
+        // Trigger caching for the new image
+        get().cacheUnsplashImage(id);
+      },
+
+      cacheUnsplashImage: async (id) => {
+        const { unsplashCache } = get();
+
+        // Check if already cached
+        if (unsplashCache.find(c => c.id === id)) {
+          return;
+        }
+
+        // Find the image URL
+        const img = UNSPLASH_IMAGES.find(i => i.id === id);
+        if (!img) return;
+
+        try {
+          const imageRes = await fetch(img.fullUrl);
+          const blob = await imageRes.blob();
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+
+          // Add to cache (keep max 5 cached images to save storage)
+          const newCache = [{ id, base64 }, ...unsplashCache].slice(0, 5);
+          set({ unsplashCache: newCache });
+        } catch (e) {
+          console.error('Failed to cache Unsplash image', id, e);
+        }
+      },
+
+      getCachedUnsplashBase64: (id) => {
+        const { unsplashCache } = get();
+        const cached = unsplashCache.find(c => c.id === id);
+        return cached?.base64 || null;
+      },
 
       nextUnsplashWallpaper: () => set((state) => {
         const currentId = state.wallpaper.unsplashId;

@@ -13,7 +13,7 @@ import { getImage } from './utils/imageStorage';
 import clsx from 'clsx';
 
 function App() {
-    const { isEditMode, toggleEditMode, toggleSettings, wallpaper, bingCache, fetchBingWallpaper, hasHydrated, toggleAddShortcut, setPendingShortcutData } = useLayoutStore();
+    const { isEditMode, toggleEditMode, toggleSettings, wallpaper, bingCache, fetchBingWallpaper, hasHydrated, toggleAddShortcut, setPendingShortcutData, getCachedUnsplashBase64, cacheUnsplashImage } = useLayoutStore();
     const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
     const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
 
@@ -78,6 +78,13 @@ function App() {
         }
     }, [wallpaper.mode, wallpaper.localTimestamp]); // Re-run when timestamp updates
 
+    // Effect to cache current Unsplash image
+    useEffect(() => {
+        if (wallpaper.mode === 'unsplash' && wallpaper.unsplashId) {
+            cacheUnsplashImage(wallpaper.unsplashId);
+        }
+    }, [wallpaper.mode, wallpaper.unsplashId, cacheUnsplashImage]);
+
     // Render background based on wallpaper config
     const renderBackground = () => {
         if (wallpaper.mode === 'bing') {
@@ -101,11 +108,12 @@ function App() {
 
         if (wallpaper.mode === 'unsplash') {
             const currentImg = UNSPLASH_IMAGES.find(img => img.id === wallpaper.unsplashId) || UNSPLASH_IMAGES[0];
+            const cachedBase64 = getCachedUnsplashBase64(currentImg.id);
             return (
                 <>
                     <div
                         className="fixed inset-0 z-[-10] bg-cover bg-center transition-opacity duration-700"
-                        style={{ backgroundImage: `url(${currentImg.fullUrl})` }}
+                        style={{ backgroundImage: `url(${cachedBase64 || currentImg.fullUrl})` }}
                     />
                     <div className="fixed inset-0 z-[-9] bg-black/20" />
                     {/* Credit Author */}

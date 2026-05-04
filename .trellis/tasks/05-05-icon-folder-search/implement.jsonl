@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend spec index for relevant guideline routing"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Zustand ownership and widget mutation rules for folder/search state changes"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Widget, overlay, and settings component structure conventions"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Effect and event-listener cleanup rules for drag/folder panel interactions"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Type constraints for extending layout item and general config models"}

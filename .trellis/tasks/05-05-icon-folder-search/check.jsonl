@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend spec index for verification coverage"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Verify store ownership and mutation semantics remain canonical"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Verify folder panel and settings UI match component conventions"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Verify listener/timer cleanup around new interactions"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Lint/build/manual verification baseline"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Verify new models and settings flows stay type-safe"}

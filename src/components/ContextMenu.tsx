@@ -34,7 +34,7 @@ export function ContextMenu() {
         nextUnsplashWallpaper,
         prevUnsplashWallpaper,
         resizeItem,
-        updateItemData
+        editItem
     } = useLayoutStore();
 
     const [visible, setVisible] = useState(false);
@@ -75,14 +75,16 @@ export function ContextMenu() {
             }
         };
 
+        const handleScroll = () => setVisible(false);
+
         document.addEventListener('contextmenu', handleContextMenu);
         document.addEventListener('click', handleClick);
-        document.addEventListener('scroll', () => setVisible(false));
+        document.addEventListener('scroll', handleScroll);
 
         return () => {
             document.removeEventListener('contextmenu', handleContextMenu);
             document.removeEventListener('click', handleClick);
-            document.removeEventListener('scroll', () => setVisible(false));
+            document.removeEventListener('scroll', handleScroll);
         };
     }, [setContextMenuTargetId, setPendingAddPosition]);
 
@@ -128,7 +130,7 @@ export function ContextMenu() {
     }
 
     // Widget Actions
-    const targetItem = contextMenuTargetId ? getVisibleLayout().find((i: any) => i.i === contextMenuTargetId) : null;
+    const targetItem = contextMenuTargetId ? getVisibleLayout().find((i) => i.i === contextMenuTargetId) : null;
 
     const handleOpen = () => {
         if (targetItem?.type === 'shortcut' && targetItem.data?.url) {
@@ -147,7 +149,7 @@ export function ContextMenu() {
 
     const handleChangeVariant = (variantId: string, w: number, h: number) => {
         if (targetItem) {
-            updateItemData(targetItem.i, { variant: variantId });
+            editItem(targetItem.i, { variant: variantId });
             resizeItem(targetItem.i, w, h);
         }
         setVisible(false);
@@ -203,7 +205,7 @@ export function ContextMenu() {
                                 </div>
                                 <ChevronRight size={14} className="opacity-50" />
                             </button>
-                            
+
                             {/* Submenu List */}
                             <div className="absolute left-full top-[-6px] pl-2 w-52 hidden group-hover/submenu:block animate-in fade-in slide-in-from-left-2 duration-100">
                                 <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-black/5 dark:border-white/10 rounded-xl shadow-xl py-1.5">

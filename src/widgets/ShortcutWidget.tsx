@@ -6,11 +6,12 @@ interface ShortcutWidgetProps {
     title?: string;
     url?: string;
     iconUrl?: string;
+    base64Icon?: string;
   };
 }
 
 export function ShortcutWidget({ data }: ShortcutWidgetProps) {
-  const { title = 'New Site', url = '', iconUrl } = data || {};
+  const { title = 'New Site', url = '', iconUrl, base64Icon } = data || {};
   const { isEditMode, general } = useLayoutStore();
   const [iconFailed, setIconFailed] = useState(false);
   const [fallbackFailed, setFallbackFailed] = useState(false);
@@ -20,7 +21,7 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
     if (!siteUrl) return null;
     try {
       return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(siteUrl)}&size=128`;
-    } catch (e) {
+    } catch {
       return null;
     }
   };
@@ -31,13 +32,12 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
     try {
       const urlObj = new URL(siteUrl);
       return `${urlObj.origin}/favicon.ico`;
-    } catch (e) {
+    } catch {
       return null;
     }
   };
 
   // Priority: base64Icon > iconUrl > Google service > direct /favicon.ico > Globe
-  const base64Icon = (data as any)?.base64Icon;
   const googleFavicon = getGoogleFaviconUrl(url);
   const directFavicon = getDirectFaviconUrl(url);
 

@@ -1,5 +1,5 @@
 import { X, Monitor, Palette, Upload, Cloud } from 'lucide-react';
-import { useLayoutStore, AVAILABLE_PRESETS } from '../store/layoutStore';
+import { useLayoutStore, AVAILABLE_PRESETS, type GeneralConfig } from '../store/layoutStore';
 import { saveImage } from '../utils/imageStorage';
 import clsx from 'clsx';
 import { useRef } from 'react';
@@ -67,7 +67,7 @@ export function SettingsPanel() {
                             <label className="text-sm text-zinc-700 dark:text-zinc-300">默认搜索引擎</label>
                             <select
                                 value={general.searchEngine}
-                                onChange={(e) => setGeneralConfig({ searchEngine: e.target.value as any })}
+                                onChange={(e) => setGeneralConfig({ searchEngine: e.target.value as GeneralConfig['searchEngine'] })}
                                 className="text-sm bg-zinc-100 dark:bg-zinc-800 border-none rounded-lg px-3 py-1.5 text-zinc-700 dark:text-zinc-200 focus:ring-2 focus:ring-indigo-500"
                             >
                                 <option value="google">Google</option>

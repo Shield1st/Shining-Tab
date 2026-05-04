@@ -49,7 +49,9 @@ export function WeatherWidget({ id }: WeatherWidgetProps) {
         if (Date.now() - timestamp < 3600000) { // 1 hour cache
           setWeather(data);
         }
-      } catch (e) { /* ignore */ }
+      } catch {
+        localStorage.removeItem('shining_weather');
+      }
     }
   }, []);
 
@@ -87,7 +89,7 @@ export function WeatherWidget({ id }: WeatherWidgetProps) {
         timestamp: Date.now()
       }));
       setShowSearch(false);
-    } catch (err) {
+    } catch {
       setError('加载失败');
     } finally {
       setLoading(false);
@@ -112,7 +114,7 @@ export function WeatherWidget({ id }: WeatherWidgetProps) {
 
       const city = data.results[0];
       fetchWeather(city.latitude, city.longitude, city.name);
-    } catch (e) {
+    } catch {
       setError('搜索失败');
       setLoading(false);
     }

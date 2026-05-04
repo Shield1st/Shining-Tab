@@ -1,5 +1,5 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
-import { Responsive, WidthProvider } from 'react-grid-layout';
+import { useMemo, useState, useEffect } from 'react';
+import { Responsive, WidthProvider, type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { useLayoutStore, type LayoutItem } from '../store/layoutStore';
@@ -24,8 +24,7 @@ export function GridWrapper() {
   const { pages, currentPage, updateLayout, isEditMode } = useLayoutStore();
   const [visible, setVisible] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(false);
-  const [pageChangeKey, setPageChangeKey] = useState(0);
-  const prevPageRef = useRef(currentPage);
+  const pageChangeKey = currentPage;
 
   useEffect(() => {
     const timer1 = setTimeout(() => setVisible(true), 70);
@@ -35,14 +34,6 @@ export function GridWrapper() {
       clearTimeout(timer2);
     };
   }, []);
-
-  // Track page changes to trigger animation on non-pinned items
-  useEffect(() => {
-    if (currentPage !== prevPageRef.current) {
-      setPageChangeKey(prev => prev + 1);
-      prevPageRef.current = currentPage;
-    }
-  }, [currentPage]);
 
   // Scroll wheel page navigation
   useEffect(() => {
@@ -113,7 +104,7 @@ export function GridWrapper() {
     sm: rglLayout,
   }), [rglLayout]);
 
-  const handleLayoutChange = (currentLayout: any[]) => {
+  const handleLayoutChange = (currentLayout: Layout[]) => {
     // Only persist layout changes when in edit mode
     if (!isEditMode) return;
 
@@ -136,7 +127,7 @@ export function GridWrapper() {
   const renderWidgetContent = (item: LayoutItem) => {
     switch (item.type) {
       case 'search':
-        return <SearchWidget id={item.i} />;
+        return <SearchWidget />;
       case 'clock':
         return <ClockWidget id={item.i} />;
       case 'shortcut':

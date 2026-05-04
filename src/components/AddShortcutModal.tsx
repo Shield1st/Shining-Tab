@@ -15,7 +15,7 @@ export function AddShortcutModal() {
         if (isAddShortcutOpen) {
             if (editingWidgetId) {
                 // Editing existing shortcut
-                const item = getVisibleLayout().find((i: any) => i.i === editingWidgetId);
+                const item = getVisibleLayout().find((i) => i.i === editingWidgetId);
                 if (item && item.data) {
                     setUrlInput(item.data.url || '');
                     setTitleInput(item.data.title || '');
@@ -171,7 +171,7 @@ export function AddShortcutModal() {
                     } else {
                         throw new Error("No title tag");
                     }
-                } catch (e) {
+                } catch {
                     // Fallback to hostname
                     try {
                         const hostname = new URL(targetUrl).hostname;
@@ -180,7 +180,9 @@ export function AddShortcutModal() {
                         if (name === 'www' && parts.length > 1) name = parts[1];
                         name = name.charAt(0).toUpperCase() + name.slice(1);
                         setTitleInput(name);
-                    } catch { }
+                    } catch {
+                        return;
+                    }
                 }
             }
 

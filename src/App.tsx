@@ -17,14 +17,6 @@ function App() {
     const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
     const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
 
-    // Hydration Lock - Prevent FOUC
-    const [isReady, setIsReady] = useState(false);
-    useEffect(() => {
-        if (hasHydrated) {
-            setIsReady(true);
-        }
-    }, [hasHydrated]);
-
     // Check for pending shortcut from context menu
     useEffect(() => {
         if (!hasHydrated) return;
@@ -41,7 +33,7 @@ function App() {
                     // Clear the pending data
                     await chrome.storage.local.remove('pendingShortcut');
                 }
-            } catch (e) {
+            } catch {
                 // chrome.storage might not be available in dev mode
                 console.log('Chrome storage not available');
             }
@@ -180,7 +172,7 @@ function App() {
     }
 
     // Show nothing or loader until hydrated
-    if (!isReady) {
+    if (!hasHydrated) {
         return <div className="min-h-screen bg-zinc-50 dark:bg-zinc-900 transition-colors" />;
     }
 

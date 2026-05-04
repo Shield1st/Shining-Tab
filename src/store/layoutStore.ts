@@ -3,6 +3,14 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import storage from '../utils/storage';
 import { UNSPLASH_IMAGES } from '../config/wallpapers';
 
+export interface LayoutItemData {
+  variant?: string;
+  title?: string;
+  url?: string;
+  base64Icon?: string;
+  [key: string]: unknown;
+}
+
 export interface LayoutItem {
   i: string;
   x: number;
@@ -12,7 +20,7 @@ export interface LayoutItem {
   minW?: number;
   minH?: number;
   type: string;
-  data?: any;
+  data?: LayoutItemData;
   pinned?: boolean;  // Widget appears on all pages
 }
 
@@ -57,6 +65,23 @@ interface UnsplashCacheItem {
   base64: string;    // base64 encoded image data
 }
 
+interface BingApiImage {
+  startdate: string;
+  url: string;
+  copyright: string;
+}
+
+interface BingApiResponse {
+  images: BingApiImage[];
+}
+
+interface PersistedLayoutState {
+  layout?: LayoutItem[];
+  pages?: LayoutItem[][];
+  currentPage?: number;
+  [key: string]: unknown;
+}
+
 export const MAX_PAGES = 5;
 
 interface LayoutState {
@@ -91,10 +116,9 @@ interface LayoutState {
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   addItem: (item: LayoutItem) => void;
-  editItem: (id: string, data: any) => void;
+  editItem: (id: string, data: Partial<LayoutItemData>) => void;
   resizeItem: (id: string, w: number, h: number) => void;
   removeItem: (id: string) => void;
-  updateItemData: (id: string, data: any) => void;
 
   // Page Actions
   setCurrentPage: (page: number) => void;
@@ -281,13 +305,12 @@ export const useLayoutStore = create<LayoutState>()(
       addItem: (item) => {
         const { pages, currentPage } = get();
         const visibleLayout = get().getVisibleLayout();
-        let newItem = { ...item, pinned: false };
-
-        if (item.x === Infinity || item.y === Infinity) {
-          const { x, y } = findFirstAvailablePosition(visibleLayout, item.w, item.h);
-          newItem.x = x;
-          newItem.y = y;
-        }
+        const newItem = item.x === Infinity || item.y === Infinity
+          ? (() => {
+              const { x, y } = findFirstAvailablePosition(visibleLayout, item.w, item.h);
+              return { ...item, x, y, pinned: false };
+            })()
+          : { ...item, pinned: false };
 
         const newPages = [...pages];
         newPages[currentPage] = [...(newPages[currentPage] || []), newItem];
@@ -320,15 +343,7 @@ export const useLayoutStore = create<LayoutState>()(
         set({ pages: newPages });
       },
 
-      updateItemData: (id, data) => {
-        const { pages } = get();
-        const newPages = pages.map(page =>
-          page.map(item =>
-            item.i === id ? { ...item, data: { ...item.data, ...data } } : item
-          )
-        );
-        set({ pages: newPages });
-      },
+
 
       // Page Actions
       setCurrentPage: (page) => {
@@ -435,18 +450,19 @@ export const useLayoutStore = create<LayoutState>()(
 
         try {
           const res = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
-          const json = await res.json();
+          const json = await res.json() as BingApiResponse;
           const images = json.images;
 
-          const newCache: BingImageItem[] = [];
+          // Fetch all images in parallel - much faster than serial
+          const results = await Promise.all(
+            images.map(async (img) => {
+              const fullUrl = `https://cn.bing.com${img.url}`;
+              const existing = bingCache.find(c => c.startdate === img.startdate);
 
-          for (const img of images) {
-            const fullUrl = `https://cn.bing.com${img.url}`;
-            const existing = bingCache.find(c => c.startdate === img.startdate);
+              if (existing && existing.base64) {
+                return existing;
+              }
 
-            if (existing && existing.base64) {
-              newCache.push(existing);
-            } else {
               try {
                 const imageRes = await fetch(fullUrl);
                 const blob = await imageRes.blob();
@@ -457,18 +473,15 @@ export const useLayoutStore = create<LayoutState>()(
                   reader.readAsDataURL(blob);
                 });
 
-                newCache.push({
-                  startdate: img.startdate,
-                  fullUrl,
-                  base64,
-                  copyright: img.copyright
-                });
+                return { startdate: img.startdate, fullUrl, base64, copyright: img.copyright } as BingImageItem;
               } catch (e) {
                 console.error('Failed to load image', fullUrl, e);
+                return null;
               }
-            }
-          }
+            })
+          );
 
+          const newCache = results.filter((r): r is BingImageItem => r !== null);
           set({ bingCache: newCache });
         } catch (error) {
           console.error('Failed to fetch Bing wallpaper list:', error);
@@ -573,24 +586,27 @@ export const useLayoutStore = create<LayoutState>()(
         state?.setHydrated(true);
       },
       // Migration: convert old layout to pages format
-      migrate: (persistedState: any, _version: number) => {
-        if (persistedState.layout && !persistedState.pages) {
+      migrate: (persistedState: unknown, version: number) => {
+        void version;
+        const state = (persistedState ?? {}) as PersistedLayoutState;
+
+        if (state.layout && !state.pages) {
           // Old format: single layout array
           // Convert to new format: pages array with single page
-          const oldLayout = persistedState.layout as LayoutItem[];
+          const oldLayout = state.layout;
           // Mark existing items as pinned to preserve backward compatibility
           const migratedLayout = oldLayout.map(item => ({
             ...item,
             pinned: ['clock', 'search', 'weather'].includes(item.type)
           }));
           return {
-            ...persistedState,
+            ...state,
             pages: [migratedLayout],
             currentPage: 0,
             layout: undefined // Remove old field
           };
         }
-        return persistedState;
+        return state;
       },
       version: 1,
     }

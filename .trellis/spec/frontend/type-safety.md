@@ -121,3 +121,39 @@ Preferred direction for future changes:
 - keep the existing app compiling under strict TS
 - replace `any` at the touched boundary when the shape is now known
 - add narrow helper types before adding another assertion
+
+### Persisted preference unions should stay narrow
+
+Search-engine and folder payload state now rely on explicit unions / interfaces instead of free-form strings:
+
+```ts
+type SearchEngineId = 'google' | 'bing' | 'baidu' | 'duckduckgo' | 'custom';
+
+interface FolderShortcutItem {
+  id: string;
+  title?: string;
+  url?: string;
+  iconUrl?: string;
+  base64Icon?: string;
+}
+```
+
+Rules:
+
+- `GeneralConfig.searchEngine` must stay typed as `SearchEngineId`, not plain `string`
+- custom search templates are only valid when they contain `%s` **and** parse as `http/https` URLs
+- folder payloads should use `FolderShortcutItem[]` for `data.items` so extraction / dissolve logic stays typed
+
+Good:
+
+```ts
+if (isSearchEngineId(value)) {
+  setGeneralConfig({ searchEngine: value });
+}
+```
+
+Bad:
+
+```ts
+setGeneralConfig({ searchEngine: event.target.value as string });
+```

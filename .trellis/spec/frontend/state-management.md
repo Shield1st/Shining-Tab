@@ -39,6 +39,7 @@ Keep these inside components with `useState()`:
 - search query text in `SearchWidget`
 - menu visibility / position in `ContextMenu`
 - animation-only state in `GridWrapper`
+- folder rename draft text in `ShortcutFolderPanel`
 
 ### Derived state
 
@@ -125,6 +126,75 @@ Why:
 - Editing a shortcut updates `item.data` and preserves `x`, `y`, `w`, `h`, `type`.
 - Changing a widget variant updates `data.variant` without deleting unrelated `data` fields.
 - A removed duplicate helper has no remaining callers.
+
+## Scenario: Shortcut folder state and extraction
+
+### 1. Scope / Trigger
+- Trigger: shortcut folders span grid widgets, overlay UI, persisted layout state, and drag/drop extraction.
+
+### 2. Signatures
+- Store state:
+
+```ts
+openFolderId: string | null
+draggingFolderShortcut: { folderId: string; shortcutId: string } | null
+```
+
+- Store actions:
+
+```ts
+mergeItemsIntoFolder(sourceId: string, targetId: string): void
+extractShortcutFromFolder(
+  folderId: string,
+  shortcutId: string,
+  desiredPosition?: { x: number; y: number },
+): void
+```
+
+### 3. Contracts
+- Only `shortcut` items may be merged into a folder.
+- Merge is allowed only when source and target are on the same persisted page and share the same `pinned` scope.
+- Dragging a shortcut onto another shortcut creates a `folder` item with `data.title` + `data.items`.
+- Dragging a shortcut onto an existing folder appends to `data.items`.
+- Extracting from a folder only commits when the drop lands on empty grid space; dropping over an existing widget must no-op.
+- When extraction leaves one shortcut in the folder, the folder auto-dissolves back into a plain `shortcut` item.
+
+### 4. Validation & Error Matrix
+- source item missing -> ignore
+- target item missing -> ignore
+- source item not `shortcut` -> ignore
+- source/target page mismatch -> ignore
+- pinned scope mismatch -> ignore
+- extraction target over existing widget -> ignore
+- folder item count after extraction = 1 -> replace folder with shortcut
+
+### 5. Good/Base/Bad Cases
+- Good: drag shortcut A onto shortcut B -> create folder with two items
+- Base: drag shortcut onto existing folder -> append item and keep folder position
+- Bad: drag pinned shortcut onto non-pinned shortcut -> do nothing
+
+### 6. Tests Required
+- Merging two shortcuts creates one `folder` item with two stored shortcut entries.
+- Extracting onto empty space creates a standalone `shortcut` at the requested or next available position.
+- Extracting while the folder would drop to one remaining item dissolves the folder automatically.
+- Dropping over an existing `.react-grid-item` does not extract the shortcut.
+
+### 7. Wrong vs Correct
+#### Wrong
+
+```ts
+// Dragging over any point in <main> extracts immediately.
+onDrop={() => extractShortcutFromFolder(folderId, shortcutId, position)}
+```
+
+#### Correct
+
+```ts
+// Only extract when the pointer is not over an existing grid widget.
+if (!isPointOverExistingWidget(clientX, clientY)) {
+  extractShortcutFromFolder(folderId, shortcutId, position);
+}
+```
 
 ---
 

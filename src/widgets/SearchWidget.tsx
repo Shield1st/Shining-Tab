@@ -1,66 +1,63 @@
 import { Search, ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
+import {
+  buildSearchUrl,
+  getSearchEngineLabel,
+  getSearchPlaceholder,
+  isValidCustomSearchTemplate,
+} from '../utils/searchEngine';
 
 export function SearchWidget() {
   const { general, isEditMode } = useLayoutStore();
   const [query, setQuery] = useState('');
+  const customSearchReady =
+    general.searchEngine !== 'custom' || isValidCustomSearchTemplate(general.customSearchTemplate);
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!query.trim()) return;
+  const handleSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const searchUrl = buildSearchUrl(general, query);
+    if (!searchUrl) return;
 
-    let url = '';
-    switch (general.searchEngine) {
-      case 'google': url = `https://www.google.com/search?q=${encodeURIComponent(query)}`; break;
-      case 'bing': url = `https://www.bing.com/search?q=${encodeURIComponent(query)}`; break;
-      case 'baidu': url = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`; break;
-      case 'duckduckgo': url = `https://duckduckgo.com/?q=${encodeURIComponent(query)}`; break;
-      default: url = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-    }
-
-    window.open(url, general.openInNewTab ? '_blank' : '_self');
+    window.open(searchUrl, general.openInNewTab ? '_blank' : '_self');
   };
 
-  // Prevent click propagation in edit mode
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (event: React.MouseEvent) => {
     if (isEditMode) {
-      e.preventDefault();
+      event.preventDefault();
     }
   };
 
   return (
     <div
-      className={`relative h-full w-full flex items-center justify-center ${isEditMode ? 'pointer-events-none' : ''}`}
+      className={`relative flex h-full w-full items-center justify-center ${isEditMode ? 'pointer-events-none' : ''}`}
       onClick={handleClick}
     >
-      <form
-        onSubmit={handleSearch}
-        className="relative w-full max-w-2xl group"
-      >
-        {/* Glassmorphism Container */}
-        <div className="absolute inset-0 bg-white/40 dark:bg-black/30 backdrop-blur-xl rounded-full shadow-lg border border-white/30 dark:border-white/10 transition-all duration-300 group-focus-within:bg-white/60 dark:group-focus-within:bg-black/50 group-focus-within:shadow-xl group-focus-within:scale-[1.02]" />
+      <form onSubmit={handleSearch} className="group relative w-full max-w-2xl">
+        <div className="absolute inset-0 rounded-full border border-white/30 bg-white/40 shadow-lg backdrop-blur-xl transition-all duration-300 group-focus-within:scale-[1.02] group-focus-within:bg-white/60 group-focus-within:shadow-xl dark:border-white/10 dark:bg-black/30 dark:group-focus-within:bg-black/50" />
 
-        {/* Input Wrapper */}
-        <div className="relative flex items-center h-12 px-4 z-10">
-          {/* Search Icon / Engine Selector (Simplified for now) */}
-          <div className="flex items-center justify-center w-8 h-8 rounded-full bg-white/50 dark:bg-white/10 text-zinc-600 dark:text-zinc-300 mr-3 transition-colors">
+        <div className="relative z-10 flex h-12 items-center px-4">
+          <div
+            className="mr-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/50 text-zinc-600 transition-colors dark:bg-white/10 dark:text-zinc-300"
+            title={getSearchEngineLabel(general.searchEngine)}
+          >
             <Search size={18} strokeWidth={2.5} />
           </div>
 
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search with ${general.searchEngine}...`}
-            className="flex-1 bg-transparent border-none outline-none text-zinc-800 dark:text-white placeholder-zinc-500 dark:placeholder-zinc-400 font-medium text-base"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={getSearchPlaceholder(general)}
+            className="flex-1 bg-transparent text-base font-medium text-zinc-800 outline-none placeholder:text-zinc-500 dark:text-white dark:placeholder:text-zinc-400"
             autoComplete="off"
           />
 
-          {/* Submit Button (appears when typing) */}
           <button
             type="submit"
-            className={`p-2 rounded-full bg-indigo-500 text-white transition-all duration-200 ${query ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-2 pointer-events-none'}`}
+            disabled={!query || !customSearchReady}
+            className={`rounded-full bg-indigo-500 p-2 text-white transition-all duration-200 ${query && customSearchReady ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-2 opacity-0'} disabled:pointer-events-none`}
+            title={customSearchReady ? '开始搜索' : '请先配置自定义搜索模板'}
           >
             <ArrowRight size={16} />
           </button>

@@ -2,26 +2,51 @@ import { useMemo, useState, useEffect } from 'react';
 import { Responsive, WidthProvider, type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
+import clsx from 'clsx';
 import { useLayoutStore, type LayoutItem } from '../store/layoutStore';
 import { WidgetContainer } from '../components/WidgetContainer';
 import { SearchWidget } from '../widgets/SearchWidget';
 import { ClockWidget } from '../widgets/ClockWidget';
 import { ShortcutWidget } from '../widgets/ShortcutWidget';
+import { FolderWidget } from '../widgets/FolderWidget';
 import { WeatherWidget } from '../widgets/WeatherWidget';
-import clsx from 'clsx';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
-// Default sizes for initial add, NOT forced constraints anymore
 const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
   clock: { w: 2, h: 2 },
   weather: { w: 2, h: 2 },
   search: { w: 6, h: 1 },
   shortcut: { w: 1, h: 1 },
+  folder: { w: 1, h: 1 },
 };
 
+function findMergeTargetId(clientX: number, clientY: number, draggedId: string): string | null {
+  const mergeTargets = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-shortcut-drop-target]'),
+  );
+
+  for (const target of mergeTargets) {
+    const targetId = target.dataset.shortcutDropTarget;
+    if (!targetId || targetId === draggedId) continue;
+
+    const rect = target.getBoundingClientRect();
+    const isPointerWithinTarget =
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom;
+
+    if (isPointerWithinTarget) {
+      return targetId;
+    }
+  }
+
+  return null;
+}
+
 export function GridWrapper() {
-  const { pages, currentPage, updateLayout, isEditMode } = useLayoutStore();
+  const { pages, currentPage, updateLayout, isEditMode, mergeItemsIntoFolder } = useLayoutStore();
   const [visible, setVisible] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(false);
   const pageChangeKey = currentPage;
@@ -35,36 +60,28 @@ export function GridWrapper() {
     };
   }, []);
 
-  // Scroll wheel page navigation
   useEffect(() => {
-    if (pages.length <= 1) return; // No scroll navigation if only 1 page
+    if (pages.length <= 1) return;
 
     let scrollTimeout: ReturnType<typeof setTimeout> | null = null;
     let isScrolling = false;
 
-    const handleWheel = (e: WheelEvent) => {
-      // Prevent page change during edit mode drag
+    const handleWheel = (event: WheelEvent) => {
       if (isEditMode) return;
-
-      // Debounce scroll events
       if (isScrolling) return;
 
-      const delta = e.deltaY;
-      const threshold = 50; // Minimum scroll amount to trigger page change
-
+      const delta = event.deltaY;
+      const threshold = 50;
       if (Math.abs(delta) < threshold) return;
 
       isScrolling = true;
 
       if (delta > 0 && currentPage < pages.length - 1) {
-        // Scroll down -> next page
         useLayoutStore.getState().setCurrentPage(currentPage + 1);
       } else if (delta < 0 && currentPage > 0) {
-        // Scroll up -> previous page
         useLayoutStore.getState().setCurrentPage(currentPage - 1);
       }
 
-      // Cooldown period to prevent rapid page changes
       scrollTimeout = setTimeout(() => {
         isScrolling = false;
       }, 500);
@@ -78,38 +95,40 @@ export function GridWrapper() {
     };
   }, [pages.length, currentPage, isEditMode]);
 
-  // Get visible layout: pinned items from page 0 + non-pinned items from current page
   const visibleLayout = useMemo(() => {
-    const pinnedItems = pages[0]?.filter(item => item.pinned) || [];
-    const currentPageItems = (pages[currentPage] || []).filter(item => !item.pinned);
+    const pinnedItems = pages[0]?.filter((item) => item.pinned) || [];
+    const currentPageItems = (pages[currentPage] || []).filter((item) => !item.pinned);
     return [...pinnedItems, ...currentPageItems];
   }, [pages, currentPage]);
 
-  // Prepare layout for RGL
-  const rglLayout = useMemo(() => {
-    return visibleLayout.map((item) => {
-      const defaults = DEFAULT_SIZES[item.type] || { w: 2, h: 2 };
-      return {
-        ...item,
-        w: item.w || defaults.w,
-        h: item.h || defaults.h,
-        isResizable: false, // Resizing is handled via Context Menu variants
-      };
-    });
-  }, [visibleLayout]);
+  const rglLayout = useMemo(
+    () =>
+      visibleLayout.map((item) => {
+        const defaults = DEFAULT_SIZES[item.type] || { w: 2, h: 2 };
+        return {
+          ...item,
+          w: item.w || defaults.w,
+          h: item.h || defaults.h,
+          isResizable: false,
+        };
+      }),
+    [visibleLayout],
+  );
 
-  const layouts = useMemo(() => ({
-    lg: rglLayout,
-    md: rglLayout,
-    sm: rglLayout,
-  }), [rglLayout]);
+  const layouts = useMemo(
+    () => ({
+      lg: rglLayout,
+      md: rglLayout,
+      sm: rglLayout,
+    }),
+    [rglLayout],
+  );
 
   const handleLayoutChange = (currentLayout: Layout[]) => {
-    // Only persist layout changes when in edit mode
     if (!isEditMode) return;
 
     const newLayout = currentLayout.map((item) => {
-      const original = visibleLayout.find((l) => l.i === item.i);
+      const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i);
 
       return {
         ...item,
@@ -124,6 +143,26 @@ export function GridWrapper() {
     updateLayout(newLayout);
   };
 
+  const handleDragStop = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    newItem: Layout,
+    _placeholder: Layout,
+    event: MouseEvent,
+  ) => {
+    if (!isEditMode) return;
+
+    const draggedItem = visibleLayout.find((item) => item.i === newItem.i);
+    if (!draggedItem || draggedItem.type !== 'shortcut') {
+      return;
+    }
+
+    const targetId = findMergeTargetId(event.clientX, event.clientY, draggedItem.i);
+    if (targetId) {
+      mergeItemsIntoFolder(draggedItem.i, targetId);
+    }
+  };
+
   const renderWidgetContent = (item: LayoutItem) => {
     switch (item.type) {
       case 'search':
@@ -132,11 +171,13 @@ export function GridWrapper() {
         return <ClockWidget id={item.i} />;
       case 'shortcut':
         return <ShortcutWidget data={item.data} />;
+      case 'folder':
+        return <FolderWidget id={item.i} data={item.data} />;
       case 'weather':
         return <WeatherWidget id={item.i} />;
       default:
         return (
-          <div className="flex items-center justify-center h-full text-zinc-500">
+          <div className="flex h-full items-center justify-center text-zinc-500">
             {item.type} widget
           </div>
         );
@@ -146,13 +187,13 @@ export function GridWrapper() {
   return (
     <div
       className={clsx(
-        "w-full min-h-screen pb-40",
-        visible ? "opacity-100" : "opacity-0",
-        animationsEnabled && "app-loaded"
+        'w-full min-h-screen pb-40',
+        visible ? 'opacity-100' : 'opacity-0',
+        animationsEnabled && 'app-loaded',
       )}
     >
       <ResponsiveGridLayout
-        className={clsx("layout", !animationsEnabled && "disable-transitions")}
+        className={clsx('layout', !animationsEnabled && 'disable-transitions')}
         layouts={layouts}
         breakpoints={{ lg: 900, md: 800, sm: 768, xs: 480, xxs: 0 }}
         cols={{ lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }}
@@ -161,6 +202,7 @@ export function GridWrapper() {
         isDraggable={isEditMode}
         isResizable={false}
         onLayoutChange={handleLayoutChange}
+        onDragStop={handleDragStop}
         margin={[20, 20]}
         draggableCancel=".no-drag"
         compactType={null}
@@ -168,30 +210,34 @@ export function GridWrapper() {
         useCSSTransforms={true}
       >
         {visibleLayout.map((item) => {
-          // Determine if widget should be fully transparent (no glass background)
           const isAnalogClock = item.type === 'clock' && item.data?.variant === 'analog';
-          const isTransparent = item.type === 'shortcut' || item.type === 'search' || isAnalogClock;
+          const isTransparent =
+            item.type === 'shortcut' || item.type === 'folder' || item.type === 'search' || isAnalogClock;
+          const isShortcutLike = item.type === 'shortcut' || item.type === 'folder';
 
           return (
             <div
               key={item.i}
+              data-shortcut-drop-target={isShortcutLike ? item.i : undefined}
               className={clsx(
-                item.type === 'shortcut' && 'z-10',
-                // Opacity-only animation for non-pinned items (no transform to avoid conflicts)
-                !item.pinned && 'fade-in-widget'
+                isShortcutLike && 'z-10',
+                !item.pinned && 'fade-in-widget',
               )}
             >
               <WidgetContainer
                 id={item.i}
                 pinned={item.pinned}
                 className={clsx(
-                  // Disable backdrop-blur for clock and weather to prevent white fill issue
                   (item.type === 'clock' || item.type === 'weather') && '!backdrop-blur-none',
-                  // Fully transparent widgets (no glass background)
-                  isTransparent && '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
-                  item.type === 'shortcut' && '!overflow-visible'
+                  isTransparent &&
+                    '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
+                  isShortcutLike && '!overflow-visible',
                 )}
-                contentClassName={item.type === 'shortcut' || isTransparent ? 'overflow-visible' : 'overflow-hidden rounded-[2rem]'}
+                contentClassName={
+                  isShortcutLike || isTransparent
+                    ? 'overflow-visible'
+                    : 'overflow-hidden rounded-[2rem]'
+                }
               >
                 {renderWidgetContent(item)}
               </WidgetContainer>

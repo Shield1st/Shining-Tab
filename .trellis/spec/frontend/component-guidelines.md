@@ -1,0 +1,159 @@
+# Component Guidelines
+
+> How components are built in this project.
+
+---
+
+## Overview
+
+This repo uses function components with colocated prop interfaces, Tailwind-first styling, and explicit early-return branches for hidden, loading, and error states.
+
+Two broad component classes exist:
+
+- **shell / overlay components** in `src/components/`
+- **grid widgets** in `src/widgets/`
+
+Shared widget chrome is centralized in `WidgetContainer`; widgets focus on their own content and state.
+
+---
+
+## Component Structure
+
+Typical component shape:
+
+1. imports
+2. local `Props` / data interfaces
+3. store selection and local state
+4. handlers / effects
+5. early-return branches
+6. final render
+
+Real examples:
+
+- `src/widgets/WeatherWidget.tsx` — interfaces, local state, async handlers, early returns, then variant rendering
+- `src/components/SettingsPanel.tsx` — store-only UI component with `if (!isSettingsOpen) return null`
+- `src/components/WidgetContainer.tsx` — shared shell component using `forwardRef`
+
+Prefer explicit branches over deeply nested JSX.
+
+Good:
+
+```tsx
+if (!isSettingsOpen) return null;
+```
+
+```tsx
+if (loading) {
+  return <Loader2 className="w-6 h-6 animate-spin" />;
+}
+```
+
+Why:
+
+- the current codebase is easier to scan when state branches are split early
+- widgets often have multiple UI modes (loading / error / variant / hidden)
+
+---
+
+## Props Conventions
+
+Define prop interfaces locally unless they are truly shared.
+
+Patterns already used:
+
+- widget components often accept `id?: string` and resolve their own store item by scanning `state.pages`
+- data-driven widgets accept a narrow `data` object instead of the whole store item
+- shell components accept override classes and event handlers when needed
+
+Examples:
+
+```tsx
+interface ClockWidgetProps {
+  id?: string;
+}
+```
+
+```tsx
+interface ShortcutWidgetProps {
+  data?: {
+    title?: string;
+    url?: string;
+    iconUrl?: string;
+  };
+}
+```
+
+```tsx
+interface WidgetContainerProps {
+  id: string;
+  children: React.ReactNode;
+  className?: string;
+  contentClassName?: string;
+  pinned?: boolean;
+}
+```
+
+Rules:
+
+- keep props small and component-specific
+- do not pass the full global store state through props
+- prefer `id` + local selector for widgets that need their own variant / persisted state
+- prefer optional props only when the component already handles a meaningful fallback state
+
+---
+
+## Styling Patterns
+
+Styling is Tailwind utility-first.
+
+Use:
+
+- plain class strings for fixed styles
+- `clsx` for conditional styles
+- `twMerge` when caller-supplied classes must override defaults
+- `framer-motion` for animated overlays and edit affordances
+
+Examples:
+
+- `src/components/WidgetContainer.tsx` combines `clsx` + `twMerge`
+- `src/components/SettingsPanel.tsx` uses `clsx` for selected wallpaper mode buttons
+- `src/components/DeletePageDialog.tsx` and `WidgetContainer.tsx` use `AnimatePresence` and `motion.*`
+
+Visual conventions already present across the repo:
+
+- glassmorphism surfaces
+- rounded, soft-shadowed shells
+- dark/light styling through Tailwind `dark:` variants
+- hover feedback via scale / background transitions
+
+When a widget should be visually transparent, the current pattern is to override the shared shell from `GridWrapper` by passing `className` / `contentClassName` into `WidgetContainer`.
+
+---
+
+## Accessibility
+
+Accessibility is currently lightweight, not a full design-system standard.
+
+Current baseline patterns worth preserving:
+
+- keep interactive elements as native `button`, `a`, `input`, `select`
+- provide `alt` text on rendered images (`ShortcutWidget`)
+- provide `title` on small icon-only controls when the intent is not obvious (`WidgetContainer`, `PageIndicator`)
+- keep form submission on native `<form onSubmit>`
+
+Current reality to document honestly:
+
+- dialogs / overlays are visually clear but do not yet implement a full focus-trap system
+- keyboard-first behavior is partial, not comprehensive
+
+New components should match the existing native-element approach instead of replacing everything with non-semantic `div` click targets.
+
+---
+
+## Common Mistakes
+
+- duplicating widget shell visuals instead of reusing `WidgetContainer`
+- mixing grid/layout orchestration into widget internals
+- burying loading / error / hidden states inside one large JSX tree
+- attaching browser or document side effects during render instead of inside `useEffect`
+- passing oversized prop bags when `id` or a narrow data object is enough

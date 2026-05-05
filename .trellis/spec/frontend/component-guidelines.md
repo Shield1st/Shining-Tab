@@ -128,6 +128,47 @@ Visual conventions already present across the repo:
 
 When a widget should be visually transparent, the current pattern is to override the shared shell from `GridWrapper` by passing `className` / `contentClassName` into `WidgetContainer`.
 
+## Convention: Shortcut icon rendering must share one primitive
+
+Shortcut icon rendering now has a canonical shared component: `src/components/ShortcutIcon.tsx`.
+
+Use it for:
+
+- shortcut cards
+- folder preview cells
+- shortcut edit-modal preview
+- any drag preview that should match the real rendered icon
+
+Rules:
+
+- Do not re-implement separate `<img onError>` / first-letter fallback logic in each surface.
+- Auto icon, letter fallback, and custom uploaded icon must stay visually consistent across all shortcut-related UI.
+- If a drag preview needs to mirror the live icon exactly, clone the rendered icon root instead of rebuilding a partial fake.
+
+Good:
+
+```tsx
+<ShortcutIcon
+  title={title}
+  url={url}
+  iconMode={iconMode}
+  base64Icon={base64Icon}
+  sizeClassName="h-12 w-12"
+/>
+```
+
+Bad:
+
+```tsx
+{base64Icon ? <img src={base64Icon} /> : <div>{title[0]}</div>}
+```
+
+Why:
+
+- prevents “one place fixed, another place still shows broken image” regressions
+- keeps folder preview / modal preview / drag preview aligned with the real shortcut card
+- makes icon-mode additions (`auto` / `letter` / `custom`) easier to extend safely
+
 ---
 
 ## Accessibility

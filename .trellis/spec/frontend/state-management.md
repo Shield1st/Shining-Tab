@@ -40,6 +40,7 @@ Keep these inside components with `useState()`:
 - menu visibility / position in `ContextMenu`
 - animation-only state in `GridWrapper`
 - folder rename draft text in `ShortcutFolderPanel`
+- shortcut edit-modal icon preview / fetch flags before commit
 
 ### Derived state
 
@@ -194,6 +195,68 @@ onDrop={() => extractShortcutFromFolder(folderId, shortcutId, position)}
 if (!isPointOverExistingWidget(clientX, clientY)) {
   extractShortcutFromFolder(folderId, shortcutId, position);
 }
+```
+
+## Scenario: Shortcut icon mode persistence
+
+### 1. Scope / Trigger
+- Trigger: shortcut icons now support automatic favicon resolution, forced letter fallback, and custom uploaded icons across cards, folders, and edit UI.
+
+### 2. Signatures
+- Shortcut payload fields:
+
+```ts
+data?: {
+  title?: string;
+  url?: string;
+  base64Icon?: string;
+  iconMode?: 'auto' | 'letter' | 'custom';
+}
+```
+
+- Folder payload field:
+
+```ts
+items?: FolderShortcutItem[]
+```
+
+Each `FolderShortcutItem` must preserve the same icon-related fields needed to rebuild a standalone shortcut.
+
+### 3. Contracts
+- `iconMode='auto'` -> try resolved favicon sources; invalid or broken results fall back to letter avatar
+- `iconMode='letter'` -> always show the letter avatar even if a favicon exists
+- `iconMode='custom'` -> prefer stored `base64Icon`; if missing or invalid, fall back to letter avatar
+- merging shortcuts into a folder must preserve each shortcut’s icon-related fields
+- extracting shortcuts back out of a folder must preserve the same icon-related fields on the recreated `shortcut` item
+
+### 4. Validation & Error Matrix
+- invalid favicon response -> show letter fallback
+- edit-modal preview image load failure -> show letter fallback
+- `iconMode='custom'` and missing `base64Icon` -> show letter fallback
+- missing title + missing url -> show `?` fallback letter
+
+### 5. Good/Base/Bad Cases
+- Good: user selects “使用首字母”, saves, and every surface shows the letter avatar
+- Base: automatic favicon resolves successfully and shows the same icon in card, folder preview, and modal preview
+- Bad: card shows a favicon but folder preview rebuilds a different manual fallback path
+
+### 6. Tests Required
+- Editing a shortcut to `iconMode='letter'` persists and survives reload
+- Custom uploaded icon persists through merge into folder and extraction back out
+- Broken favicon in modal preview does not render a stale broken `<img>`
+
+### 7. Wrong vs Correct
+#### Wrong
+
+```ts
+// Folder item drops icon metadata during merge.
+items: [{ id, title, url }]
+```
+
+#### Correct
+
+```ts
+items: [{ id, title, url, base64Icon, iconMode }]
 ```
 
 ---

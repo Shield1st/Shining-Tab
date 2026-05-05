@@ -1,33 +1,185 @@
-import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ExternalLink, GripHorizontal, X } from 'lucide-react';
-import clsx from 'clsx';
-import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore';
-import { ShortcutIcon } from './ShortcutIcon';
-import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { X } from 'lucide-react'
+import clsx from 'clsx'
+import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
+import { ShortcutGlyph } from './ShortcutGlyph'
+import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
 
-function FolderShortcutCard({
+function getOriginMotion(originElement: HTMLElement | null) {
+  if (!originElement || typeof window === 'undefined') {
+    return { x: 0, y: 36, scale: 0.76 }
+  }
+
+  const rect = originElement.getBoundingClientRect()
+  const originCenterX = rect.left + rect.width / 2
+  const originCenterY = rect.top + rect.height / 2
+
+  return {
+    x: (originCenterX - window.innerWidth / 2) * 0.58,
+    y: (originCenterY - window.innerHeight / 2) * 0.38,
+    scale: 0.34,
+  }
+}
+
+function haveSameFolderItemOrder(
+  previousItems: FolderShortcutItem[],
+  nextItems: FolderShortcutItem[],
+): boolean {
+  if (previousItems.length !== nextItems.length) {
+    return false
+  }
+
+  return previousItems.every((item, index) => item.id === nextItems[index]?.id)
+}
+
+interface FolderReorderTarget {
+  targetId: string
+  insertAfter: boolean
+}
+
+function reorderFolderItems(
+  items: FolderShortcutItem[],
+  draggedId: string,
+  targetIndex: number,
+): FolderShortcutItem[] {
+  const sourceIndex = items.findIndex((item) => item.id === draggedId)
+
+  if (sourceIndex === -1) {
+    return items
+  }
+
+  const nextItems = [...items]
+  const [draggedItem] = nextItems.splice(sourceIndex, 1)
+
+  if (!draggedItem) {
+    return items
+  }
+
+  const clampedTargetIndex = Math.max(0, Math.min(targetIndex, nextItems.length))
+  nextItems.splice(clampedTargetIndex, 0, draggedItem)
+  return nextItems
+}
+
+function getFolderDropIndex(
+  items: FolderShortcutItem[],
+  draggedId: string,
+  targetId: string,
+  insertAfter: boolean,
+): number | null {
+  const remainingItems = items.filter((item) => item.id !== draggedId)
+  const targetIndex = remainingItems.findIndex((item) => item.id === targetId)
+
+  if (targetIndex === -1) {
+    return null
+  }
+
+  return targetIndex + (insertAfter ? 1 : 0)
+}
+
+function shouldInsertAfterTarget(
+  targetRect: DOMRect,
+  clientX: number,
+  clientY: number,
+): boolean {
+  const centerX = targetRect.left + targetRect.width / 2
+  const centerY = targetRect.top + targetRect.height / 2
+  const horizontalDelta = clientX - centerX
+  const verticalDelta = clientY - centerY
+
+  if (Math.abs(verticalDelta) > Math.abs(horizontalDelta)) {
+    return verticalDelta > 0
+  }
+
+  return horizontalDelta > 0
+}
+
+function FolderShortcutButton({
   item,
   isEditMode,
+  isDragging,
   openInNewTab,
   onDragStart,
   onDragEnd,
+  onDragOver,
+  onDrop,
+  dropIndicator,
 }: {
-  item: FolderShortcutItem;
-  isEditMode: boolean;
-  openInNewTab: boolean;
-  onDragStart: (event: DragEvent<HTMLButtonElement>, item: FolderShortcutItem) => void;
-  onDragEnd: () => void;
+  item: FolderShortcutItem
+  isEditMode: boolean
+  isDragging: boolean
+  openInNewTab: boolean
+  onDragStart: (event: DragEvent<HTMLButtonElement>, item: FolderShortcutItem) => void
+  onDragEnd: () => void
+  onDragOver: (event: DragEvent<HTMLElement>, item: FolderShortcutItem) => void
+  onDrop: (event: DragEvent<HTMLElement>, item: FolderShortcutItem) => void
+  dropIndicator: 'before' | 'after' | null
 }) {
-  const title = item.title?.trim() || item.url?.trim() || '网站';
+  const setEditMode = useLayoutStore((state) => state.setEditMode)
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const didTriggerLongPressRef = useRef(false)
+  const title = item.title?.trim() || item.url?.trim() || '网站'
 
-  const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
-    if (isEditMode || !item.url) {
-      event.preventDefault();
-      return;
+  useEffect(
+    () => () => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current)
+        longPressTimerRef.current = null
+      }
+      didTriggerLongPressRef.current = false
+    },
+    [],
+  )
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+  }
+
+  const handlePointerDown = (
+    event: MouseEvent<HTMLButtonElement> | React.TouchEvent<HTMLButtonElement>,
+  ) => {
+    if (isEditMode) {
+      return
     }
 
-    window.open(item.url, openInNewTab ? '_blank' : '_self');
-  };
+    if ('button' in event && event.button !== 0) {
+      return
+    }
+
+    clearLongPressTimer()
+    didTriggerLongPressRef.current = false
+    longPressTimerRef.current = setTimeout(() => {
+      didTriggerLongPressRef.current = true
+      setEditMode(true)
+      longPressTimerRef.current = null
+    }, 800)
+  }
+
+  const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
+    if (didTriggerLongPressRef.current) {
+      didTriggerLongPressRef.current = false
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+
+    if (isEditMode || !item.url) {
+      event.preventDefault()
+      return
+    }
+
+    window.open(item.url, openInNewTab ? '_blank' : '_self')
+  }
 
   return (
     <button
@@ -35,44 +187,66 @@ function FolderShortcutCard({
       draggable={isEditMode}
       onDragStart={(event) => onDragStart(event, item)}
       onDragEnd={onDragEnd}
+      onDragOver={(event) => onDragOver(event, item)}
+      onDrop={(event) => onDrop(event, item)}
+      onMouseDown={handlePointerDown}
+      onMouseUp={clearLongPressTimer}
+      onMouseLeave={clearLongPressTimer}
+      onTouchStart={handlePointerDown}
+      onTouchEnd={clearLongPressTimer}
+      onTouchCancel={clearLongPressTimer}
       onClick={handleOpen}
       className={clsx(
-        'group flex min-h-28 flex-col items-center justify-center rounded-2xl border border-white/35 bg-white/55 p-3 text-center shadow-md transition-all dark:border-white/10 dark:bg-zinc-900/70',
+        'group relative flex min-h-[6.2rem] items-start justify-center rounded-[1.55rem] px-1 py-1 transition-all',
+        isDragging && 'cursor-grabbing',
         isEditMode
-          ? 'cursor-grab hover:border-indigo-400/60 hover:shadow-lg active:cursor-grabbing'
-          : 'hover:-translate-y-0.5 hover:bg-white/70 dark:hover:bg-zinc-900/85',
+          ? 'cursor-grab bg-white/[0.04] hover:bg-white/[0.1] active:cursor-grabbing dark:bg-black/10 dark:hover:bg-white/[0.06]'
+          : 'hover:-translate-y-1',
       )}
     >
-      <div className="mb-3 flex h-12 w-12 items-center justify-center">
-        <ShortcutIcon
+      {dropIndicator && (
+        <div
+          className={clsx(
+            'pointer-events-none absolute inset-y-2 z-10 w-1 rounded-full bg-indigo-500/80 shadow-[0_0_0_3px_rgba(99,102,241,0.18)]',
+            dropIndicator === 'before' ? 'left-0.5' : 'right-0.5',
+          )}
+        />
+      )}
+
+      <div className={clsx('transition-opacity duration-150', isDragging && 'opacity-0')}>
+        <ShortcutGlyph
           title={item.title}
           url={item.url}
           iconUrl={item.iconUrl}
           base64Icon={item.base64Icon}
           iconMode={item.iconMode}
-          alt={title}
-          className="h-12 w-12 shadow-sm"
-          letterClassName={clsx('text-xl font-bold', getGradientFromTitle(title))}
+          className="pt-1.5"
+          iconClassName="h-12 w-12"
+          iconLetterClassName={clsx('text-[1.45rem] font-bold', getGradientFromTitle(title))}
+          labelContainerClassName="bg-white/55 dark:bg-black/28"
+          labelMaxWidthClassName="max-w-[80px]"
         />
       </div>
 
-      <span className="line-clamp-2 text-xs font-medium leading-5 text-zinc-700 dark:text-zinc-100">
-        {title}
-      </span>
-
-      {isEditMode ? (
-        <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-1 text-[10px] font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-          <GripHorizontal size={12} />
-          拖到页面空白处移出
-        </span>
-      ) : (
-        <span className="mt-2 inline-flex items-center gap-1 text-[10px] text-zinc-400 transition-colors group-hover:text-zinc-500 dark:text-zinc-500 dark:group-hover:text-zinc-300">
-          <ExternalLink size={12} />
-          打开网站
-        </span>
+      {isDragging && (
+        <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-[1.45rem] border border-dashed border-indigo-400/60 bg-white/12 px-2 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md dark:bg-white/[0.03]">
+          <ShortcutGlyph
+            title={item.title}
+            url={item.url}
+            iconUrl={item.iconUrl}
+            base64Icon={item.base64Icon}
+            iconMode={item.iconMode}
+            className="scale-[0.88] opacity-45"
+            iconClassName="h-11 w-11"
+            iconLetterClassName={clsx('text-[1.35rem] font-bold', getGradientFromTitle(title))}
+            labelContainerClassName="bg-white/55 dark:bg-black/28"
+            labelMaxWidthClassName="max-w-[72px]"
+            interactive={false}
+          />
+        </div>
       )}
     </button>
-  );
+  )
 }
 
 export function ShortcutFolderPanel() {
@@ -85,204 +259,379 @@ export function ShortcutFolderPanel() {
     general,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
-  } = useLayoutStore();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const skipNextTitleCommitRef = useRef(false);
-  const dragPreviewRef = useRef<HTMLDivElement | null>(null);
-  const visibleLayout = getVisibleLayout();
+  } = useLayoutStore()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const skipNextTitleCommitRef = useRef(false)
+  const dragPreviewRef = useRef<HTMLDivElement | null>(null)
+  const [reorderTarget, setReorderTarget] = useState<FolderReorderTarget | null>(null)
+  const visibleLayout = getVisibleLayout()
   const folderItem = openFolderId
     ? visibleLayout.find((item) => item.i === openFolderId && item.type === 'folder')
-    : null;
-  const folderItems = folderItem && Array.isArray(folderItem.data?.items) ? folderItem.data.items : [];
-  const folderTitle = folderItem?.data?.title?.trim() || '文件夹';
+    : null
+  const folderItems = folderItem && Array.isArray(folderItem.data?.items) ? folderItem.data.items : []
+  const activeFolderDrag =
+    folderItem && draggingFolderShortcut?.folderId === folderItem.i ? draggingFolderShortcut : null
+  const draggedShortcutId = activeFolderDrag?.shortcutId ?? null
+  const activeReorderTarget = activeFolderDrag ? reorderTarget : null
+  const folderTitle = folderItem?.data?.title?.trim() || '文件夹'
+  const originElement = folderItem
+    ? document.querySelector<HTMLElement>(`[data-folder-origin-id="${folderItem.i}"]`)
+    : null
+  const originMotion = getOriginMotion(originElement)
 
   useEffect(() => {
-    if (!openFolderId) return;
+    if (!openFolderId) return
     if (!folderItem) {
-      setOpenFolderId(null);
+      setOpenFolderId(null)
     }
-  }, [folderItem, openFolderId, setOpenFolderId]);
+  }, [folderItem, openFolderId, setOpenFolderId])
 
   useEffect(() => {
-    if (!openFolderId) return;
+    if (!openFolderId) return
     const handleEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpenFolderId(null);
+        setOpenFolderId(null)
       }
-    };
+    }
 
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleEscape)
 
     return () => {
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [openFolderId, setOpenFolderId]);
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [openFolderId, setOpenFolderId])
 
   useEffect(
     () => () => {
-      dragPreviewRef.current?.remove();
-      dragPreviewRef.current = null;
+      dragPreviewRef.current?.remove()
+      dragPreviewRef.current = null
     },
     [],
-  );
+  )
 
-  if (!folderItem) return null;
+  useEffect(() => {
+    if (!draggingFolderShortcut) {
+      dragPreviewRef.current?.remove()
+      dragPreviewRef.current = null
+    }
+  }, [draggingFolderShortcut])
 
   const commitTitle = (nextTitle: string) => {
-    const normalizedTitle = nextTitle.trim() || '文件夹';
-    editItem(folderItem.i, { title: normalizedTitle });
-  };
+    if (!folderItem) return
+    const normalizedTitle = nextTitle.trim() || '文件夹'
+    editItem(folderItem.i, { title: normalizedTitle })
+  }
 
   const handleTitleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
     if (skipNextTitleCommitRef.current) {
-      skipNextTitleCommitRef.current = false;
-      return;
+      skipNextTitleCommitRef.current = false
+      return
     }
 
-    commitTitle(event.currentTarget.value);
-  };
+    commitTitle(event.currentTarget.value)
+  }
 
   const handleTitleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
-      event.preventDefault();
-      commitTitle(event.currentTarget.value);
-      event.currentTarget.blur();
+      event.preventDefault()
+      commitTitle(event.currentTarget.value)
+      event.currentTarget.blur()
     }
 
     if (event.key === 'Escape') {
-      event.preventDefault();
-      skipNextTitleCommitRef.current = true;
-      event.currentTarget.value = folderItem.data?.title ?? '';
-      event.currentTarget.blur();
+      event.preventDefault()
+      skipNextTitleCommitRef.current = true
+      event.currentTarget.value = folderItem?.data?.title ?? ''
+      event.currentTarget.blur()
     }
-  };
+  }
 
   const handleDragStart = (event: DragEvent<HTMLButtonElement>, item: FolderShortcutItem) => {
-    if (!isEditMode) return;
+    if (!isEditMode || !folderItem) return
 
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', item.id);
-    dragPreviewRef.current?.remove();
+    const sourceIndex = folderItems.findIndex((folderShortcut) => folderShortcut.id === item.id)
 
-    const title = item.title?.trim() || item.url?.trim() || '网站';
-    const dragPreview = document.createElement('div');
-    const isDarkTheme = Boolean(document.querySelector('.dark'));
-    dragPreview.className = `${isDarkTheme ? 'dark ' : ''}pointer-events-none fixed left-[-9999px] top-[-9999px] z-[9999]`;
-
-    const content = document.createElement('div');
-    content.className = 'flex flex-col items-center gap-2';
-    const renderedIcon = event.currentTarget.querySelector<HTMLElement>('[data-shortcut-icon-root]');
-
-    if (renderedIcon) {
-      const clonedIcon = renderedIcon.cloneNode(true) as HTMLElement;
-      clonedIcon.classList.remove('h-full', 'w-full');
-      clonedIcon.classList.add('h-12', 'w-12', 'drop-shadow-md');
-
-      if (clonedIcon instanceof HTMLImageElement) {
-        clonedIcon.loading = 'eager';
-      }
-
-      content.appendChild(clonedIcon);
-    } else if (item.iconMode !== 'letter' && item.base64Icon) {
-      const image = document.createElement('img');
-      image.src = item.base64Icon;
-      image.alt = title;
-      image.className = 'h-12 w-12 rounded-xl object-contain drop-shadow-md';
-      content.appendChild(image);
-    } else {
-      const letterIcon = document.createElement('div');
-      letterIcon.className = `flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br ${getGradientFromTitle(title)} text-2xl font-bold text-white shadow-md`;
-      letterIcon.textContent = getShortcutLetter(title);
-      content.appendChild(letterIcon);
+    if (sourceIndex === -1) {
+      return
     }
 
-    const label = document.createElement('div');
+    setReorderTarget(null)
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', item.id)
+    dragPreviewRef.current?.remove()
+
+    const title = item.title?.trim() || item.url?.trim() || '网站'
+    const dragPreview = document.createElement('div')
+    const isDarkTheme = Boolean(document.querySelector('.dark'))
+    dragPreview.className = `${isDarkTheme ? 'dark ' : ''}pointer-events-none fixed left-[-9999px] top-[-9999px] z-[9999]`
+
+    const content = document.createElement('div')
+    content.className = 'flex flex-col items-center gap-2'
+    const renderedIcon = event.currentTarget.querySelector<HTMLElement>('[data-shortcut-icon-root]')
+
+    if (renderedIcon) {
+      const clonedIcon = renderedIcon.cloneNode(true) as HTMLElement
+      clonedIcon.classList.remove('h-full', 'w-full')
+      clonedIcon.classList.add('h-12', 'w-12', 'drop-shadow-md')
+
+      if (clonedIcon instanceof HTMLImageElement) {
+        clonedIcon.loading = 'eager'
+      }
+
+      content.appendChild(clonedIcon)
+    } else if (item.iconMode !== 'letter' && item.base64Icon) {
+      const image = document.createElement('img')
+      image.src = item.base64Icon
+      image.alt = title
+      image.className = 'h-12 w-12 rounded-[0.9rem] object-contain drop-shadow-md'
+      content.appendChild(image)
+    } else {
+      const letterIcon = document.createElement('div')
+      letterIcon.className = `flex h-12 w-12 items-center justify-center rounded-[0.9rem] bg-gradient-to-br ${getGradientFromTitle(title)} text-[1.45rem] font-bold text-white shadow-md`
+      letterIcon.textContent = getShortcutLetter(title)
+      content.appendChild(letterIcon)
+    }
+
+    const label = document.createElement('div')
     label.className =
-      'max-w-[96px] rounded-full border border-white/25 bg-white/75 px-3 py-1 text-center text-[11px] font-medium leading-tight text-zinc-800 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/45 dark:text-white';
-    label.textContent = title;
-    content.appendChild(label);
+      'max-w-[100px] rounded-full border border-white/25 bg-white/78 px-3 py-1 text-center text-[11px] font-medium leading-tight text-zinc-800 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/45 dark:text-white'
+    label.textContent = title
+    content.appendChild(label)
 
-    dragPreview.appendChild(content);
+    dragPreview.appendChild(content)
 
-    document.body.appendChild(dragPreview);
-    dragPreviewRef.current = dragPreview;
-    event.dataTransfer.setDragImage(dragPreview, 24, 24);
-    setDraggingFolderShortcut({ folderId: folderItem.i, shortcutId: item.id });
-  };
+    document.body.appendChild(dragPreview)
+    dragPreviewRef.current = dragPreview
+    event.dataTransfer.setDragImage(dragPreview, 24, 24)
+    setDraggingFolderShortcut({ folderId: folderItem.i, shortcutId: item.id })
+  }
 
   const handleDragEnd = () => {
-    dragPreviewRef.current?.remove();
-    dragPreviewRef.current = null;
-    setDraggingFolderShortcut(null);
-  };
+    setReorderTarget(null)
+    dragPreviewRef.current?.remove()
+    dragPreviewRef.current = null
+    setDraggingFolderShortcut(null)
+  }
+
+  const handleFolderShortcutDragOver = (event: DragEvent<HTMLElement>, targetItem: FolderShortcutItem) => {
+    if (!isEditMode || !folderItem || draggingFolderShortcut?.folderId !== folderItem.i) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+
+    const targetRect = event.currentTarget.getBoundingClientRect()
+    const nextDropIndex = getFolderDropIndex(
+      folderItems,
+      draggingFolderShortcut.shortcutId,
+      targetItem.id,
+      shouldInsertAfterTarget(targetRect, event.clientX, event.clientY),
+    )
+
+    if (nextDropIndex === null) {
+      return
+    }
+
+    const nextTarget: FolderReorderTarget = {
+      targetId: targetItem.id,
+      insertAfter: shouldInsertAfterTarget(targetRect, event.clientX, event.clientY),
+    }
+
+    if (
+      activeReorderTarget?.targetId === nextTarget.targetId &&
+      activeReorderTarget.insertAfter === nextTarget.insertAfter
+    ) {
+      return
+    }
+
+    setReorderTarget(nextTarget)
+  }
+
+  const commitReorderPreview = (target: FolderReorderTarget | null = activeReorderTarget) => {
+    if (!folderItem || !draggingFolderShortcut || !target) {
+      return
+    }
+
+    const nextDropIndex = getFolderDropIndex(
+      folderItems,
+      draggingFolderShortcut.shortcutId,
+      target.targetId,
+      target.insertAfter,
+    )
+
+    if (nextDropIndex === null) {
+      return
+    }
+
+    const nextItems = reorderFolderItems(
+      folderItems,
+      draggingFolderShortcut.shortcutId,
+      nextDropIndex,
+    )
+
+    if (haveSameFolderItemOrder(folderItems, nextItems)) {
+      return
+    }
+
+    editItem(folderItem.i, { items: nextItems })
+  }
+
+  const handleFolderShortcutPanelDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!isEditMode || !folderItem || draggingFolderShortcut?.folderId !== folderItem.i) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+  }
+
+  const handleFolderShortcutDrop = (
+    event: DragEvent<HTMLElement>,
+    targetItem: FolderShortcutItem,
+  ) => {
+    if (!folderItem || draggingFolderShortcut?.folderId !== folderItem.i) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+    const targetRect = event.currentTarget.getBoundingClientRect()
+    commitReorderPreview({
+      targetId: targetItem.id,
+      insertAfter: shouldInsertAfterTarget(targetRect, event.clientX, event.clientY),
+    })
+    handleDragEnd()
+  }
+
+  const handleFolderShortcutPanelDrop = (event: DragEvent<HTMLElement>) => {
+    if (!folderItem || draggingFolderShortcut?.folderId !== folderItem.i) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+    handleDragEnd()
+  }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[120]">
-      <div
-        className={clsx(
-          'absolute inset-0 bg-black/25 backdrop-blur-md transition-opacity duration-200',
-          draggingFolderShortcut ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100',
-        )}
-        onMouseDown={() => setOpenFolderId(null)}
-      />
+    <AnimatePresence>
+      {folderItem && (
+        <div className="pointer-events-none fixed inset-0 z-[120]">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: draggingFolderShortcut ? 0.72 : 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className={clsx(
+              'absolute inset-0 bg-black/22 backdrop-blur-[18px]',
+              draggingFolderShortcut ? 'pointer-events-none' : 'pointer-events-auto',
+            )}
+            onMouseDown={() => setOpenFolderId(null)}
+          />
 
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 py-12">
-        <div
-          ref={panelRef}
-          data-folder-panel
-          data-no-context-menu
-          className="pointer-events-auto w-full max-w-4xl overflow-hidden rounded-[2.75rem] border border-white/30 bg-white/75 shadow-[0_30px_90px_rgba(15,23,42,0.28)] backdrop-blur-3xl dark:border-white/10 dark:bg-zinc-950/82"
-        >
-          <div className="border-b border-white/30 bg-white/35 px-6 py-5 dark:border-white/10 dark:bg-white/[0.03]">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                {isEditMode ? (
-                  <input
-                    key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
-                    defaultValue={folderItem.data?.title ?? ''}
-                    onBlur={handleTitleBlur}
-                    onKeyDown={handleTitleKeyDown}
-                    className="w-full rounded-2xl border border-transparent bg-white/70 px-4 py-2 text-xl font-semibold text-zinc-800 outline-none ring-0 transition-all focus:border-indigo-500 focus:bg-white dark:bg-zinc-900/80 dark:text-white dark:focus:bg-zinc-900"
-                    placeholder="文件夹"
-                  />
-                ) : (
-                  <h3 className="truncate text-xl font-semibold text-zinc-800 dark:text-white">
-                    {folderTitle}
-                  </h3>
-                )}
-                <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                  {folderItems.length} 个网站
-                  {isEditMode ? ' · 拖动图标到页面空白处可移出文件夹' : ''}
-                </p>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 py-14 sm:px-10">
+            <motion.div
+              ref={panelRef}
+              data-folder-panel
+              data-no-context-menu
+              initial={{
+                opacity: 0,
+                scale: originMotion.scale,
+                x: originMotion.x,
+                y: originMotion.y,
+                filter: 'blur(10px)',
+              }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                x: 0,
+                y: 0,
+                filter: 'blur(0px)',
+              }}
+              exit={{
+                opacity: 0,
+                scale: Math.max(originMotion.scale, 0.42),
+                x: originMotion.x * 0.55,
+                y: originMotion.y * 0.55,
+                filter: 'blur(8px)',
+              }}
+              transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
+              className="pointer-events-auto relative w-full max-w-[48rem]"
+            >
+              <div className="absolute inset-x-12 -top-10 h-16 rounded-full bg-white/24 blur-3xl dark:bg-white/8" />
+
+              <div className="relative overflow-hidden rounded-[2.8rem] border border-white/28 bg-[linear-gradient(180deg,rgba(255,255,255,0.25),rgba(255,255,255,0.14))] shadow-[0_36px_90px_rgba(15,23,42,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-3xl dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(0,0,0,0.18))]">
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.18),transparent_42%)]" />
+
+                <button
+                  type="button"
+                  onClick={() => setOpenFolderId(null)}
+                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/40 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/70 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                  title="关闭文件夹"
+                >
+                  <X size={18} />
+                </button>
+
+                <div className="relative px-6 pb-6 pt-7 sm:px-8">
+                  <div className="flex justify-center text-center">
+                    {isEditMode ? (
+                      <input
+                        key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
+                        defaultValue={folderItem.data?.title ?? ''}
+                        onBlur={handleTitleBlur}
+                        onKeyDown={handleTitleKeyDown}
+                        className="w-full max-w-[18rem] rounded-full border border-transparent bg-white/72 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white dark:bg-zinc-900/70 dark:text-white dark:focus:bg-zinc-900"
+                        placeholder="文件夹"
+                      />
+                    ) : (
+                      <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
+                        {folderTitle}
+                      </h3>
+                    )}
+                  </div>
+
+                  <div className="mt-5 rounded-[2.2rem] border border-white/20 bg-white/12 px-4 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl dark:border-white/10 dark:bg-black/14 sm:px-5">
+                    <div className="max-h-[min(60vh,28rem)] overflow-y-auto pr-1">
+                      <div
+                        className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+                        onDragOver={handleFolderShortcutPanelDragOver}
+                        onDrop={handleFolderShortcutPanelDrop}
+                      >
+                        {folderItems.map((item) => {
+                          const dropIndicator =
+                            activeReorderTarget?.targetId === item.id
+                              ? activeReorderTarget.insertAfter
+                                ? 'after'
+                                : 'before'
+                              : null
+
+                          return (
+                            <FolderShortcutButton
+                              key={item.id}
+                              item={item}
+                              isEditMode={isEditMode}
+                              isDragging={draggedShortcutId === item.id}
+                              openInNewTab={general.openInNewTab}
+                              onDragStart={handleDragStart}
+                              onDragEnd={handleDragEnd}
+                              onDragOver={handleFolderShortcutDragOver}
+                              onDrop={handleFolderShortcutDrop}
+                              dropIndicator={dropIndicator}
+                            />
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setOpenFolderId(null)}
-                className="rounded-full p-2 text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-700 dark:hover:bg-white/10 dark:hover:text-zinc-200"
-                title="关闭文件夹"
-              >
-                <X size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-[min(68vh,36rem)] overflow-y-auto px-6 py-6">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {folderItems.map((item) => (
-                <FolderShortcutCard
-                  key={item.id}
-                  item={item}
-                  isEditMode={isEditMode}
-                  openInNewTab={general.openInNewTab}
-                  onDragStart={handleDragStart}
-                  onDragEnd={handleDragEnd}
-                />
-              ))}
-            </div>
+            </motion.div>
           </div>
         </div>
-      </div>
-    </div>
-  );
+      )}
+    </AnimatePresence>
+  )
 }

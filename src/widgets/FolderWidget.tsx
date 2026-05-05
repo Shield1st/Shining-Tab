@@ -1,86 +1,66 @@
-import clsx from 'clsx';
-import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore';
-import { ShortcutIcon } from '../components/ShortcutIcon';
+import clsx from 'clsx'
+import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
+import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
 
 interface FolderWidgetProps {
-  id: string;
+  id: string
   data?: {
-    title?: string;
-    items?: FolderShortcutItem[];
-  };
-}
-
-function FolderPreviewCell({ item }: { item?: FolderShortcutItem }) {
-  if (!item) {
-    return <div className="rounded-lg bg-white/35 dark:bg-black/20" />;
+    title?: string
+    items?: FolderShortcutItem[]
   }
-
-  return (
-    <div className="rounded-lg bg-white/55 p-1 shadow-sm dark:bg-black/30">
-      <ShortcutIcon
-        title={item.title}
-        url={item.url}
-        iconUrl={item.iconUrl}
-        base64Icon={item.base64Icon}
-        iconMode={item.iconMode}
-        alt={item.title ?? '网站图标'}
-        className="h-full w-full rounded-md"
-        imageClassName="rounded-md"
-        letterClassName="rounded-md text-sm font-semibold"
-      />
-    </div>
-  );
 }
 
 export function FolderWidget({ id, data }: FolderWidgetProps) {
-  const { isEditMode, openFolderId, setOpenFolderId } = useLayoutStore();
-  const items = Array.isArray(data?.items) ? data.items : [];
-  const title = data?.title?.trim() || '文件夹';
-  const isOpen = openFolderId === id;
+  const { isEditMode, openFolderId, setOpenFolderId } = useLayoutStore()
+  const items = Array.isArray(data?.items) ? data.items : []
+  const title = data?.title?.trim() || '文件夹'
+  const isOpen = openFolderId === id
 
   const handleOpen = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setOpenFolderId(isOpen ? null : id);
-  };
+    event.preventDefault()
+    event.stopPropagation()
+    setOpenFolderId(isOpen ? null : id)
+  }
 
   return (
     <button
       type="button"
+      data-folder-origin-id={id}
       onClick={handleOpen}
       className={clsx(
-        'group flex h-full w-full cursor-pointer flex-col items-center justify-center transition-all',
+        'group relative flex h-full w-full cursor-pointer flex-col items-center justify-center transition-all',
         isEditMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
       )}
       draggable={false}
     >
-      <div
-        className={clsx(
-          'relative mb-2 grid h-14 w-14 grid-cols-2 gap-1 rounded-[1.35rem] border border-white/35 bg-white/45 p-2 shadow-lg backdrop-blur-xl transition-all duration-300 dark:border-white/10 dark:bg-black/25',
-          'group-hover:scale-[1.03] group-hover:bg-white/60 dark:group-hover:bg-black/35',
-          isOpen && 'ring-2 ring-indigo-500/60 ring-offset-2 ring-offset-transparent',
-        )}
-      >
-        {items.slice(0, 4).map((item) => (
-          <FolderPreviewCell key={item.id} item={item} />
-        ))}
-        {Array.from({ length: Math.max(0, 4 - items.length) }).map((_, index) => (
-          <FolderPreviewCell key={`empty-${index}`} />
-        ))}
+      <div className="flex flex-col items-center">
+        <FolderPreviewGrid
+          items={items}
+          count={items.length}
+          editMode={isEditMode}
+          highlighted={isOpen}
+          showCountBadge={items.length > 4}
+          mergeAnchor
+          className={clsx('mb-2 h-12 w-12 transition-all duration-300', isOpen && 'scale-[1.04]')}
+          shellClassName={clsx(
+            'h-full w-full',
+            isOpen &&
+              'shadow-[0_22px_46px_rgba(99,102,241,0.28),inset_0_1px_0_rgba(255,255,255,0.32)]',
+          )}
+          gridClassName="gap-[0.24rem] p-[0.32rem]"
+          slotClassName="rounded-[0.45rem] p-[0.12rem]"
+          iconClassName="rounded-[0.35rem]"
+        />
 
-        <div className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-[10px] font-semibold text-white shadow-md">
-          {items.length}
+        <div className="rounded-full border border-white/20 bg-white/40 px-3 py-1 shadow-sm backdrop-blur-md transition-all group-hover:bg-white/60 dark:border-white/10 dark:bg-black/30 dark:group-hover:bg-black/45">
+          <span
+            className="block max-w-[88px] truncate text-center text-[11px] font-medium leading-tight text-zinc-800 dark:text-white"
+            title={title}
+          >
+            {title}
+          </span>
         </div>
       </div>
-
-      <div className="rounded-full border border-white/20 bg-white/40 px-3 py-1 shadow-sm backdrop-blur-md transition-all group-hover:bg-white/60 dark:border-white/10 dark:bg-black/30 dark:group-hover:bg-black/45">
-        <span
-          className="block max-w-[88px] truncate text-center text-[11px] font-medium leading-tight text-zinc-800 dark:text-white"
-          title={title}
-        >
-          {title}
-        </span>
-      </div>
     </button>
-  );
+  )
 }

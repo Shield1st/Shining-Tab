@@ -102,6 +102,10 @@ interface PersistedLayoutState {
   pages?: LayoutItem[][];
   currentPage?: number;
   general?: Partial<GeneralConfig> & { searchEngine?: string };
+  wallpaper?: WallpaperConfig;
+  bingCache?: BingImageItem[];
+  unsplashCache?: UnsplashCacheItem[];
+  unsplashHistory?: string[];
   [key: string]: unknown;
 }
 
@@ -133,6 +137,7 @@ interface LayoutState {
   general: GeneralConfig;
 
   updateLayout: (newLayout: LayoutItem[]) => void;
+  setEditMode: (isEditMode: boolean) => void;
   toggleEditMode: () => void;
   toggleSettings: () => void;
   toggleAddShortcut: () => void;
@@ -316,6 +321,23 @@ function resolveAvailablePosition(
   return findFirstAvailablePosition(layout, w, h);
 }
 
+function stripTransientUiState(state: PersistedLayoutState) {
+  return {
+    ...state,
+    isEditMode: false,
+    isSettingsOpen: false,
+    isAddShortcutOpen: false,
+    isDeletePageDialogOpen: false,
+    contextMenuTargetId: null,
+    editingWidgetId: null,
+    pendingAddPosition: null,
+    pendingShortcutData: null,
+    openFolderId: null,
+    draggingFolderShortcut: null,
+    hasHydrated: false,
+  };
+}
+
 // Helper to find position after the last widget (rightmost on bottommost row)
 export const findNextPositionAfterLast = (
   layout: LayoutItem[],
@@ -426,6 +448,7 @@ export const useLayoutStore = create<LayoutState>()(
         set({ pages: newPages });
       },
 
+      setEditMode: (isEditMode) => set({ isEditMode }),
       toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
       toggleAddShortcut: () => set((state) => ({ isAddShortcutOpen: !state.isAddShortcutOpen })),
@@ -907,6 +930,15 @@ export const useLayoutStore = create<LayoutState>()(
     {
       name: 'shining-layout-storage',
       storage: createJSONStorage(() => storage),
+      partialize: (state) => ({
+        pages: state.pages,
+        currentPage: state.currentPage,
+        wallpaper: state.wallpaper,
+        bingCache: state.bingCache,
+        unsplashCache: state.unsplashCache,
+        unsplashHistory: state.unsplashHistory,
+        general: state.general,
+      }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
       },
@@ -937,33 +969,27 @@ export const useLayoutStore = create<LayoutState>()(
           }));
 
           return {
-            ...state,
+            ...stripTransientUiState(state),
             pages: [migratedLayout],
             currentPage: 0,
             layout: undefined,
             general,
-            openFolderId: null,
-            draggingFolderShortcut: null,
           };
         }
 
-        if (version < 2) {
+        if (version < 3) {
           return {
-            ...state,
+            ...stripTransientUiState(state),
             general,
-            openFolderId: null,
-            draggingFolderShortcut: null,
           };
         }
 
         return {
-          ...state,
+          ...stripTransientUiState(state),
           general,
-          openFolderId: null,
-          draggingFolderShortcut: null,
         };
       },
-      version: 2,
+      version: 3,
     },
   ),
 );

@@ -1,34 +1,52 @@
-import { Settings, Check, Edit2, Plus } from 'lucide-react';
-import { useState, useEffect, type DragEvent } from 'react';
-import clsx from 'clsx';
-import { GridWrapper } from './layout/GridWrapper';
-import { useLayoutStore, AVAILABLE_PRESETS } from './store/layoutStore';
-import { UNSPLASH_IMAGES } from './config/wallpapers';
-import { SettingsPanel } from './components/SettingsPanel';
-import { AddWidgetMenu } from './components/AddWidgetMenu';
-import { ContextMenu } from './components/ContextMenu';
-import { AddShortcutModal } from './components/AddShortcutModal';
-import { ShortcutFolderPanel } from './components/ShortcutFolderPanel';
-import { PageIndicator } from './components/PageIndicator';
-import { DeletePageDialog } from './components/DeletePageDialog';
-import { getImage } from './utils/imageStorage';
-import { getGridPositionFromClientPoint } from './utils/gridPosition';
+import { Settings, Check, Edit2, Plus, X } from 'lucide-react'
+import { useState, useEffect, type DragEvent } from 'react'
+import clsx from 'clsx'
+import { GridWrapper } from './layout/GridWrapper'
+import { useLayoutStore, AVAILABLE_PRESETS } from './store/layoutStore'
+import { UNSPLASH_IMAGES } from './config/wallpapers'
+import { SettingsPanel } from './components/SettingsPanel'
+import { AddWidgetMenu } from './components/AddWidgetMenu'
+import { ContextMenu } from './components/ContextMenu'
+import { AddShortcutModal } from './components/AddShortcutModal'
+import { ShortcutFolderPanel } from './components/ShortcutFolderPanel'
+import { PageIndicator } from './components/PageIndicator'
+import { DeletePageDialog } from './components/DeletePageDialog'
+import { ShortcutGlyph } from './components/ShortcutGlyph'
+import { getImage } from './utils/imageStorage'
+import {
+  getGridCellRectFromCoordinates,
+  getGridPositionFromClientPoint,
+  type GridCellRect,
+} from './utils/gridPosition'
 
 function isPointOverExistingWidget(clientX: number, clientY: number): boolean {
   const widgetElements = Array.from(
     document.querySelectorAll<HTMLElement>('.layout .react-grid-item'),
-  );
+  )
 
   return widgetElements.some((element) => {
-    const rect = element.getBoundingClientRect();
+    const rect = element.getBoundingClientRect()
     return (
       clientX >= rect.left &&
       clientX <= rect.right &&
       clientY >= rect.top &&
       clientY <= rect.bottom
-    );
-  });
+    )
+  })
 }
+
+type FolderExtractPreviewState =
+  | {
+      mode: 'valid'
+      rect: GridCellRect
+      position: { x: number; y: number }
+    }
+  | {
+      mode: 'invalid'
+      left: number
+      top: number
+    }
+  | null
 
 function App() {
   const {
@@ -46,114 +64,202 @@ function App() {
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
-  } = useLayoutStore();
-  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
-  const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
+    getVisibleLayout,
+  } = useLayoutStore()
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false)
+  const [localImageUrl, setLocalImageUrl] = useState<string | null>(null)
+  const [folderExtractPreview, setFolderExtractPreview] = useState<FolderExtractPreviewState>(null)
+
+  const visibleLayout = getVisibleLayout()
+  const draggingFolderItem = draggingFolderShortcut
+    ? visibleLayout.find(
+        (item) => item.i === draggingFolderShortcut.folderId && item.type === 'folder',
+      )
+    : null
+  const draggingShortcutData = draggingFolderShortcut
+    ? draggingFolderItem?.data?.items?.find(
+        (item) => item.id === draggingFolderShortcut.shortcutId,
+      )
+    : undefined
 
   useEffect(() => {
-    if (!hasHydrated) return;
+    if (!hasHydrated) return
 
     const checkPendingShortcut = async () => {
       try {
-        const result = await chrome.storage.local.get('pendingShortcut');
-        const pending = result.pendingShortcut as { url: string; title: string } | undefined;
+        const result = await chrome.storage.local.get('pendingShortcut')
+        const pending = result.pendingShortcut as { url: string; title: string } | undefined
         if (pending) {
-          setPendingShortcutData({ url: pending.url, title: pending.title });
-          toggleAddShortcut();
-          await chrome.storage.local.remove('pendingShortcut');
+          setPendingShortcutData({ url: pending.url, title: pending.title })
+          toggleAddShortcut()
+          await chrome.storage.local.remove('pendingShortcut')
         }
       } catch {
-        console.log('Chrome storage not available');
+        // Ignore when running outside the extension environment.
       }
-    };
+    }
 
-    checkPendingShortcut();
-  }, [hasHydrated, toggleAddShortcut, setPendingShortcutData]);
+    checkPendingShortcut()
+  }, [hasHydrated, toggleAddShortcut, setPendingShortcutData])
 
   useEffect(() => {
     if (wallpaper.mode === 'bing') {
-      fetchBingWallpaper();
+      fetchBingWallpaper()
     }
-  }, [wallpaper.mode, fetchBingWallpaper]);
+  }, [wallpaper.mode, fetchBingWallpaper])
 
   useEffect(() => {
     if (wallpaper.mode !== 'local') {
-      return;
+      return
     }
 
-    let active = true;
-    let nextObjectUrl: string | null = null;
+    let active = true
+    let nextObjectUrl: string | null = null
 
     const loadLocalImage = async () => {
       try {
-        const blob = await getImage('local-wallpaper');
-        if (!active) return;
+        const blob = await getImage('local-wallpaper')
+        if (!active) return
 
         if (!blob) {
-          setLocalImageUrl(null);
-          return;
+          setLocalImageUrl(null)
+          return
         }
 
-        nextObjectUrl = URL.createObjectURL(blob);
+        nextObjectUrl = URL.createObjectURL(blob)
         setLocalImageUrl((previousUrl) => {
           if (previousUrl) {
-            URL.revokeObjectURL(previousUrl);
+            URL.revokeObjectURL(previousUrl)
           }
-          return nextObjectUrl;
-        });
+          return nextObjectUrl
+        })
       } catch (error) {
-        console.error('Failed to load local wallpaper', error);
+        console.error('Failed to load local wallpaper', error)
       }
-    };
+    }
 
-    loadLocalImage();
+    loadLocalImage()
 
     return () => {
-      active = false;
+      active = false
       if (nextObjectUrl) {
-        URL.revokeObjectURL(nextObjectUrl);
+        URL.revokeObjectURL(nextObjectUrl)
       }
-    };
-  }, [wallpaper.mode, wallpaper.localTimestamp]);
+    }
+  }, [wallpaper.mode, wallpaper.localTimestamp])
 
   useEffect(() => {
     if (wallpaper.mode === 'unsplash' && wallpaper.unsplashId) {
-      cacheUnsplashImage(wallpaper.unsplashId);
+      cacheUnsplashImage(wallpaper.unsplashId)
     }
-  }, [wallpaper.mode, wallpaper.unsplashId, cacheUnsplashImage]);
+  }, [wallpaper.mode, wallpaper.unsplashId, cacheUnsplashImage])
+
+  useEffect(() => {
+    if (draggingFolderShortcut) {
+      const clearFolderDragState = () => {
+        setFolderExtractPreview(null)
+        setDraggingFolderShortcut(null)
+      }
+
+      const handleGlobalDragEnd = () => {
+        clearFolderDragState()
+      }
+
+      const handlePointerRelease = () => {
+        window.setTimeout(() => {
+          clearFolderDragState()
+        }, 0)
+      }
+
+      const handleEscape = (event: globalThis.KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          clearFolderDragState()
+        }
+      }
+
+      const handleVisibilityChange = () => {
+        if (document.visibilityState !== 'visible') {
+          clearFolderDragState()
+        }
+      }
+
+      document.addEventListener('dragend', handleGlobalDragEnd, true)
+      document.addEventListener('drop', handlePointerRelease, true)
+      document.addEventListener('mouseup', handlePointerRelease, true)
+      document.addEventListener('keydown', handleEscape, true)
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+      window.addEventListener('blur', clearFolderDragState)
+
+      return () => {
+        document.removeEventListener('dragend', handleGlobalDragEnd, true)
+        document.removeEventListener('drop', handlePointerRelease, true)
+        document.removeEventListener('mouseup', handlePointerRelease, true)
+        document.removeEventListener('keydown', handleEscape, true)
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+        window.removeEventListener('blur', clearFolderDragState)
+      }
+    }
+  }, [draggingFolderShortcut, setDraggingFolderShortcut])
 
   const handleFolderShortcutDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!draggingFolderShortcut) return;
+    if (!draggingFolderShortcut) return
+    event.preventDefault()
 
     if (isPointOverExistingWidget(event.clientX, event.clientY)) {
-      event.dataTransfer.dropEffect = 'none';
-      return;
+      setFolderExtractPreview({
+        mode: 'invalid',
+        left: event.clientX + 16,
+        top: event.clientY - 16,
+      })
+      event.dataTransfer.dropEffect = 'none'
+      return
     }
 
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-  };
+    const position = getGridPositionFromClientPoint(event.clientX, event.clientY)
+    const rect = getGridCellRectFromCoordinates(position)
+
+    if (!rect) {
+      setFolderExtractPreview({
+        mode: 'invalid',
+        left: event.clientX + 16,
+        top: event.clientY - 16,
+      })
+      event.dataTransfer.dropEffect = 'none'
+      return
+    }
+
+    event.dataTransfer.dropEffect = 'move'
+    setFolderExtractPreview({ mode: 'valid', rect, position })
+  }
 
   const handleFolderShortcutDrop = (event: DragEvent<HTMLElement>) => {
-    if (!draggingFolderShortcut) return;
+    if (!draggingFolderShortcut) return
 
-    event.preventDefault();
+    event.preventDefault()
     if (isPointOverExistingWidget(event.clientX, event.clientY)) {
-      return;
+      setFolderExtractPreview(null)
+      setDraggingFolderShortcut(null)
+      return
     }
 
-    const position = getGridPositionFromClientPoint(event.clientX, event.clientY);
+    const fallbackPosition = getGridPositionFromClientPoint(event.clientX, event.clientY)
+    const position =
+      folderExtractPreview?.mode === 'valid' ? folderExtractPreview.position : fallbackPosition
+
     extractShortcutFromFolder(
       draggingFolderShortcut.folderId,
       draggingFolderShortcut.shortcutId,
       position,
-    );
-    setDraggingFolderShortcut(null);
-  };
+    )
+    setFolderExtractPreview(null)
+    setDraggingFolderShortcut(null)
+  }
+
+  const activeFolderExtractPreview = draggingFolderShortcut ? folderExtractPreview : null
 
   const renderBackground = () => {
     if (wallpaper.mode === 'bing') {
-      const currentBing = bingCache[wallpaper.bingIndex || 0] || bingCache[0];
+      const currentBing = bingCache[wallpaper.bingIndex || 0] || bingCache[0]
       if (currentBing) {
         return (
           <>
@@ -166,15 +272,15 @@ function App() {
               {currentBing.copyright}
             </div>
           </>
-        );
+        )
       }
-      return <div className="fixed inset-0 z-[-10] bg-black" />;
+      return <div className="fixed inset-0 z-[-10] bg-black" />
     }
 
     if (wallpaper.mode === 'unsplash') {
       const currentImage =
-        UNSPLASH_IMAGES.find((image) => image.id === wallpaper.unsplashId) || UNSPLASH_IMAGES[0];
-      const cachedBase64 = getCachedUnsplashBase64(currentImage.id);
+        UNSPLASH_IMAGES.find((image) => image.id === wallpaper.unsplashId) || UNSPLASH_IMAGES[0]
+      const cachedBase64 = getCachedUnsplashBase64(currentImage.id)
       return (
         <>
           <div
@@ -186,7 +292,7 @@ function App() {
             Photo by {currentImage.author} / Unsplash
           </div>
         </>
-      );
+      )
     }
 
     if (wallpaper.mode === 'local') {
@@ -199,13 +305,13 @@ function App() {
             />
             <div className="fixed inset-0 z-[-9] bg-black/20" />
           </>
-        );
+        )
       }
       return (
         <div className="fixed inset-0 z-[-10] flex items-center justify-center bg-zinc-900 text-white/20">
           No Image Selected
         </div>
-      );
+      )
     }
 
     if (wallpaper.mode === 'preset') {
@@ -217,13 +323,13 @@ function App() {
               <div className="animation-delay-2000 absolute bottom-[-20%] right-[-10%] h-[70%] w-[70%] animate-blob rounded-full bg-purple-900/30 blur-[120px]" />
               <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 mix-blend-overlay"></div>
             </div>
-          );
+          )
         case 'gradient-blue':
-          return <div className="fixed inset-0 z-[-10] bg-gradient-to-br from-cyan-500 to-blue-600" />;
+          return <div className="fixed inset-0 z-[-10] bg-gradient-to-br from-cyan-500 to-blue-600" />
         case 'gradient-purple':
-          return <div className="fixed inset-0 z-[-10] bg-gradient-to-br from-purple-500 to-indigo-600" />;
+          return <div className="fixed inset-0 z-[-10] bg-gradient-to-br from-purple-500 to-indigo-600" />
         case 'solid-gray':
-          return <div className="fixed inset-0 z-[-10] bg-zinc-100" />;
+          return <div className="fixed inset-0 z-[-10] bg-zinc-100" />
         case 'mesh-light':
         default:
           return (
@@ -233,23 +339,23 @@ function App() {
               <div className="animation-delay-4000 absolute bottom-[-20%] left-[20%] h-[60%] w-[60%] animate-blob rounded-full bg-[#fae8ff] opacity-60 blur-[120px] mix-blend-multiply" />
               <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-30 mix-blend-overlay"></div>
             </div>
-          );
+          )
       }
     }
 
-    return null;
-  };
+    return null
+  }
 
-  let isDarkBg = false;
+  let isDarkBg = false
   if (wallpaper.mode === 'bing' || wallpaper.mode === 'unsplash' || wallpaper.mode === 'local') {
-    isDarkBg = true;
+    isDarkBg = true
   } else {
-    const currentPreset = AVAILABLE_PRESETS.find((preset) => preset.id === wallpaper.presetId);
-    isDarkBg = currentPreset ? currentPreset.isDark : false;
+    const currentPreset = AVAILABLE_PRESETS.find((preset) => preset.id === wallpaper.presetId)
+    isDarkBg = currentPreset ? currentPreset.isDark : false
   }
 
   if (!hasHydrated) {
-    return <div className="min-h-screen bg-zinc-50 transition-colors dark:bg-zinc-900" />;
+    return <div className="min-h-screen bg-zinc-50 transition-colors dark:bg-zinc-900" />
   }
 
   return (
@@ -267,6 +373,66 @@ function App() {
       <ShortcutFolderPanel />
       <PageIndicator />
       <DeletePageDialog />
+
+      {draggingShortcutData && activeFolderExtractPreview?.mode === 'valid' && (
+        <div
+          className="pointer-events-none fixed z-[110]"
+          style={{
+            left: activeFolderExtractPreview.rect.left,
+            top: activeFolderExtractPreview.rect.top,
+            width: activeFolderExtractPreview.rect.width,
+            height: activeFolderExtractPreview.rect.height,
+          }}
+        >
+          <div className="absolute inset-0 rounded-[1.7rem] border border-dashed border-indigo-400/80 bg-white/18 shadow-[0_20px_36px_rgba(99,102,241,0.22)] backdrop-blur-lg dark:bg-indigo-500/10" />
+          <div className="absolute inset-1.5 rounded-[1.45rem] border border-white/30 bg-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] dark:border-white/10 dark:bg-black/10" />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <ShortcutGlyph
+              title={draggingShortcutData.title}
+              url={draggingShortcutData.url}
+              iconUrl={draggingShortcutData.iconUrl}
+              base64Icon={draggingShortcutData.base64Icon}
+              iconMode={draggingShortcutData.iconMode}
+              className="scale-[0.9]"
+              iconClassName="h-10 w-10"
+              iconLetterClassName="text-xl"
+              labelContainerClassName="bg-white/80 dark:bg-black/45"
+              labelMaxWidthClassName="max-w-[72px]"
+              interactive={false}
+              active
+            />
+          </div>
+        </div>
+      )}
+
+      {draggingShortcutData && activeFolderExtractPreview?.mode === 'invalid' && (
+        <div
+          className="pointer-events-none fixed z-[110]"
+          style={{ left: activeFolderExtractPreview.left, top: activeFolderExtractPreview.top }}
+        >
+          <div className="relative">
+            <div className="absolute inset-[-0.45rem] rounded-[1.9rem] border border-rose-400/70 bg-rose-500/12 shadow-[0_18px_42px_rgba(244,63,94,0.22)] backdrop-blur-md" />
+            <div className="rounded-[1.6rem] border border-white/25 bg-white/60 px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl dark:border-white/10 dark:bg-black/32">
+              <ShortcutGlyph
+                title={draggingShortcutData.title}
+                url={draggingShortcutData.url}
+                iconUrl={draggingShortcutData.iconUrl}
+                base64Icon={draggingShortcutData.base64Icon}
+                iconMode={draggingShortcutData.iconMode}
+                className="scale-[0.82] opacity-62"
+                iconClassName="h-10 w-10"
+                iconLetterClassName="text-xl"
+                labelContainerClassName="bg-white/72 dark:bg-black/40"
+                labelMaxWidthClassName="max-w-[72px]"
+                interactive={false}
+              />
+            </div>
+            <div className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-white/35 bg-rose-500 text-white shadow-[0_12px_24px_rgba(244,63,94,0.35)]">
+              <X size={14} strokeWidth={3} />
+            </div>
+          </div>
+        </div>
+      )}
 
       <header className="pointer-events-none sticky top-0 z-40 flex items-center justify-between px-8 py-6">
         <div className="pointer-events-auto flex items-center space-x-2 opacity-60 transition-opacity hover:opacity-100" />
@@ -313,8 +479,11 @@ function App() {
 
       <main
         className={clsx(
-          'container mx-auto max-w-[1600px] px-8 py-12 transition-all',
-          draggingFolderShortcut && 'rounded-[2.5rem] ring-2 ring-dashed ring-indigo-400/70 ring-offset-4 ring-offset-transparent',
+          'container relative mx-auto max-w-[1600px] px-8 py-12 transition-all',
+          draggingFolderShortcut &&
+            (activeFolderExtractPreview?.mode === 'invalid'
+              ? 'rounded-[2.5rem] ring-2 ring-dashed ring-rose-300/75 ring-offset-4 ring-offset-transparent'
+              : 'rounded-[2.5rem] ring-2 ring-dashed ring-indigo-400/70 ring-offset-4 ring-offset-transparent'),
         )}
         onDragOver={handleFolderShortcutDragOver}
         onDrop={handleFolderShortcutDrop}
@@ -322,7 +491,7 @@ function App() {
         <GridWrapper />
       </main>
     </div>
-  );
+  )
 }
 
-export default App;
+export default App

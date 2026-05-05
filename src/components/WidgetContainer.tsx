@@ -20,13 +20,17 @@ interface WidgetContainerProps {
 
 export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
   ({ id, children, title, className, contentClassName, style, pinned, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
-    const { isEditMode, toggleEditMode, removeItem, setContextMenuTargetId, togglePinned } = useLayoutStore();
+    const { isEditMode, setEditMode, removeItem, setContextMenuTargetId, togglePinned } = useLayoutStore();
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const handlePointerDown = () => {
       if (isEditMode) return;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
       timerRef.current = setTimeout(() => {
-        toggleEditMode();
+        setEditMode(true);
+        timerRef.current = null;
       }, 800);
     };
 
@@ -66,6 +70,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
           handlePointerUp();
           onTouchEnd?.(e);
         }}
+        onTouchCancel={handlePointerUp}
         className={twMerge(
           clsx(
             'group relative rounded-[2rem] transition-[transform,background-color,border-color,box-shadow,opacity] duration-300 ease-out',

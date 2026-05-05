@@ -45,10 +45,39 @@ function findMergeTargetId(clientX: number, clientY: number, draggedId: string):
   return null;
 }
 
+function resolveMergePreviewTargetId(
+  visibleLayout: LayoutItem[],
+  draggedId: string,
+  clientX: number,
+  clientY: number,
+): string | null {
+  const draggedItem = visibleLayout.find((item) => item.i === draggedId);
+  if (!draggedItem || draggedItem.type !== 'shortcut') {
+    return null;
+  }
+
+  const targetId = findMergeTargetId(clientX, clientY, draggedId);
+  if (!targetId) {
+    return null;
+  }
+
+  const targetItem = visibleLayout.find((item) => item.i === targetId);
+  if (!targetItem || !['shortcut', 'folder'].includes(targetItem.type)) {
+    return null;
+  }
+
+  if (Boolean(draggedItem.pinned) !== Boolean(targetItem.pinned)) {
+    return null;
+  }
+
+  return targetId;
+}
+
 export function GridWrapper() {
   const { pages, currentPage, updateLayout, isEditMode, mergeItemsIntoFolder } = useLayoutStore();
   const [visible, setVisible] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(false);
+  const [mergePreview, setMergePreview] = useState<{ sourceId: string; targetId: string | null } | null>(null);
   const pageChangeKey = currentPage;
 
   useEffect(() => {
@@ -150,17 +179,78 @@ export function GridWrapper() {
     _placeholder: Layout,
     event: MouseEvent,
   ) => {
+    void _placeholder;
     if (!isEditMode) return;
 
     const draggedItem = visibleLayout.find((item) => item.i === newItem.i);
     if (!draggedItem || draggedItem.type !== 'shortcut') {
+      setMergePreview(null);
       return;
     }
 
-    const targetId = findMergeTargetId(event.clientX, event.clientY, draggedItem.i);
+    const targetId =
+      mergePreview?.sourceId === draggedItem.i
+        ? mergePreview.targetId
+        : resolveMergePreviewTargetId(visibleLayout, draggedItem.i, event.clientX, event.clientY);
+
     if (targetId) {
       mergeItemsIntoFolder(draggedItem.i, targetId);
     }
+
+    setMergePreview(null);
+  };
+
+  const handleDragStart = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    newItem: Layout,
+    _placeholder: Layout,
+    _event: MouseEvent,
+  ) => {
+    void _placeholder;
+    void _event;
+    const draggedItem = visibleLayout.find((item) => item.i === newItem.i);
+    if (!draggedItem || draggedItem.type !== 'shortcut') {
+      setMergePreview(null);
+      return;
+    }
+
+    setMergePreview({ sourceId: draggedItem.i, targetId: null });
+  };
+
+  const handleDrag = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    newItem: Layout,
+    _placeholder: Layout,
+    event: MouseEvent,
+  ) => {
+    void _placeholder;
+    if (!isEditMode) return;
+
+    const draggedItem = visibleLayout.find((item) => item.i === newItem.i);
+    if (!draggedItem || draggedItem.type !== 'shortcut') {
+      setMergePreview(null);
+      return;
+    }
+
+    const targetId = resolveMergePreviewTargetId(
+      visibleLayout,
+      draggedItem.i,
+      event.clientX,
+      event.clientY,
+    );
+
+    setMergePreview((currentPreview) => {
+      if (
+        currentPreview?.sourceId === draggedItem.i &&
+        currentPreview.targetId === targetId
+      ) {
+        return currentPreview;
+      }
+
+      return { sourceId: draggedItem.i, targetId };
+    });
   };
 
   const renderWidgetContent = (item: LayoutItem) => {
@@ -202,6 +292,8 @@ export function GridWrapper() {
         isDraggable={isEditMode}
         isResizable={false}
         onLayoutChange={handleLayoutChange}
+        onDragStart={handleDragStart}
+        onDrag={handleDrag}
         onDragStop={handleDragStop}
         margin={[20, 20]}
         draggableCancel=".no-drag"
@@ -214,16 +306,29 @@ export function GridWrapper() {
           const isTransparent =
             item.type === 'shortcut' || item.type === 'folder' || item.type === 'search' || isAnalogClock;
           const isShortcutLike = item.type === 'shortcut' || item.type === 'folder';
+          const isMergeTarget = mergePreview?.targetId === item.i;
+          const mergePreviewLabel =
+            item.type === 'folder' ? '松开移入文件夹' : '松开创建文件夹';
 
           return (
             <div
               key={item.i}
               data-shortcut-drop-target={isShortcutLike ? item.i : undefined}
               className={clsx(
+                'relative',
                 isShortcutLike && 'z-10',
+                mergePreview?.sourceId === item.i && 'opacity-80',
                 !item.pinned && 'fade-in-widget',
               )}
             >
+              {isMergeTarget && (
+                <>
+                  <div className="pointer-events-none absolute inset-0 z-20 rounded-[1.9rem] border border-indigo-400/70 bg-indigo-500/10 shadow-[0_0_0_1px_rgba(99,102,241,0.15),0_18px_45px_rgba(99,102,241,0.22)] backdrop-blur-[1px]" />
+                  <div className="pointer-events-none absolute -top-3 left-1/2 z-30 -translate-x-1/2 rounded-full border border-indigo-300/70 bg-white/90 px-3 py-1 text-[11px] font-semibold text-indigo-600 shadow-md backdrop-blur dark:border-indigo-400/40 dark:bg-zinc-950/90 dark:text-indigo-200">
+                    {mergePreviewLabel}
+                  </div>
+                </>
+              )}
               <WidgetContainer
                 id={item.i}
                 pinned={item.pinned}

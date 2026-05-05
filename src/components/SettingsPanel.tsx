@@ -91,32 +91,34 @@ export function SettingsPanel() {
                 </select>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm text-zinc-700 dark:text-zinc-300">
-                  自定义搜索模板
-                </label>
-                <input
-                  type="text"
-                  value={general.customSearchTemplate}
-                  onChange={(event) =>
-                    setGeneralConfig({ customSearchTemplate: event.target.value })
-                  }
-                  placeholder="https://example.com/search?q=%s"
-                  className="w-full rounded-xl border border-transparent bg-white px-4 py-2.5 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100"
-                />
-                <p
-                  className={clsx(
-                    'text-xs',
-                    customTemplateValid || !general.customSearchTemplate.trim()
-                      ? 'text-zinc-500 dark:text-zinc-400'
-                      : 'text-amber-600 dark:text-amber-300',
-                  )}
-                >
-                  使用 <code>%s</code> 作为关键词占位符，例如
-                  {' '}
-                  <code>https://www.google.com/search?q=%s</code>
-                </p>
-              </div>
+              {general.searchEngine === 'custom' && (
+                <div className="space-y-2 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <label className="block text-sm text-zinc-700 dark:text-zinc-300">
+                    自定义搜索 URL
+                  </label>
+                  <input
+                    type="text"
+                    value={general.customSearchTemplate}
+                    onChange={(event) =>
+                      setGeneralConfig({ customSearchTemplate: event.target.value })
+                    }
+                    placeholder="https://example.com/search?q=%s"
+                    className="w-full rounded-xl border border-transparent bg-white px-4 py-2.5 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100"
+                  />
+                  <p
+                    className={clsx(
+                      'text-xs',
+                      customTemplateValid || !general.customSearchTemplate.trim()
+                        ? 'text-zinc-500 dark:text-zinc-400'
+                        : 'text-amber-600 dark:text-amber-300',
+                    )}
+                  >
+                    使用 <code>%s</code> 作为关键词占位符，例如
+                    {' '}
+                    <code>https://www.google.com/search?q=%s</code>
+                  </p>
+                </div>
+              )}
             </div>
           </section>
 

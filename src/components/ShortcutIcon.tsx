@@ -1,0 +1,160 @@
+import { useEffect, useMemo, useState } from 'react';
+import clsx from 'clsx';
+import { twMerge } from 'tailwind-merge';
+import type { ShortcutIconMode } from '../store/layoutStore';
+import {
+  getGradientFromTitle,
+  getShortcutIconCandidates,
+  getShortcutLetter,
+  preloadFirstValidShortcutIcon,
+} from '../utils/shortcutHelpers';
+
+interface ShortcutIconProps {
+  title?: string;
+  url?: string;
+  iconUrl?: string;
+  base64Icon?: string;
+  iconMode?: ShortcutIconMode;
+  alt?: string;
+  className?: string;
+  imageClassName?: string;
+  letterClassName?: string;
+  emptyClassName?: string;
+  loading?: 'eager' | 'lazy';
+  showEmptyPlaceholder?: boolean;
+}
+
+export function ShortcutIcon({
+  title,
+  url,
+  iconUrl,
+  base64Icon,
+  iconMode = 'auto',
+  alt,
+  className,
+  imageClassName,
+  letterClassName,
+  emptyClassName,
+  loading = 'lazy',
+  showEmptyPlaceholder = false,
+}: ShortcutIconProps) {
+  const displayTitle = title?.trim() || url?.trim() || '';
+  const lookupKey = `${iconMode}|${base64Icon ?? ''}|${iconUrl ?? ''}|${url ?? ''}`;
+  const [brokenStoredIconKey, setBrokenStoredIconKey] = useState<string | null>(null);
+  const [resolvedRemoteIcon, setResolvedRemoteIcon] = useState<{ key: string; src: string | null }>({
+    key: '',
+    src: null,
+  });
+  const isStoredIconBroken = brokenStoredIconKey === lookupKey;
+
+  const remoteCandidates = useMemo(() => {
+    if (iconMode !== 'auto') {
+      return [];
+    }
+
+    return getShortcutIconCandidates(url, iconUrl);
+  }, [iconMode, iconUrl, url]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (
+      iconMode !== 'auto' ||
+      !remoteCandidates.length ||
+      (Boolean(base64Icon) && !isStoredIconBroken)
+    ) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    preloadFirstValidShortcutIcon(remoteCandidates).then((iconSource) => {
+      if (!cancelled) {
+        setResolvedRemoteIcon({ key: lookupKey, src: iconSource });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [base64Icon, iconMode, isStoredIconBroken, lookupKey, remoteCandidates]);
+
+  const shouldUseStoredIcon = iconMode !== 'letter' && Boolean(base64Icon) && !isStoredIconBroken;
+  const remoteIcon =
+    iconMode === 'auto' && resolvedRemoteIcon.key === lookupKey ? resolvedRemoteIcon.src : null;
+  const resolvedIcon = shouldUseStoredIcon ? base64Icon ?? null : remoteIcon;
+
+  if (showEmptyPlaceholder && !resolvedIcon && !displayTitle) {
+    return (
+      <div
+        className={twMerge(
+          clsx(
+          'flex items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800',
+          className,
+          emptyClassName,
+          ),
+        )}
+      >
+        <div className="h-4 w-4 rounded-full bg-zinc-300 opacity-50 dark:bg-zinc-600" />
+      </div>
+    );
+  }
+
+  if (resolvedIcon) {
+    return (
+      <div
+        data-shortcut-icon-root
+        className={twMerge(
+          clsx(
+            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+            className,
+          ),
+        )}
+      >
+        <img
+          src={resolvedIcon}
+          alt={alt ?? displayTitle ?? '网站图标'}
+          loading={loading}
+          className={twMerge(
+            clsx(
+              'h-full w-full rounded-xl object-contain',
+              imageClassName,
+            ),
+          )}
+          onError={() => {
+            if (shouldUseStoredIcon) {
+              setBrokenStoredIconKey(lookupKey);
+              return;
+            }
+
+            setResolvedRemoteIcon({ key: lookupKey, src: null });
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-shortcut-icon-root
+      className={twMerge(
+        clsx(
+          'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+          className,
+        ),
+      )}
+    >
+      <div
+        className={twMerge(
+          clsx(
+            'flex h-full w-full items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm select-none',
+            getGradientFromTitle(displayTitle || '?'),
+            letterClassName,
+          ),
+        )}
+      >
+        {getShortcutLetter(displayTitle || '?')}
+      </div>
+    </div>
+  );
+}

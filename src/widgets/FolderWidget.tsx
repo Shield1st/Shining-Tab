@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore';
-import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers';
+import { ShortcutIcon } from '../components/ShortcutIcon';
 
 interface FolderWidgetProps {
   id: string;
@@ -15,29 +15,19 @@ function FolderPreviewCell({ item }: { item?: FolderShortcutItem }) {
     return <div className="rounded-lg bg-white/35 dark:bg-black/20" />;
   }
 
-  if (item.base64Icon) {
-    return (
-      <div className="rounded-lg bg-white/55 dark:bg-black/30 p-1 shadow-sm">
-        <img
-          src={item.base64Icon}
-          alt={item.title ?? '网站图标'}
-          className="h-full w-full rounded-md object-contain"
-          loading="lazy"
-        />
-      </div>
-    );
-  }
-
-  const previewTitle = item.title?.trim() || item.url?.trim() || '?';
-
   return (
-    <div
-      className={clsx(
-        'flex items-center justify-center rounded-lg bg-gradient-to-br text-sm font-semibold text-white shadow-sm',
-        getGradientFromTitle(previewTitle),
-      )}
-    >
-      {getShortcutLetter(previewTitle)}
+    <div className="rounded-lg bg-white/55 p-1 shadow-sm dark:bg-black/30">
+      <ShortcutIcon
+        title={item.title}
+        url={item.url}
+        iconUrl={item.iconUrl}
+        base64Icon={item.base64Icon}
+        iconMode={item.iconMode}
+        alt={item.title ?? '网站图标'}
+        className="h-full w-full rounded-md"
+        imageClassName="rounded-md"
+        letterClassName="rounded-md text-sm font-semibold"
+      />
     </div>
   );
 }

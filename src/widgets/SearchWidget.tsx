@@ -57,7 +57,7 @@ export function SearchWidget() {
             type="submit"
             disabled={!query || !customSearchReady}
             className={`rounded-full bg-indigo-500 p-2 text-white transition-all duration-200 ${query && customSearchReady ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-2 opacity-0'} disabled:pointer-events-none`}
-            title={customSearchReady ? '开始搜索' : '请先配置自定义搜索模板'}
+            title={customSearchReady ? '开始搜索' : '请先配置自定义搜索 URL'}
           >
             <ArrowRight size={16} />
           </button>

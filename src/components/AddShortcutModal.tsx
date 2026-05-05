@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import {
   useLayoutStore,
   findNextPositionAfterLast,
   findFirstAvailablePosition,
+  type ShortcutIconMode,
 } from '../store/layoutStore';
-import { fetchBestShortcutIcon, getGradientFromTitle } from '../utils/shortcutHelpers';
+import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
+import { ShortcutIcon } from './ShortcutIcon';
 
 export function AddShortcutModal() {
   const {
@@ -24,8 +26,11 @@ export function AddShortcutModal() {
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [base64Icon, setBase64Icon] = useState('');
+  const [iconMode, setIconMode] = useState<ShortcutIconMode>('auto');
   const [isFetching, setIsFetching] = useState(false);
   const [pendingFetchUrl, setPendingFetchUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipNextUrlBlurFetchRef = useRef(false);
 
   useEffect(() => {
     if (!isAddShortcutOpen) return;
@@ -36,6 +41,7 @@ export function AddShortcutModal() {
         setUrlInput(item.data.url || '');
         setTitleInput(item.data.title || '');
         setBase64Icon(item.data.base64Icon || '');
+        setIconMode(item.data.iconMode ?? 'auto');
       }
       setPendingFetchUrl(null);
       return;
@@ -45,6 +51,7 @@ export function AddShortcutModal() {
       setUrlInput(pendingShortcutData.url || '');
       setTitleInput(pendingShortcutData.title || '');
       setBase64Icon('');
+      setIconMode('auto');
       setPendingFetchUrl(pendingShortcutData.url || null);
       return;
     }
@@ -52,6 +59,7 @@ export function AddShortcutModal() {
     setUrlInput('');
     setTitleInput('');
     setBase64Icon('');
+    setIconMode('auto');
     setPendingFetchUrl(null);
   }, [editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
 
@@ -63,14 +71,16 @@ export function AddShortcutModal() {
     setIsFetching(false);
   };
 
+  const normalizeUrl = (url: string) => {
+    if (!url) return '';
+    return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  };
+
   const handleAddShortcut = (event: React.FormEvent) => {
     event.preventDefault();
     if (!urlInput) return;
 
-    let finalUrl = urlInput;
-    if (!/^https?:\/\//i.test(finalUrl)) {
-      finalUrl = `https://${finalUrl}`;
-    }
+    const finalUrl = normalizeUrl(urlInput);
 
     let fallbackTitle = titleInput;
     if (!fallbackTitle) {
@@ -84,7 +94,8 @@ export function AddShortcutModal() {
     const widgetData = {
       title: fallbackTitle,
       url: finalUrl,
-      base64Icon: base64Icon || undefined,
+      base64Icon: iconMode === 'letter' ? undefined : base64Icon || undefined,
+      iconMode,
     };
 
     if (editingWidgetId) {
@@ -122,20 +133,17 @@ export function AddShortcutModal() {
   const fetchMetadata = async (url: string) => {
     if (!url) return;
 
-    let targetUrl = url;
-    if (!/^https?:\/\//i.test(targetUrl)) {
-      targetUrl = `https://${targetUrl}`;
-    }
+    const targetUrl = normalizeUrl(url);
 
     setIsFetching(true);
 
     try {
-      const icon = await fetchBestShortcutIcon(targetUrl);
-      if (icon) {
-        setBase64Icon(icon);
+      if (iconMode === 'auto') {
+        const icon = await fetchBestShortcutIcon(targetUrl);
+        setBase64Icon(icon || '');
       }
 
-      if (!titleInput) {
+      if (!titleInput.trim()) {
         try {
           const response = await fetch(targetUrl);
           const text = await response.text();
@@ -163,6 +171,57 @@ export function AddShortcutModal() {
     }
   };
 
+  const handleRefetchIcon = async () => {
+    if (!urlInput) return;
+
+    const targetUrl = normalizeUrl(urlInput);
+    setIsFetching(true);
+
+    try {
+      const icon = await fetchBestShortcutIcon(targetUrl);
+      setBase64Icon(icon || '');
+      setIconMode('auto');
+    } finally {
+      setIsFetching(false);
+    }
+  };
+
+  const handleUseLetterFallback = () => {
+    setBase64Icon('');
+    setIconMode('letter');
+  };
+
+  const handleCustomIconUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setIsFetching(true);
+
+    try {
+      const nextBase64Icon = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            resolve(reader.result);
+            return;
+          }
+
+          reject(new Error('Invalid icon file'));
+        };
+        reader.onerror = () => reject(reader.error ?? new Error('Failed to read icon file'));
+        reader.readAsDataURL(file);
+      });
+
+      setBase64Icon(nextBase64Icon);
+      setIconMode('manual');
+    } catch (error) {
+      console.error('Failed to read custom shortcut icon', error);
+    } finally {
+      setIsFetching(false);
+    }
+  };
+
   useEffect(() => {
     if (pendingFetchUrl) {
       fetchMetadata(pendingFetchUrl);
@@ -172,6 +231,11 @@ export function AddShortcutModal() {
   }, [pendingFetchUrl]);
 
   const handleUrlBlur = () => {
+    if (skipNextUrlBlurFetchRef.current) {
+      skipNextUrlBlurFetchRef.current = false;
+      return;
+    }
+
     if (!urlInput) return;
     fetchMetadata(urlInput);
   };
@@ -232,22 +296,59 @@ export function AddShortcutModal() {
               />
             </div>
             <div className="shrink-0">
-              {base64Icon ? (
-                <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800">
-                  <img src={base64Icon} alt="Icon" className="h-8 w-8 object-contain" />
-                </div>
-              ) : titleInput ? (
-                <div
-                  className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${getGradientFromTitle(titleInput)} text-xl font-bold text-white shadow-sm select-none`}
-                >
-                  {titleInput.charAt(0).toUpperCase()}
-                </div>
-              ) : (
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800">
-                  <div className="h-4 w-4 rounded-full bg-zinc-300 opacity-50 dark:bg-zinc-600" />
-                </div>
-              )}
+              <ShortcutIcon
+                title={titleInput}
+                url={urlInput}
+                base64Icon={base64Icon}
+                iconMode={iconMode}
+                className="h-11 w-11 border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800"
+                imageClassName="h-full w-full rounded-lg object-contain"
+                letterClassName="text-xl font-bold shadow-sm"
+                showEmptyPlaceholder={true}
+              />
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onMouseDown={() => {
+                skipNextUrlBlurFetchRef.current = true;
+              }}
+              onClick={handleRefetchIcon}
+              disabled={!urlInput || isFetching}
+              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+            >
+              重新抓取图标
+            </button>
+            <button
+              type="button"
+              onMouseDown={() => {
+                skipNextUrlBlurFetchRef.current = true;
+              }}
+              onClick={handleUseLetterFallback}
+              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+            >
+              使用首字母
+            </button>
+            <button
+              type="button"
+              onMouseDown={() => {
+                skipNextUrlBlurFetchRef.current = true;
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isFetching}
+              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+            >
+              上传自定义图标
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleCustomIconUpload}
+            />
           </div>
 
           <button

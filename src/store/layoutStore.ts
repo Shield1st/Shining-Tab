@@ -8,12 +8,15 @@ import {
   type SearchEngineId,
 } from '../utils/searchEngine';
 
+export type ShortcutIconMode = 'auto' | 'letter' | 'manual';
+
 export interface FolderShortcutItem {
   id: string;
   title?: string;
   url?: string;
   iconUrl?: string;
   base64Icon?: string;
+  iconMode?: ShortcutIconMode;
 }
 
 export interface LayoutItemData {
@@ -22,6 +25,7 @@ export interface LayoutItemData {
   url?: string;
   iconUrl?: string;
   base64Icon?: string;
+  iconMode?: ShortcutIconMode;
   items?: FolderShortcutItem[];
   [key: string]: unknown;
 }
@@ -189,6 +193,7 @@ function createFolderShortcutItem(item: LayoutItem): FolderShortcutItem | null {
     url: item.data?.url,
     iconUrl: item.data?.iconUrl,
     base64Icon: item.data?.base64Icon,
+    iconMode: item.data?.iconMode,
   };
 }
 
@@ -212,6 +217,7 @@ function createShortcutLayoutItem(
       url: shortcut.url,
       iconUrl: shortcut.iconUrl,
       base64Icon: shortcut.base64Icon,
+      iconMode: shortcut.iconMode,
     },
   };
 }

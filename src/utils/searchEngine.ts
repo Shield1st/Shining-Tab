@@ -54,7 +54,7 @@ export function getSearchPlaceholder(config: SearchConfigLike): string {
   if (config.searchEngine === 'custom') {
     return isValidCustomSearchTemplate(config.customSearchTemplate ?? '')
       ? '使用自定义搜索...'
-      : '先在设置中填写包含 %s 的模板';
+      : '先在设置中填写自定义搜索 URL';
   }
 
   return `Search with ${getSearchEngineLabel(config.searchEngine)}...`;

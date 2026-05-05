@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/frontend/index.md", "reason": "frontend spec index for applicable guidelines before implementing folder UX refactor"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "folder widget and panel are component-heavy UI changes"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "drag, animation, and event effects must follow existing hook/event patterns"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "folder merge/extract behavior touches zustand layout store ownership"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "implementation must meet project review and manual verification expectations"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "state and component changes should preserve current type-safety conventions"}

@@ -169,6 +169,35 @@ Why:
 - keeps folder preview / modal preview / drag preview aligned with the real shortcut card
 - makes icon-mode additions (`auto` / `letter` / `custom`) easier to extend safely
 
+### Convention: Shortcut / folder chrome should share composite primitives
+
+When multiple surfaces need to render the same shortcut-or-folder visual language, extract a shared composite primitive instead of rebuilding the icon + label + shell composition in each widget.
+
+Current canonical shared primitives:
+
+- `src/components/ShortcutGlyph.tsx` for a shortcut’s icon + label stack
+- `src/components/FolderPreviewGrid.tsx` for the closed-folder 2x2 preview shell
+
+Use them for:
+
+- desktop shortcut widgets
+- folder panel shortcut entries when they should keep the same icon / label language
+- closed-folder widgets
+- drag / merge previews that should look like the eventual folder state
+
+Rules:
+
+- Keep `ShortcutIcon` as the low-level icon primitive, then build higher-level shortcut/folder shells on top of it.
+- If a desktop widget and an overlay panel should feel like the same system, prefer sharing the same composite primitive and override size / density through props.
+- Closed-folder previews should reuse the same preview-grid component for desktop state and merge-preview state so overflow, spacing, and badge rules stay aligned.
+- Merge-preview geometry anchors must sit on the icon shell itself, not on an icon+label wrapper, so folder-create previews stay centered on the target glyph.
+
+Why:
+
+- prevents desktop shortcut, folder preview, and folder-open panel from drifting into separate visual systems
+- makes iOS-style folder refactors safer because layout tweaks land in one place
+- reduces regressions where 3+ icons fit in one surface but overflow in another
+
 ---
 
 ## Accessibility

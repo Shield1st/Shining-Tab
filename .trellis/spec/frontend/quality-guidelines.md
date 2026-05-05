@@ -121,6 +121,9 @@ Manual verification is still important for:
 
 - new-tab boot
 - edit mode / drag behavior
+- folder create / merge / extract behavior
+- folder open / close animation and overlay behavior
+- folder extraction + add-widget placement on at least one narrow breakpoint and one wide breakpoint
 - context menu flows
 - storage-backed settings
 - wallpaper switching

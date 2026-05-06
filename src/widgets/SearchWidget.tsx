@@ -35,7 +35,7 @@ export function SearchWidget() {
     >
       <form onSubmit={handleSearch} className="group relative w-full max-w-2xl px-4">
         {/* Background Glass Layer */}
-        <div className="absolute inset-0 -mx-4 rounded-full border border-white/40 bg-white/70 shadow-[0_8px_32px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-500 ease-out group-focus-within:scale-[1.01] group-focus-within:bg-white/90 group-focus-within:shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-black/40 dark:group-focus-within:bg-black/60" />
+        <div className="absolute inset-0 -mx-4 rounded-full border border-white/40 bg-white/60 shadow-[0_8px_32px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-500 ease-out group-focus-within:scale-[1.01] group-focus-within:bg-white/70 group-focus-within:shadow-[0_20px_50px_-12px_rgba(79,70,229,0.2)] group-focus-within:border-indigo-500/30 dark:border-white/10 dark:bg-black/25 dark:group-focus-within:bg-black/35 dark:group-focus-within:shadow-[0_20px_50px_-12px_rgba(99,102,241,0.15)] dark:group-focus-within:border-indigo-400/20" />
 
         <div className="relative z-10 flex h-14 items-center px-2">
           {/* Search Icon */}

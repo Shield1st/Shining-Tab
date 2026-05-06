@@ -20,8 +20,8 @@ import { getGridPositionFromClientPoint } from '../utils/gridPosition';
 const WIDGET_VARIANTS = {
   clock: [
     { id: 'default', name: '极简数字 (2x2)', w: 2, h: 2 },
-    { id: 'analog', name: '机械表盘 (2x2)', w: 2, h: 2 },
-    { id: 'wide', name: '流光数字 (4x2)', w: 4, h: 2 },
+    { id: 'analog', name: '现代指针 (2x2)', w: 2, h: 2 },
+    { id: 'wide', name: '霓虹数字 (4x2)', w: 4, h: 2 },
   ],
   weather: [
     { id: 'default', name: '默认视图 (2x2)', w: 2, h: 2 },

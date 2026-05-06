@@ -78,3 +78,38 @@ Bootstrapped Trellis project scaffolding and frontend specs, then cleaned the ex
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: Refine iOS-style folder interactions
+
+**Date**: 2026-05-06
+**Task**: Refine iOS-style folder interactions
+**Branch**: `main`
+
+### Summary
+
+重做网站图标文件夹交互，修复拖入、拖出、重排与编辑模式一致性问题，并完成 dist 验收。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9cd4c78` | (see git log) |
+| `fc71e67` | (see git log) |
+| `8b9b4f9` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -146,3 +146,36 @@ Refactored Clock and Search widgets with refined glassmorphism, elegant typograp
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: Refine Widget Interaction States
+
+**Date**: 2026-05-07
+**Task**: Refine Widget Interaction States
+**Branch**: `main`
+
+### Summary
+
+Addressed user feedback regarding excessive brightness during widget interactions. Lowered base and interaction opacities to preserve glass texture. Replaced harsh white focus state in SearchWidget with a soft indigo glow and enhanced hover 'lift' effect in WidgetContainer.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6b9bff1` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

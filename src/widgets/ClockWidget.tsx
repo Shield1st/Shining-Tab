@@ -35,79 +35,80 @@ export function ClockWidget({ id }: ClockWidgetProps) {
   // 1. Default (Minimal Simple 2x2)
   if (variant === 'default') {
     return (
-      <div className="flex flex-col items-center justify-center h-full w-full select-none p-4 text-zinc-800 dark:text-white">
-        <div className="flex items-baseline relative justify-center w-full">
-          <div className="text-6xl lg:text-7xl font-thin tracking-tighter drop-shadow-sm dark:drop-shadow-lg" style={{ fontFamily: '"Inter", sans-serif', fontWeight: 100 }}>
+      <div className="flex flex-col items-center justify-center h-full w-full select-none p-6 text-zinc-900 dark:text-white">
+        <div className="flex items-baseline justify-center w-full">
+          <div className="text-6xl font-extralight tracking-tight tabular-nums" style={{ fontFamily: 'Inter, system-ui, sans-serif' }}>
             {time.format('HH:mm')}
           </div>
-          <div className="text-xl lg:text-2xl font-light ml-2 mb-1 opacity-80 drop-shadow-sm dark:drop-shadow-md">
+          <div className="text-xl font-light ml-2 opacity-40 tabular-nums">
             {time.format('ss')}
           </div>
         </div>
-        <div className="text-sm lg:text-base mt-2 font-light tracking-widest uppercase opacity-90 drop-shadow-sm dark:drop-shadow-md">
-          {time.format('YYYY年M月D日 dddd')}
+        <div className="mt-3 text-[13px] font-medium tracking-[0.2em] uppercase opacity-60">
+          {time.format('YYYY.MM.DD dddd')}
         </div>
       </div>
     );
   }
 
-  // 2. Analog (Precision SVG 2x2) - No overflow
+  // 2. Analog (Precision SVG 2x2) - Minimalist Luxury
   if (variant === 'analog') {
     const secondDeg = time.second() * 6;
     const minuteDeg = time.minute() * 6 + time.second() * 0.1;
     const hourDeg = (time.hour() % 12) * 30 + time.minute() * 0.5;
 
     return (
-      <div className="flex items-center justify-center h-full w-full select-none p-2">
-        {/* SVG Container: Fit within container with padding */}
-        <svg viewBox="0 0 200 200" className="w-full h-full drop-shadow-2xl filter overflow-visible">
-          {/* Markers */}
-          {[...Array(60)].map((_, i) => {
-            const isHour = i % 5 === 0;
-            const length = isHour ? 12 : 6;
-            const width = isHour ? 3 : 1;
-            const angle = (i * 6) * (Math.PI / 180);
-            // Outer radius 90 (padding 10)
-            const x1 = 100 + 90 * Math.sin(angle);
-            const y1 = 100 - 90 * Math.cos(angle);
-            const x2 = 100 + (90 - length) * Math.sin(angle);
-            const y2 = 100 - (90 - length) * Math.cos(angle);
-            return (
-              <line
-                key={i} x1={x1} y1={y1} x2={x2} y2={y2}
-                stroke="currentColor"
-                strokeWidth={width}
-                className={`text-zinc-800 dark:text-white ${isHour ? 'opacity-90' : 'opacity-40'}`}
-              />
-            );
-          })}
+      <div className="flex items-center justify-center h-full w-full select-none p-6">
+        <div className="relative w-full h-full max-w-[180px] max-h-[180px]">
+          <svg viewBox="0 0 200 200" className="w-full h-full overflow-visible">
+            {/* Markers */}
+            {[...Array(60)].map((_, i) => {
+              const isHour = i % 5 === 0;
+              const angle = (i * 6) * (Math.PI / 180);
+              const r = 95;
+              const length = isHour ? 8 : 3;
+              const x1 = 100 + r * Math.sin(angle);
+              const y1 = 100 - r * Math.cos(angle);
+              const x2 = 100 + (r - length) * Math.sin(angle);
+              const y2 = 100 - (r - length) * Math.cos(angle);
+              return (
+                <line
+                  key={i} x1={x1} y1={y1} x2={x2} y2={y2}
+                  stroke="currentColor"
+                  strokeWidth={isHour ? 1.5 : 0.5}
+                  className={`text-zinc-800 dark:text-white ${isHour ? 'opacity-40' : 'opacity-20'}`}
+                />
+              );
+            })}
 
-          {/* Hour Hand */}
-          <line
-            x1="100" y1="100" x2="100" y2="55"
-            stroke="currentColor" strokeWidth="6" strokeLinecap="round"
-            className="text-zinc-800 dark:text-white"
-            transform={`rotate(${hourDeg} 100 100)`}
-          />
+            {/* Hour Hand */}
+            <line
+              x1="100" y1="100" x2="100" y2="55"
+              stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
+              className="text-zinc-800 dark:text-white opacity-90 transition-transform duration-1000 ease-in-out"
+              transform={`rotate(${hourDeg} 100 100)`}
+            />
 
-          {/* Minute Hand */}
-          <line
-            x1="100" y1="100" x2="100" y2="35"
-            stroke="currentColor" strokeWidth="4" strokeLinecap="round"
-            className="text-zinc-500 dark:text-zinc-300"
-            transform={`rotate(${minuteDeg} 100 100)`}
-          />
+            {/* Minute Hand */}
+            <line
+              x1="100" y1="100" x2="100" y2="30"
+              stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+              className="text-zinc-500 dark:text-zinc-400 opacity-80 transition-transform duration-1000 ease-in-out"
+              transform={`rotate(${minuteDeg} 100 100)`}
+            />
 
-          {/* Second Hand */}
-          <line
-            x1="100" y1="115" x2="100" y2="25"
-            stroke="#ea580c" strokeWidth="2" strokeLinecap="round"
-            transform={`rotate(${secondDeg} 100 100)`}
-          />
+            {/* Second Hand */}
+            <line
+              x1="100" y1="110" x2="100" y2="20"
+              stroke="#6366f1" strokeWidth="1" strokeLinecap="round"
+              className="transition-transform duration-200 ease-out"
+              transform={`rotate(${secondDeg} 100 100)`}
+            />
 
-          {/* Center Dot */}
-          <circle cx="100" cy="100" r="4" fill="#ea580c" stroke="white" strokeWidth="2" />
-        </svg>
+            {/* Center Dot */}
+            <circle cx="100" cy="100" r="2.5" className="fill-white dark:fill-zinc-900 stroke-indigo-500" strokeWidth="1" />
+          </svg>
+        </div>
       </div>
     );
   }
@@ -115,31 +116,28 @@ export function ClockWidget({ id }: ClockWidgetProps) {
   // 3. Wide (Fluid Digital 4x2)
   if (variant === 'wide') {
     return (
-      <div className="flex flex-col items-center justify-center h-full w-full select-none relative overflow-hidden bg-white/10 dark:bg-black/20 border border-white/20 rounded-3xl">
-
-        {/* Gradient Animated Text */}
-        <div className="flex items-baseline gap-2 z-10 relative">
+      <div className="flex flex-col items-center justify-center h-full w-full select-none p-8">
+        <div className="flex items-baseline gap-4">
           <span
-            className="text-8xl font-thin tracking-tighter tabular-nums animate-gradient bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 bg-[length:200%_auto] bg-clip-text text-transparent"
-            style={{ fontFamily: 'monospace', fontWeight: 100 }}
+            className="text-8xl font-thin tracking-tight tabular-nums text-zinc-900 dark:text-white"
+            style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
           >
             {time.format('HH:mm')}
           </span>
-          <span className="text-2xl font-light text-indigo-400/80 mb-4" style={{ fontFamily: 'monospace' }}>
+          <span className="text-3xl font-light text-indigo-500/80 tabular-nums mb-2">
             {time.format('ss')}
           </span>
         </div>
 
-        {/* Date Line */}
-        <div className="mt-6 flex items-center gap-3 opacity-90">
-          <div className="px-3 py-1 rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/5">
-            <span className="text-xs font-bold tracking-[0.15em] uppercase text-zinc-500 dark:text-zinc-400">
+        <div className="mt-6 flex items-center gap-4">
+          <div className="px-4 py-1.5 rounded-full bg-zinc-800/5 dark:bg-white/5 border border-zinc-800/10 dark:border-white/10">
+            <span className="text-xs font-semibold tracking-[0.2em] uppercase text-zinc-500 dark:text-zinc-400">
               {time.format('dddd')}
             </span>
           </div>
-          <div className="w-1 h-1 rounded-full bg-zinc-400 dark:bg-zinc-600" />
-          <span className="text-sm font-medium tracking-widest text-zinc-600 dark:text-zinc-300 font-mono">
-            {time.format('MM / DD')}
+          <div className="w-1.5 h-1.5 rounded-full bg-indigo-500/30" />
+          <span className="text-lg font-light tracking-[0.1em] text-zinc-600 dark:text-zinc-300" style={{ fontFamily: 'Inter, system-ui, sans-serif' }}>
+            {time.format('MMMM D')}
           </span>
         </div>
       </div>

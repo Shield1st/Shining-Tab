@@ -485,9 +485,8 @@ export function GridWrapper() {
         useCSSTransforms={true}
       >
         {visibleLayout.map((item) => {
-          const isAnalogClock = item.type === 'clock' && item.data?.variant === 'analog'
           const isTransparent =
-            item.type === 'shortcut' || item.type === 'folder' || item.type === 'search' || isAnalogClock
+            item.type === 'shortcut' || item.type === 'folder' || item.type === 'search'
           const isShortcutLike = item.type === 'shortcut' || item.type === 'folder'
 
           return (
@@ -504,7 +503,7 @@ export function GridWrapper() {
                 id={item.i}
                 pinned={item.pinned}
                 className={clsx(
-                  (item.type === 'clock' || item.type === 'weather') && '!backdrop-blur-none',
+                  item.type === 'weather' && '!backdrop-blur-none',
                   isTransparent &&
                     '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
                   isShortcutLike && '!overflow-visible',

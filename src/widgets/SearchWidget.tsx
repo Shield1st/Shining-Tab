@@ -33,15 +33,17 @@ export function SearchWidget() {
       className={`relative flex h-full w-full items-center justify-center ${isEditMode ? 'pointer-events-none' : ''}`}
       onClick={handleClick}
     >
-      <form onSubmit={handleSearch} className="group relative w-full max-w-2xl">
-        <div className="absolute inset-0 rounded-full border border-white/30 bg-white/40 shadow-lg backdrop-blur-xl transition-all duration-300 group-focus-within:scale-[1.02] group-focus-within:bg-white/60 group-focus-within:shadow-xl dark:border-white/10 dark:bg-black/30 dark:group-focus-within:bg-black/50" />
+      <form onSubmit={handleSearch} className="group relative w-full max-w-2xl px-4">
+        {/* Background Glass Layer */}
+        <div className="absolute inset-0 -mx-4 rounded-full border border-white/40 bg-white/70 shadow-[0_8px_32px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-500 ease-out group-focus-within:scale-[1.01] group-focus-within:bg-white/90 group-focus-within:shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-black/40 dark:group-focus-within:bg-black/60" />
 
-        <div className="relative z-10 flex h-12 items-center px-4">
+        <div className="relative z-10 flex h-14 items-center px-2">
+          {/* Search Icon */}
           <div
-            className="mr-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/50 text-zinc-600 transition-colors dark:bg-white/10 dark:text-zinc-300"
+            className="flex h-10 w-10 items-center justify-center text-zinc-500 transition-colors dark:text-zinc-400 group-focus-within:text-indigo-500"
             title={getSearchEngineLabel(general.searchEngine)}
           >
-            <Search size={18} strokeWidth={2.5} />
+            <Search size={20} strokeWidth={2} />
           </div>
 
           <input
@@ -49,17 +51,17 @@ export function SearchWidget() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={getSearchPlaceholder(general)}
-            className="flex-1 bg-transparent text-base font-medium text-zinc-800 outline-none placeholder:text-zinc-500 dark:text-white dark:placeholder:text-zinc-400"
+            className="ml-1 flex-1 bg-transparent text-lg font-normal text-zinc-900 outline-none placeholder:text-zinc-500 dark:text-white dark:placeholder:text-zinc-400/70"
             autoComplete="off"
           />
 
           <button
             type="submit"
             disabled={!query || !customSearchReady}
-            className={`rounded-full bg-indigo-500 p-2 text-white transition-all duration-200 ${query && customSearchReady ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-2 opacity-0'} disabled:pointer-events-none`}
+            className={`mr-1 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500 text-white shadow-lg shadow-indigo-500/20 transition-all duration-300 hover:bg-indigo-600 hover:shadow-indigo-500/40 active:scale-95 ${query && customSearchReady ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-4 opacity-0'} disabled:pointer-events-none`}
             title={customSearchReady ? '开始搜索' : '请先配置自定义搜索 URL'}
           >
-            <ArrowRight size={16} />
+            <ArrowRight size={20} strokeWidth={2.5} />
           </button>
         </div>
       </form>

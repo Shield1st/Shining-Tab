@@ -57,7 +57,7 @@ export function getSearchPlaceholder(config: SearchConfigLike): string {
       : '先在设置中填写自定义搜索 URL';
   }
 
-  return `Search with ${getSearchEngineLabel(config.searchEngine)}...`;
+  return `使用 ${getSearchEngineLabel(config.searchEngine)} 搜索...`;
 }
 
 export function buildSearchUrl(config: SearchConfigLike, query: string): string | null {

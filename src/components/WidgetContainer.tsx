@@ -75,8 +75,8 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
           clsx(
             'group relative rounded-[2rem] transition-[transform,background-color,border-color,box-shadow,opacity] duration-300 ease-out',
             'overflow-visible', // Changed to visible so buttons can be outside
-            'bg-white/40 dark:bg-black/20 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
-            !isEditMode && 'hover:bg-white/60 dark:hover:bg-black/30 hover:scale-[1.02] hover:shadow-2xl',
+            'bg-white/60 dark:bg-black/40 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
+            !isEditMode && 'hover:bg-white/80 dark:hover:bg-black/50 hover:scale-[1.02] hover:shadow-2xl',
             isEditMode && 'ring-2 ring-indigo-500/50 cursor-grab active:cursor-grabbing z-50',
             className
           )

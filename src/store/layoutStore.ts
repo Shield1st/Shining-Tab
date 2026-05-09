@@ -114,6 +114,22 @@ interface FolderShortcutDragState {
   shortcutId: string;
 }
 
+export type ContextMenuTarget =
+  | {
+      type: 'layout-item';
+      itemId: string;
+    }
+  | {
+      type: 'folder-shortcut';
+      folderId: string;
+      shortcutId: string;
+    };
+
+interface FolderShortcutEditTarget {
+  folderId: string;
+  shortcutId: string;
+}
+
 interface LayoutState {
   pages: LayoutItem[][];
   currentPage: number;
@@ -122,8 +138,9 @@ interface LayoutState {
   isSettingsOpen: boolean;
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
-  contextMenuTargetId: string | null;
+  contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
+  editingFolderShortcut: FolderShortcutEditTarget | null;
   pendingAddPosition: { x: number; y: number } | null;
   pendingShortcutData: { url: string; title: string } | null;
   openFolderId: string | null;
@@ -141,16 +158,23 @@ interface LayoutState {
   toggleEditMode: () => void;
   toggleSettings: () => void;
   toggleAddShortcut: () => void;
-  setContextMenuTargetId: (id: string | null) => void;
+  setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
+  setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   setOpenFolderId: (id: string | null) => void;
   setDraggingFolderShortcut: (dragState: FolderShortcutDragState | null) => void;
   addItem: (item: LayoutItem) => void;
   editItem: (id: string, data: Partial<LayoutItemData>) => void;
+  updateFolderShortcut: (
+    folderId: string,
+    shortcutId: string,
+    data: Partial<FolderShortcutItem>,
+  ) => void;
   resizeItem: (id: string, w: number, h: number) => void;
   removeItem: (id: string) => void;
+  removeShortcutFromFolder: (folderId: string, shortcutId: string) => void;
   mergeItemsIntoFolder: (sourceId: string, targetId: string) => void;
   extractShortcutFromFolder: (
     folderId: string,
@@ -328,8 +352,9 @@ function stripTransientUiState(state: PersistedLayoutState) {
     isSettingsOpen: false,
     isAddShortcutOpen: false,
     isDeletePageDialogOpen: false,
-    contextMenuTargetId: null,
+    contextMenuTarget: null,
     editingWidgetId: null,
+    editingFolderShortcut: null,
     pendingAddPosition: null,
     pendingShortcutData: null,
     openFolderId: null,
@@ -393,8 +418,9 @@ export const useLayoutStore = create<LayoutState>()(
       isSettingsOpen: false,
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
-      contextMenuTargetId: null,
+      contextMenuTarget: null,
       editingWidgetId: null,
+      editingFolderShortcut: null,
       pendingAddPosition: null,
       pendingShortcutData: null,
       openFolderId: null,
@@ -453,8 +479,9 @@ export const useLayoutStore = create<LayoutState>()(
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
       toggleAddShortcut: () => set((state) => ({ isAddShortcutOpen: !state.isAddShortcutOpen })),
       toggleDeletePageDialog: () => set((state) => ({ isDeletePageDialogOpen: !state.isDeletePageDialogOpen })),
-      setContextMenuTargetId: (id) => set({ contextMenuTargetId: id }),
+      setContextMenuTarget: (target) => set({ contextMenuTarget: target }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),
+      setEditingFolderShortcut: (target) => set({ editingFolderShortcut: target }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
       setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
       setOpenFolderId: (id) => set({ openFolderId: id }),
@@ -486,6 +513,42 @@ export const useLayoutStore = create<LayoutState>()(
         set({ pages: newPages });
       },
 
+      updateFolderShortcut: (folderId, shortcutId, data) => {
+        set((state) => {
+          const folderLocation = findItemLocation(state.pages, folderId);
+          if (!folderLocation || folderLocation.item.type !== 'folder') {
+            return {};
+          }
+
+          const folderItems = getFolderItems(folderLocation.item);
+          if (!folderItems.some((item) => item.id === shortcutId)) {
+            return {};
+          }
+
+          const nextPages = state.pages.map((page, pageIndex) =>
+            pageIndex !== folderLocation.pageIndex
+              ? page
+              : page.map((item) =>
+                  item.i === folderId
+                    ? {
+                        ...item,
+                        data: {
+                          ...item.data,
+                          items: folderItems.map((folderShortcut) =>
+                            folderShortcut.id === shortcutId
+                              ? { ...folderShortcut, ...data }
+                              : folderShortcut,
+                          ),
+                        },
+                      }
+                    : item,
+                ),
+          );
+
+          return { pages: nextPages };
+        });
+      },
+
       resizeItem: (id, w, h) => {
         const { pages } = get();
         const newPages = pages.map((page) =>
@@ -500,9 +563,88 @@ export const useLayoutStore = create<LayoutState>()(
         set((state) => ({
           pages: newPages,
           openFolderId: state.openFolderId === id ? null : state.openFolderId,
+          contextMenuTarget:
+            state.contextMenuTarget?.type === 'layout-item' && state.contextMenuTarget.itemId === id
+              ? null
+              : state.contextMenuTarget,
+          editingWidgetId: state.editingWidgetId === id ? null : state.editingWidgetId,
           draggingFolderShortcut:
             state.draggingFolderShortcut?.folderId === id ? null : state.draggingFolderShortcut,
         }));
+      },
+
+      removeShortcutFromFolder: (folderId, shortcutId) => {
+        set((state) => {
+          const folderLocation = findItemLocation(state.pages, folderId);
+          if (!folderLocation || folderLocation.item.type !== 'folder') {
+            return {};
+          }
+
+          const folderItem = folderLocation.item;
+          const folderItems = getFolderItems(folderItem);
+          const remainingShortcuts = folderItems.filter((item) => item.id !== shortcutId);
+
+          if (remainingShortcuts.length === folderItems.length) {
+            return {};
+          }
+
+          const pageIndex = folderLocation.pageIndex;
+          const nextPages = [...state.pages];
+          const pageWithoutFolder = nextPages[pageIndex].filter((item) => item.i !== folderId);
+          const nextState: Partial<LayoutState> = {
+            contextMenuTarget:
+              state.contextMenuTarget?.type === 'folder-shortcut' &&
+              state.contextMenuTarget.folderId === folderId &&
+              state.contextMenuTarget.shortcutId === shortcutId
+                ? null
+                : state.contextMenuTarget,
+            editingFolderShortcut:
+              state.editingFolderShortcut?.folderId === folderId &&
+              state.editingFolderShortcut.shortcutId === shortcutId
+                ? null
+                : state.editingFolderShortcut,
+            draggingFolderShortcut:
+              state.draggingFolderShortcut?.folderId === folderId &&
+              state.draggingFolderShortcut.shortcutId === shortcutId
+                ? null
+                : state.draggingFolderShortcut,
+          };
+
+          if (remainingShortcuts.length === 0) {
+            nextPages[pageIndex] = pageWithoutFolder;
+            nextState.pages = nextPages;
+            nextState.openFolderId = state.openFolderId === folderId ? null : state.openFolderId;
+            return nextState;
+          }
+
+          if (remainingShortcuts.length === 1) {
+            nextPages[pageIndex] = [
+              ...pageWithoutFolder,
+              createShortcutLayoutItem(
+                remainingShortcuts[0],
+                { x: folderItem.x, y: folderItem.y },
+                folderItem.pinned,
+              ),
+            ];
+            nextState.pages = nextPages;
+            nextState.openFolderId = state.openFolderId === folderId ? null : state.openFolderId;
+            return nextState;
+          }
+
+          nextPages[pageIndex] = [
+            ...pageWithoutFolder,
+            {
+              ...folderItem,
+              data: {
+                ...folderItem.data,
+                items: remainingShortcuts,
+              },
+            },
+          ];
+
+          nextState.pages = nextPages;
+          return nextState;
+        });
       },
 
       mergeItemsIntoFolder: (sourceId, targetId) => {

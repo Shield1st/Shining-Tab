@@ -102,6 +102,7 @@ function shouldInsertAfterTarget(
 }
 
 function FolderShortcutButton({
+  folderId,
   item,
   isEditMode,
   isDragging,
@@ -112,6 +113,7 @@ function FolderShortcutButton({
   onDrop,
   dropIndicator,
 }: {
+  folderId: string
   item: FolderShortcutItem
   isEditMode: boolean
   isDragging: boolean
@@ -123,6 +125,7 @@ function FolderShortcutButton({
   dropIndicator: 'before' | 'after' | null
 }) {
   const setEditMode = useLayoutStore((state) => state.setEditMode)
+  const removeShortcutFromFolder = useLayoutStore((state) => state.removeShortcutFromFolder)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const didTriggerLongPressRef = useRef(false)
   const title = item.title?.trim() || item.url?.trim() || '网站'
@@ -181,71 +184,110 @@ function FolderShortcutButton({
     window.open(item.url, openInNewTab ? '_blank' : '_self')
   }
 
+  const handleDelete = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    clearLongPressTimer()
+    removeShortcutFromFolder(folderId, item.id)
+  }
+
   return (
-    <button
-      type="button"
-      draggable={isEditMode}
-      onDragStart={(event) => onDragStart(event, item)}
-      onDragEnd={onDragEnd}
-      onDragOver={(event) => onDragOver(event, item)}
-      onDrop={(event) => onDrop(event, item)}
-      onMouseDown={handlePointerDown}
-      onMouseUp={clearLongPressTimer}
-      onMouseLeave={clearLongPressTimer}
-      onTouchStart={handlePointerDown}
-      onTouchEnd={clearLongPressTimer}
-      onTouchCancel={clearLongPressTimer}
-      onClick={handleOpen}
-      className={clsx(
-        'group relative flex min-h-[6.2rem] items-start justify-center rounded-[1.55rem] px-1 py-1 transition-all',
-        isDragging && 'cursor-grabbing',
-        isEditMode
-          ? 'cursor-grab bg-white/[0.04] hover:bg-white/[0.1] active:cursor-grabbing dark:bg-black/10 dark:hover:bg-white/[0.06]'
-          : 'hover:-translate-y-1',
-      )}
+    <div
+      data-folder-id={folderId}
+      data-folder-shortcut-id={item.id}
+      className="group/shortcut relative"
     >
-      {dropIndicator && (
-        <div
-          className={clsx(
-            'pointer-events-none absolute inset-y-2 z-10 w-1 rounded-full bg-indigo-500/80 shadow-[0_0_0_3px_rgba(99,102,241,0.18)]',
-            dropIndicator === 'before' ? 'left-0.5' : 'right-0.5',
-          )}
-        />
-      )}
+      <button
+        type="button"
+        draggable={isEditMode}
+        onDragStart={(event) => onDragStart(event, item)}
+        onDragEnd={onDragEnd}
+        onDragOver={(event) => onDragOver(event, item)}
+        onDrop={(event) => onDrop(event, item)}
+        onMouseDown={handlePointerDown}
+        onMouseUp={clearLongPressTimer}
+        onMouseLeave={clearLongPressTimer}
+        onTouchStart={handlePointerDown}
+        onTouchEnd={clearLongPressTimer}
+        onTouchCancel={clearLongPressTimer}
+        onClick={handleOpen}
+        className={clsx(
+          'group relative flex min-h-[6.2rem] w-full items-start justify-center px-1 py-1 transition-transform duration-200',
+          isDragging && 'cursor-grabbing',
+          isEditMode
+            ? 'cursor-grab active:cursor-grabbing'
+            : 'hover:-translate-y-1',
+        )}
+      >
+        {dropIndicator && (
+          <div
+            className={clsx(
+              'pointer-events-none absolute inset-y-2 z-10 w-1 rounded-full bg-indigo-500/80 shadow-[0_0_0_3px_rgba(99,102,241,0.18)]',
+              dropIndicator === 'before' ? 'left-0.5' : 'right-0.5',
+            )}
+          />
+        )}
 
-      <div className={clsx('transition-opacity duration-150', isDragging && 'opacity-0')}>
-        <ShortcutGlyph
-          title={item.title}
-          url={item.url}
-          iconUrl={item.iconUrl}
-          base64Icon={item.base64Icon}
-          iconMode={item.iconMode}
-          className="pt-1.5"
-          iconClassName="h-12 w-12"
-          iconLetterClassName={clsx('text-[1.45rem] font-bold', getGradientFromTitle(title))}
-          labelContainerClassName="bg-white/55 dark:bg-black/28"
-          labelMaxWidthClassName="max-w-[80px]"
-        />
-      </div>
-
-      {isDragging && (
-        <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-[1.45rem] border border-dashed border-indigo-400/60 bg-white/12 px-2 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md dark:bg-white/[0.03]">
+        <div className={clsx('transition-opacity duration-150', isDragging && 'opacity-0')}>
           <ShortcutGlyph
             title={item.title}
             url={item.url}
             iconUrl={item.iconUrl}
             base64Icon={item.base64Icon}
             iconMode={item.iconMode}
-            className="scale-[0.88] opacity-45"
-            iconClassName="h-11 w-11"
-            iconLetterClassName={clsx('text-[1.35rem] font-bold', getGradientFromTitle(title))}
+            className="pt-1.5"
+            iconWrapperClassName={clsx(
+              'rounded-[1rem]',
+              !isEditMode && 'group-hover/shortcut:bg-white/[0.06] group-hover/shortcut:shadow-[0_10px_24px_rgba(255,255,255,0.06)]',
+            )}
+            iconClassName="h-12 w-12"
+            iconLetterClassName={clsx('text-[1.45rem] font-bold', getGradientFromTitle(title))}
             labelContainerClassName="bg-white/55 dark:bg-black/28"
-            labelMaxWidthClassName="max-w-[72px]"
-            interactive={false}
+            labelMaxWidthClassName="max-w-[80px]"
           />
         </div>
-      )}
-    </button>
+
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-[1.45rem] border border-dashed border-indigo-400/60 bg-white/12 px-2 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md dark:bg-white/[0.03]">
+            <ShortcutGlyph
+              title={item.title}
+              url={item.url}
+              iconUrl={item.iconUrl}
+              base64Icon={item.base64Icon}
+              iconMode={item.iconMode}
+              className="scale-[0.88] opacity-45"
+              iconClassName="h-11 w-11"
+              iconLetterClassName={clsx('text-[1.35rem] font-bold', getGradientFromTitle(title))}
+              labelContainerClassName="bg-white/55 dark:bg-black/28"
+              labelMaxWidthClassName="max-w-[72px]"
+              interactive={false}
+            />
+          </div>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {isEditMode && !isDragging && (
+          <motion.button
+            type="button"
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            onClick={handleDelete}
+            onMouseDown={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+            className="absolute -right-1 top-0 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-lg transition-colors hover:bg-red-600 dark:border-zinc-900"
+            title="删除快捷方式"
+          >
+            <X size={11} strokeWidth={3} />
+          </motion.button>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 
@@ -536,7 +578,6 @@ export function ShortcutFolderPanel() {
             <motion.div
               ref={panelRef}
               data-folder-panel
-              data-no-context-menu
               initial={{
                 opacity: 0,
                 scale: originMotion.scale,
@@ -559,23 +600,24 @@ export function ShortcutFolderPanel() {
                 filter: 'blur(8px)',
               }}
               transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
-              className="pointer-events-auto relative w-full max-w-[48rem]"
+              className="pointer-events-auto relative w-full max-w-[46rem]"
             >
-              <div className="absolute inset-x-12 -top-10 h-16 rounded-full bg-white/24 blur-3xl dark:bg-white/8" />
+              <div className="absolute inset-x-14 -top-10 h-16 rounded-full bg-white/24 blur-3xl dark:bg-white/8" />
 
-              <div className="relative overflow-hidden rounded-[2.8rem] border border-white/28 bg-[linear-gradient(180deg,rgba(255,255,255,0.25),rgba(255,255,255,0.14))] shadow-[0_36px_90px_rgba(15,23,42,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-3xl dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(0,0,0,0.18))]">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.18),transparent_42%)]" />
+              <div className="relative overflow-hidden rounded-[2.75rem] border border-white/28 bg-[linear-gradient(180deg,rgba(255,255,255,0.26),rgba(255,255,255,0.1))] shadow-[0_34px_80px_rgba(15,23,42,0.24),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-[32px] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.1),rgba(0,0,0,0.2))]">
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.22),transparent_40%)]" />
+                <div className="absolute inset-x-10 top-0 h-24 rounded-full bg-white/16 blur-3xl dark:bg-white/[0.05]" />
 
                 <button
                   type="button"
                   onClick={() => setOpenFolderId(null)}
-                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/40 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/70 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
                   title="关闭文件夹"
                 >
                   <X size={18} />
                 </button>
 
-                <div className="relative px-6 pb-6 pt-7 sm:px-8">
+                <div className="relative px-6 pb-7 pt-7 sm:px-8">
                   <div className="flex justify-center text-center">
                     {isEditMode ? (
                       <input
@@ -583,7 +625,7 @@ export function ShortcutFolderPanel() {
                         defaultValue={folderItem.data?.title ?? ''}
                         onBlur={handleTitleBlur}
                         onKeyDown={handleTitleKeyDown}
-                        className="w-full max-w-[18rem] rounded-full border border-transparent bg-white/72 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white dark:bg-zinc-900/70 dark:text-white dark:focus:bg-zinc-900"
+                        className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
                         placeholder="文件夹"
                       />
                     ) : (
@@ -593,10 +635,12 @@ export function ShortcutFolderPanel() {
                     )}
                   </div>
 
-                  <div className="mt-5 rounded-[2.2rem] border border-white/20 bg-white/12 px-4 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl dark:border-white/10 dark:bg-black/14 sm:px-5">
-                    <div className="max-h-[min(60vh,28rem)] overflow-y-auto pr-1">
+                  <div className="mt-6 h-px bg-white/12 dark:bg-white/8" />
+
+                  <div className="relative mt-5">
+                    <div className="max-h-[min(60vh,28rem)] overflow-y-auto px-1 pb-1 pr-2">
                       <div
-                        className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+                        className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
                         onDragOver={handleFolderShortcutPanelDragOver}
                         onDrop={handleFolderShortcutPanelDrop}
                       >
@@ -611,6 +655,7 @@ export function ShortcutFolderPanel() {
                           return (
                             <FolderShortcutButton
                               key={item.id}
+                              folderId={folderItem.i}
                               item={item}
                               isEditMode={isEditMode}
                               isDragging={draggedShortcutId === item.id}

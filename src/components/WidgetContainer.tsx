@@ -20,7 +20,7 @@ interface WidgetContainerProps {
 
 export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
   ({ id, children, title, className, contentClassName, style, pinned, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
-    const { isEditMode, setEditMode, removeItem, setContextMenuTargetId, togglePinned } = useLayoutStore();
+    const { isEditMode, setEditMode, removeItem, setContextMenuTarget, togglePinned } = useLayoutStore();
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const handlePointerDown = () => {
@@ -42,7 +42,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     };
 
     const handleContextMenu = () => {
-      setContextMenuTargetId(id);
+      setContextMenuTarget({ type: 'layout-item', itemId: id });
     };
 
     const handleTogglePin = (e: React.MouseEvent) => {

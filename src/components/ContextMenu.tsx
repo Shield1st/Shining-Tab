@@ -34,11 +34,13 @@ export function ContextMenu() {
   const {
     addItem,
     removeItem,
+    removeShortcutFromFolder,
     toggleSettings,
     toggleAddShortcut,
-    contextMenuTargetId,
-    setContextMenuTargetId,
+    contextMenuTarget,
+    setContextMenuTarget,
     setEditingWidgetId,
+    setEditingFolderShortcut,
     getVisibleLayout,
     general,
     wallpaper,
@@ -60,10 +62,12 @@ export function ContextMenu() {
     const handleContextMenu = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+      const folderShortcutElement = target.closest<HTMLElement>('[data-folder-shortcut-id]');
       const isInDialog =
-        target.closest('[role="dialog"]') ||
-        target.closest('.fixed.inset-0') ||
-        target.closest('[data-no-context-menu]');
+        !folderShortcutElement &&
+        (target.closest('[role="dialog"]') ||
+          target.closest('.fixed.inset-0') ||
+          target.closest('[data-no-context-menu]'));
 
       if (isInput || isInDialog) {
         return;
@@ -75,16 +79,29 @@ export function ContextMenu() {
       const y = Math.min(event.clientY, window.innerHeight - 200);
       setPosition({ x, y });
 
+      if (folderShortcutElement) {
+        const folderId = folderShortcutElement.dataset.folderId;
+        const shortcutId = folderShortcutElement.dataset.folderShortcutId;
+
+        if (folderId && shortcutId) {
+          setContextMenuTarget({ type: 'folder-shortcut', folderId, shortcutId });
+        } else {
+          setContextMenuTarget(null);
+        }
+
+        return;
+      }
+
       const widgetElement = target.closest('.react-grid-item');
       if (!widgetElement) {
-        setContextMenuTargetId(null);
+        setContextMenuTarget(null);
       }
     };
 
     const handleClick = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setVisible(false);
-        setContextMenuTargetId(null);
+        setContextMenuTarget(null);
         setPendingAddPosition(null);
       }
     };
@@ -100,7 +117,7 @@ export function ContextMenu() {
       document.removeEventListener('click', handleClick);
       document.removeEventListener('scroll', handleScroll);
     };
-  }, [setContextMenuTargetId, setPendingAddPosition]);
+  }, [setContextMenuTarget, setPendingAddPosition]);
 
   const handleAddWidget = (type: string, w: number, h: number, minW: number, minH: number) => {
     const id = `${type}-${Date.now()}`;
@@ -116,11 +133,28 @@ export function ContextMenu() {
     setVisible(false);
   };
 
-  const targetItem = contextMenuTargetId
-    ? getVisibleLayout().find((item) => item.i === contextMenuTargetId)
-    : null;
+  const targetItem =
+    contextMenuTarget?.type === 'layout-item'
+      ? getVisibleLayout().find((item) => item.i === contextMenuTarget.itemId) ?? null
+      : null;
+  const folderShortcutTarget =
+    contextMenuTarget?.type === 'folder-shortcut'
+      ? (() => {
+          const folderItem = getVisibleLayout().find(
+            (item) => item.i === contextMenuTarget.folderId && item.type === 'folder',
+          );
+          return (
+            folderItem?.data?.items?.find((item) => item.id === contextMenuTarget.shortcutId) ??
+            null
+          );
+        })()
+      : null;
 
   const handleOpen = () => {
+    if (folderShortcutTarget?.url) {
+      window.open(folderShortcutTarget.url, general.openInNewTab ? '_blank' : '_self');
+    }
+
     if (targetItem?.type === 'shortcut' && targetItem.data?.url) {
       window.open(targetItem.data.url, general.openInNewTab ? '_blank' : '_self');
     }
@@ -129,14 +163,22 @@ export function ContextMenu() {
       setOpenFolderId(targetItem.i);
     }
 
+    setContextMenuTarget(null);
     setVisible(false);
   };
 
   const handleEdit = () => {
-    if (targetItem?.type === 'shortcut') {
+    if (contextMenuTarget?.type === 'folder-shortcut') {
+      setEditingFolderShortcut({
+        folderId: contextMenuTarget.folderId,
+        shortcutId: contextMenuTarget.shortcutId,
+      });
+      toggleAddShortcut();
+    } else if (targetItem?.type === 'shortcut') {
       setEditingWidgetId(targetItem.i);
       toggleAddShortcut();
     }
+    setContextMenuTarget(null);
     setVisible(false);
   };
 
@@ -149,21 +191,27 @@ export function ContextMenu() {
   };
 
   const handleDelete = () => {
-    if (targetItem) {
+    if (contextMenuTarget?.type === 'folder-shortcut') {
+      removeShortcutFromFolder(contextMenuTarget.folderId, contextMenuTarget.shortcutId);
+    } else if (targetItem) {
       removeItem(targetItem.i);
     }
+    setContextMenuTarget(null);
     setVisible(false);
   };
 
   if (!visible) return null;
+  if (contextMenuTarget && !targetItem && !folderShortcutTarget) return null;
 
   const itemClass =
     'mx-1 w-[calc(100%-8px)] rounded-md px-3 py-2 text-left flex items-center gap-3 text-sm text-zinc-700 transition-all hover:bg-indigo-500 hover:text-white dark:text-zinc-200';
   const deleteItemClass =
     'mx-1 w-[calc(100%-8px)] rounded-md px-3 py-2 text-left flex items-center gap-3 text-sm text-red-500 transition-all hover:bg-red-500 hover:text-white';
 
-  if (targetItem) {
-    const variants = WIDGET_VARIANTS[targetItem.type as keyof typeof WIDGET_VARIANTS];
+  if (targetItem || folderShortcutTarget) {
+    const variants = targetItem
+      ? WIDGET_VARIANTS[targetItem.type as keyof typeof WIDGET_VARIANTS]
+      : undefined;
 
     return (
       <div
@@ -171,10 +219,10 @@ export function ContextMenu() {
         className="fixed z-[9999] w-48 rounded-xl border border-black/5 bg-white/90 py-1.5 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 origin-top-left dark:border-white/10 dark:bg-zinc-900/90"
         style={{ top: position.y, left: position.x }}
       >
-        {(targetItem.type === 'shortcut' || targetItem.type === 'folder') && (
+        {(folderShortcutTarget || targetItem?.type === 'shortcut' || targetItem?.type === 'folder') && (
           <>
             <button onClick={handleOpen} className={`${itemClass} group`}>
-              {targetItem.type === 'folder' ? (
+              {targetItem?.type === 'folder' ? (
                 <FolderOpen
                   size={16}
                   className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500"
@@ -185,9 +233,9 @@ export function ContextMenu() {
                   className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500"
                 />
               )}
-              <span>{targetItem.type === 'folder' ? '打开文件夹' : '打开'}</span>
+              <span>{targetItem?.type === 'folder' ? '打开文件夹' : '打开'}</span>
             </button>
-            {targetItem.type === 'shortcut' && (
+            {(folderShortcutTarget || targetItem?.type === 'shortcut') && (
               <button onClick={handleEdit} className={`${itemClass} group`}>
                 <Edit2
                   size={16}
@@ -200,7 +248,7 @@ export function ContextMenu() {
           </>
         )}
 
-        {variants && (
+        {targetItem && variants && (
           <>
             <div className="group/submenu relative w-full">
               <button className={`${itemClass} group justify-between`}>

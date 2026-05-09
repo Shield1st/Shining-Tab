@@ -15,8 +15,11 @@ export function AddShortcutModal() {
     toggleAddShortcut,
     addItem,
     editItem,
+    updateFolderShortcut,
     editingWidgetId,
     setEditingWidgetId,
+    editingFolderShortcut,
+    setEditingFolderShortcut,
     getVisibleLayout,
     pendingAddPosition,
     setPendingAddPosition,
@@ -35,37 +38,63 @@ export function AddShortcutModal() {
   useEffect(() => {
     if (!isAddShortcutOpen) return;
 
-    if (editingWidgetId) {
-      const item = getVisibleLayout().find((layoutItem) => layoutItem.i === editingWidgetId);
-      if (item?.data) {
-        setUrlInput(item.data.url || '');
-        setTitleInput(item.data.title || '');
-        setBase64Icon(item.data.base64Icon || '');
-        setIconMode(item.data.iconMode ?? 'auto');
-      }
-      setPendingFetchUrl(null);
-      return;
-    }
+    const timerId = window.setTimeout(() => {
+      if (editingFolderShortcut) {
+        const folderItem = getVisibleLayout().find(
+          (layoutItem) =>
+            layoutItem.i === editingFolderShortcut.folderId && layoutItem.type === 'folder',
+        );
+        const folderShortcut = folderItem?.data?.items?.find(
+          (item) => item.id === editingFolderShortcut.shortcutId,
+        );
 
-    if (pendingShortcutData) {
-      setUrlInput(pendingShortcutData.url || '');
-      setTitleInput(pendingShortcutData.title || '');
+        if (folderShortcut) {
+          setUrlInput(folderShortcut.url || '');
+          setTitleInput(folderShortcut.title || '');
+          setBase64Icon(folderShortcut.base64Icon || '');
+          setIconMode(folderShortcut.iconMode ?? 'auto');
+        }
+        setPendingFetchUrl(null);
+        return;
+      }
+
+      if (editingWidgetId) {
+        const item = getVisibleLayout().find((layoutItem) => layoutItem.i === editingWidgetId);
+        if (item?.data) {
+          setUrlInput(item.data.url || '');
+          setTitleInput(item.data.title || '');
+          setBase64Icon(item.data.base64Icon || '');
+          setIconMode(item.data.iconMode ?? 'auto');
+        }
+        setPendingFetchUrl(null);
+        return;
+      }
+
+      if (pendingShortcutData) {
+        setUrlInput(pendingShortcutData.url || '');
+        setTitleInput(pendingShortcutData.title || '');
+        setBase64Icon('');
+        setIconMode('auto');
+        setPendingFetchUrl(pendingShortcutData.url || null);
+        return;
+      }
+
+      setUrlInput('');
+      setTitleInput('');
       setBase64Icon('');
       setIconMode('auto');
-      setPendingFetchUrl(pendingShortcutData.url || null);
-      return;
-    }
+      setPendingFetchUrl(null);
+    }, 0);
 
-    setUrlInput('');
-    setTitleInput('');
-    setBase64Icon('');
-    setIconMode('auto');
-    setPendingFetchUrl(null);
-  }, [editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [editingFolderShortcut, editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
 
   const handleClose = () => {
     toggleAddShortcut();
     setEditingWidgetId(null);
+    setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
     setIsFetching(false);
@@ -98,7 +127,13 @@ export function AddShortcutModal() {
       iconMode,
     };
 
-    if (editingWidgetId) {
+    if (editingFolderShortcut) {
+      updateFolderShortcut(
+        editingFolderShortcut.folderId,
+        editingFolderShortcut.shortcutId,
+        widgetData,
+      );
+    } else if (editingWidgetId) {
       editItem(editingWidgetId, widgetData);
     } else {
       const id = `shortcut-${Date.now()}`;
@@ -223,10 +258,16 @@ export function AddShortcutModal() {
   };
 
   useEffect(() => {
-    if (pendingFetchUrl) {
-      fetchMetadata(pendingFetchUrl);
+    if (!pendingFetchUrl) return;
+
+    const timerId = window.setTimeout(() => {
+      void fetchMetadata(pendingFetchUrl);
       setPendingFetchUrl(null);
-    }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingFetchUrl]);
 
@@ -243,13 +284,13 @@ export function AddShortcutModal() {
   if (!isAddShortcutOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center">
+    <div className="fixed inset-0 z-[220] flex items-center justify-center" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/20 bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="mb-6 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-zinc-800 dark:text-zinc-100">
-            {editingWidgetId ? '编辑快捷方式' : '添加网页快捷方式'}
+            {editingWidgetId || editingFolderShortcut ? '编辑快捷方式' : '添加网页快捷方式'}
           </h3>
           <button
             onClick={handleClose}
@@ -356,7 +397,7 @@ export function AddShortcutModal() {
             disabled={!urlInput}
             className="mt-2 w-full rounded-xl bg-indigo-600 py-2.5 font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
           >
-            {editingWidgetId ? '保存修改' : '确认添加'}
+            {editingWidgetId || editingFolderShortcut ? '保存修改' : '确认添加'}
           </button>
         </form>
       </div>

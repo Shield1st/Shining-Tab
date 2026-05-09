@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
-- **Last Active**: 2026-05-07
+- **Total Sessions**: 7
+- **Last Active**: 2026-05-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~214 | Active |
+| `journal-1.md` | ~249 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-05-10 | 收尾文件夹交互与层级修复 | `fd61472`, `416f7ec`, `1ee6c90` | `main` |
 | 6 | 2026-05-07 | Refactor Clock Themes | `a5a5f2e` | `main` |
 | 5 | 2026-05-07 | Refine Widget Interaction States | `6b9bff1` | `main` |
 | 4 | 2026-05-07 | Overhaul Clock and Search Widget UI | `9c90715` | `main` |

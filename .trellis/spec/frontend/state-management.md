@@ -259,6 +259,75 @@ items: [{ id, title, url }]
 items: [{ id, title, url, base64Icon, iconMode }]
 ```
 
+## Scenario: Folder shortcut context-menu and edit lifecycle
+
+### 1. Scope / Trigger
+- Trigger: folder shortcuts now support right-click actions, inline delete, and edit-modal flows while the folder panel stays open.
+
+### 2. Signatures
+- Store state:
+
+```ts
+contextMenuTarget:
+  | { type: 'layout-item'; itemId: string }
+  | { type: 'folder-shortcut'; folderId: string; shortcutId: string }
+  | null
+
+editingFolderShortcut: { folderId: string; shortcutId: string } | null
+```
+
+- Store actions:
+
+```ts
+updateFolderShortcut(
+  folderId: string,
+  shortcutId: string,
+  data: Partial<FolderShortcutItem>,
+): void
+
+removeShortcutFromFolder(folderId: string, shortcutId: string): void
+```
+
+### 3. Contracts
+- Right-clicking a top-level widget targets `layout-item`.
+- Right-clicking a shortcut inside an open folder targets `folder-shortcut`.
+- Editing a folder shortcut updates only that nested shortcut payload and keeps the folder panel open.
+- Deleting a folder shortcut follows the same dissolve rules as extraction:
+  - remaining count = 0 -> remove folder
+  - remaining count = 1 -> dissolve folder into a standalone shortcut
+  - remaining count >= 2 -> keep folder and update `data.items`
+
+### 4. Validation & Error Matrix
+- folder missing -> ignore
+- shortcut missing in folder -> ignore
+- deleting target currently shown in context menu -> clear `contextMenuTarget`
+- deleting target currently being edited -> clear `editingFolderShortcut`
+- deleting target currently being dragged -> clear `draggingFolderShortcut`
+
+### 5. Good/Base/Bad Cases
+- Good: right-click folder shortcut -> open menu with open/edit/delete
+- Base: choose edit -> modal opens using the nested shortcut data
+- Bad: edit nested shortcut by copying it into a fake top-level layout item first
+
+### 6. Tests Required
+- Right-clicking a folder shortcut resolves a `folder-shortcut` menu target.
+- Saving folder-shortcut edits only mutates that nested item and preserves sibling items.
+- Deleting a folder shortcut with one sibling left dissolves the folder into a standalone shortcut.
+- Deleting a folder shortcut clears any menu/edit/drag state that points at it.
+
+### 7. Wrong vs Correct
+#### Wrong
+
+```ts
+setEditingWidgetId(shortcutId);
+```
+
+#### Correct
+
+```ts
+setEditingFolderShortcut({ folderId, shortcutId });
+```
+
 ---
 
 ## Server State / Remote Cache Rules

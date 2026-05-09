@@ -218,6 +218,40 @@ Current reality to document honestly:
 
 New components should match the existing native-element approach instead of replacing everything with non-semantic `div` click targets.
 
+### Convention: Nested overlays must stack above their parent surface
+
+When an overlay can launch another overlay from inside itself, the child overlay must visually and interactively sit above the parent surface.
+
+Current concrete case:
+
+- folder panel is an overlay surface
+- folder shortcut edit modal is a child overlay launched from inside that panel
+
+Rules:
+
+- The child overlay must use a higher stacking layer than the parent.
+- The user must be able to interact with the child overlay immediately after opening it.
+- Do not rely on “close parent first, then operate child” as a workaround for bad stacking.
+- Decorative scrims or gradient masks inside the parent overlay must not introduce visible rectangular artifacts behind icon rows.
+
+Good:
+
+```tsx
+<div className="fixed inset-0 z-[220]" role="dialog" aria-modal="true">
+```
+
+Bad:
+
+```tsx
+<div className="fixed inset-0 z-[100]">
+```
+
+Why:
+
+- prevents folder-launched dialogs from opening behind the folder panel
+- keeps right-click → edit flows direct and unsurprising
+- avoids accidental visual artifacts from extra overlay masks
+
 ---
 
 ## Common Mistakes

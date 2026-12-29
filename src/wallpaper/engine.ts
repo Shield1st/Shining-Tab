@@ -44,10 +44,25 @@ export const MAX_BACK = 30;
 export const MIN_BYTES = 50 * 1024;
 export const MAX_BYTES = 12 * 1024 * 1024;
 export const MAX_LOCAL_BYTES = 40 * 1024 * 1024;
+export const MANUAL_LOCK_TIMEOUT_MS = 10_000;
+export const DISCOVERY_TIMEOUT_MS = 30_000;
 const STATE_KEY = 'engine';
 const REFILL_LOCK = 'shining-wallpaper-refill';
+const LOCK_WAIT_BUSY_MESSAGE = '壁纸正在更新中，请稍后再试';
 
 export const LOCK_BUSY: unique symbol = Symbol('lock-busy');
+
+/**
+ * Returns the Web Lock name for a refill operation.
+ *
+ * Bing, Wallhaven, and favorites are isolated per sourceKey so a slow source never blocks
+ * switching to another source. All Unsplash queries share one lock to protect the global
+ * hourly rate ledger (`unsplash_rate`).
+ */
+export const refillLockKeyOf = (config: Pick<EngineConfig, 'source' | 'query'>): string => {
+  if (config.source === 'unsplash') return `${REFILL_LOCK}:unsplash`;
+  return `${REFILL_LOCK}:${sourceKeyOf(config)}`;
+};
 
 export interface EngineDeps {
   db: WallpaperDb;
@@ -55,11 +70,18 @@ export interface EngineDeps {
   analyze: (blob: Blob) => Promise<ImageAnalysis>;
   fetchBlob: (url: string, signal?: AbortSignal) => Promise<Blob>;
   /** Runs fn under an exclusive named lock. ifAvailable=true → return LOCK_BUSY when held elsewhere. */
-  withLock: <T>(name: string, ifAvailable: boolean, fn: () => Promise<T>) => Promise<T | typeof LOCK_BUSY>;
+  withLock: <T>(
+    name: string,
+    ifAvailable: boolean,
+    fn: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T | typeof LOCK_BUSY>;
   now?: () => number;
   random?: () => number;
   createId?: () => string;
   broadcast?: (message: { type: 'changed' }) => void;
+  manualLockTimeoutMs?: number;
+  discoveryTimeoutMs?: number;
 }
 
 export interface WallpaperEngine {
@@ -207,6 +229,8 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
   const random = deps.random ?? Math.random;
   const createId = deps.createId ?? defaultCreateId;
   const broadcast = () => deps.broadcast?.({ type: 'changed' });
+  const manualLockTimeoutMs = deps.manualLockTimeoutMs ?? MANUAL_LOCK_TIMEOUT_MS;
+  const discoveryTimeoutMs = deps.discoveryTimeoutMs ?? DISCOVERY_TIMEOUT_MS;
   const { db } = deps;
 
   // ----- transaction helpers ---------------------------------------------
@@ -432,6 +456,8 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 
     const excludeIds = new Set(snapshot.metas.keys());
     let candidates: RemoteCandidate[];
+    const discoveryController = new AbortController();
+    const discoveryTimer = setTimeout(() => discoveryController.abort(), discoveryTimeoutMs);
     try {
       candidates = await provider.listCandidates({
         sourceKey,
@@ -439,11 +465,14 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         apiKey: config.apiKey,
         excludeIds,
         limit: need * 3,
+        signal: discoveryController.signal,
       });
     } catch (error) {
-      const message = errorMessage(error);
+      const message = discoveryController.signal.aborted ? '请求超时' : errorMessage(error);
       await recordFailure(sourceKey, message);
       return { status: 'failed', added: [], message };
+    } finally {
+      clearTimeout(discoveryTimer);
     }
 
     const added: string[] = [];
@@ -513,12 +542,44 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
     const target = opts.target ?? QUEUE_TARGET;
     if (config.source === 'local') return { status: 'skipped', added: [] };
 
-    const result = await deps.withLock(REFILL_LOCK, !manual, () =>
+    const lockName = refillLockKeyOf(config);
+    const run = () =>
       config.source === 'favorites'
         ? restoreMissingFavorites()
-        : refillRemote(config, sourceKeyOf(config), { manual, target }),
-    );
-    return result === LOCK_BUSY ? { status: 'busy', added: [] } : result;
+        : refillRemote(config, sourceKeyOf(config), { manual, target });
+
+    if (!manual) {
+      const result = await deps.withLock(lockName, true, run);
+      return result === LOCK_BUSY ? { status: 'busy', added: [] } : result;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), manualLockTimeoutMs);
+    let acquired = false;
+    let result: RefillResult | typeof LOCK_BUSY;
+    try {
+      result = await deps.withLock(
+        lockName,
+        false,
+        () => {
+          acquired = true;
+          clearTimeout(timer);
+          return run();
+        },
+        controller.signal,
+      );
+    } catch (error) {
+      if (
+        !acquired &&
+        (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError'))
+      ) {
+        return { status: 'busy', added: [], message: LOCK_WAIT_BUSY_MESSAGE };
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    return result === LOCK_BUSY ? { status: 'busy', added: [], message: LOCK_WAIT_BUSY_MESSAGE } : result;
   };
 
   // ----- public: showing ---------------------------------------------------
@@ -923,10 +984,26 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 };
 
 /** Default lock implementation using the Web Locks API (pages and service worker share it per origin). */
-export const webLocks: EngineDeps['withLock'] = async (name, ifAvailable, fn) => {
+export const webLocks: EngineDeps['withLock'] = async (name, ifAvailable, fn, signal) => {
   if (typeof navigator === 'undefined' || !navigator.locks) return fn();
-  return navigator.locks.request(name, { ifAvailable }, async (lock) => {
-    if (!lock) return LOCK_BUSY;
-    return fn();
-  });
+  if (ifAvailable) {
+    return navigator.locks.request(name, { ifAvailable: true }, async (lock) => {
+      if (!lock) return LOCK_BUSY;
+      return fn();
+    });
+  }
+  if (signal?.aborted) return LOCK_BUSY;
+  let acquired = false;
+  try {
+    return await navigator.locks.request(name, signal ? { signal } : {}, async (lock) => {
+      if (!lock) return LOCK_BUSY;
+      acquired = true;
+      return fn();
+    });
+  } catch (error) {
+    if (!acquired && (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError'))) {
+      return LOCK_BUSY;
+    }
+    throw error;
+  }
 };

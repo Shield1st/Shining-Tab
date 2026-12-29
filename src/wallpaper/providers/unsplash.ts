@@ -11,6 +11,12 @@
 import { providerState, type ProviderStateStore } from '../providerState';
 import type { ProviderContext, RemoteCandidate, WallpaperProvider } from '../types';
 import { createCandidateCache } from './candidateCache';
+import {
+  fetchWithTimeout,
+  FetchTimeoutError,
+  PROVIDER_FETCH_TIMEOUT_MS,
+  type FetchLike,
+} from './fetchWithTimeout';
 import { isRecord } from './record';
 
 export const UNSPLASH_API = 'https://api.unsplash.com';
@@ -32,17 +38,16 @@ const CURSOR_PREFIX = 'wp_cursor:';
 const RATE_KEY = 'unsplash_rate';
 const DOWNLOAD_PARAMS = 'w=3840&q=85&fm=jpg&fit=max';
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 export interface UnsplashProviderOptions {
   fetch?: FetchLike;
   state?: ProviderStateStore;
   now?: () => number;
+  timeoutMs?: number;
 }
 
 export interface UnsplashProvider extends WallpaperProvider {
   /** Reports a user-initiated download (Unsplash API requirement). Failures stay silent. */
-  reportDownload(downloadLocation: string, apiKey: string): Promise<void>;
+  reportDownload(downloadLocation: string, apiKey: string, signal?: AbortSignal): Promise<void>;
 }
 
 interface UnsplashRate {
@@ -159,6 +164,7 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
   const state = options.state ?? providerState;
   const now = options.now ?? Date.now;
+  const timeoutMs = options.timeoutMs ?? PROVIDER_FETCH_TIMEOUT_MS;
   const cache = createCandidateCache({ state, now, prefix: CANDIDATES_PREFIX });
 
   /** Self-throttles, counts the attempt, then maps HTTP status to the user-facing message. */
@@ -179,11 +185,17 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
 
     let response: Response;
     try {
-      response = await fetchImpl(url, {
-        signal,
-        headers: { Authorization: `Client-ID ${apiKey}`, 'Accept-Version': 'v1' },
-      });
-    } catch {
+      response = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        {
+          signal,
+          headers: { Authorization: `Client-ID ${apiKey}`, 'Accept-Version': 'v1' },
+        },
+        timeoutMs,
+      );
+    } catch (error) {
+      if (error instanceof FetchTimeoutError) throw new Error(error.message);
       throw new Error('网络不可用');
     }
 
@@ -282,11 +294,11 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
       return pool.filter((candidate) => !ctx.excludeIds.has(candidate.id)).slice(0, ctx.limit);
     },
 
-    async reportDownload(downloadLocation: string, apiKey: string): Promise<void> {
+    async reportDownload(downloadLocation: string, apiKey: string, signal?: AbortSignal): Promise<void> {
       const key = apiKey?.trim() ?? '';
       if (!downloadLocation || !key) return;
       try {
-        await request(downloadLocation, key);
+        await request(downloadLocation, key, signal);
       } catch {
         // The user already has the image; download statistics are best effort.
       }

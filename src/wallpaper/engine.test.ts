@@ -12,6 +12,8 @@ import {
   createWallpaperEngine,
   KEEP_DOWNLOADED,
   LOCK_BUSY,
+  refillLockKeyOf,
+  webLocks,
   type EngineDeps,
   type WallpaperEngine,
 } from './engine';
@@ -796,5 +798,364 @@ describe('wallpaper engine', () => {
 
     expect(first?.meta.id).toBeTruthy();
     expect(second?.meta.id).toBe(first?.meta.id);
+  });
+});
+
+/** In-memory Web Locks simulator supporting per-name mutual exclusion, ifAvailable, and AbortSignal. */
+const createMemoryLocks = () => {
+  const held = new Set<string>();
+  const queues = new Map<string, Array<{ grant: () => void; cancel: () => void }>>();
+  const requestedNames: string[] = [];
+
+  const release = (name: string) => {
+    const queue = queues.get(name);
+    const next = queue?.shift();
+    if (next) {
+      next.grant();
+    } else {
+      held.delete(name);
+    }
+  };
+
+  const withLock: EngineDeps['withLock'] = async (name, ifAvailable, fn, signal) => {
+    requestedNames.push(name);
+    if (held.has(name)) {
+      if (ifAvailable) return LOCK_BUSY;
+      if (signal?.aborted) return LOCK_BUSY;
+
+      const acquired = await new Promise<boolean>((resolve) => {
+        const entry = {
+          grant: () => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(true);
+          },
+          cancel: () => resolve(false),
+        };
+        const onAbort = () => {
+          const queue = queues.get(name);
+          if (queue) {
+            const idx = queue.indexOf(entry);
+            if (idx !== -1) queue.splice(idx, 1);
+          }
+          entry.cancel();
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        const queue = queues.get(name) ?? [];
+        queue.push(entry);
+        queues.set(name, queue);
+      });
+
+      if (!acquired) return LOCK_BUSY;
+    } else {
+      held.add(name);
+    }
+
+    try {
+      return await fn();
+    } finally {
+      release(name);
+    }
+  };
+
+  return { withLock, requestedNames, held };
+};
+
+describe('wallpaper engine lock scoping and timeouts', () => {
+  it('scopes refill locks per sourceKey and shares one lock across all Unsplash queries', () => {
+    expect(refillLockKeyOf({ source: 'bing', query: 'zh-CN' })).toBe(
+      'shining-wallpaper-refill:bing:zh-cn',
+    );
+    expect(refillLockKeyOf({ source: 'wallhaven', query: 'landscape|1M' })).toBe(
+      'shining-wallpaper-refill:wallhaven:landscape|1m',
+    );
+    expect(refillLockKeyOf({ source: 'unsplash', query: 'topic:wallpapers|popular' })).toBe(
+      'shining-wallpaper-refill:unsplash',
+    );
+    expect(refillLockKeyOf({ source: 'unsplash', query: 'search:mountains' })).toBe(
+      'shining-wallpaper-refill:unsplash',
+    );
+    expect(refillLockKeyOf({ source: 'favorites', query: '' })).toBe(
+      'shining-wallpaper-refill:favorites',
+    );
+  });
+
+  it('allows a concurrent Bing refill while a Wallhaven refill is stalled in flight', async () => {
+    const locks = createMemoryLocks();
+    const db = openWallpaperDb(
+      indexedDB,
+      `test-isolation-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    );
+    const wallhavenGate = Promise.withResolvers<RemoteCandidate[]>();
+    const wallhaven: WallpaperProvider = {
+      listCandidates: vi.fn(() => wallhavenGate.promise),
+    };
+    const bing = createFakeProvider([candidate('bing:20261116')]);
+
+    const engine = createWallpaperEngine({
+      db,
+      providers: { bing, wallhaven },
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: locks.withLock,
+      now: () => 1_700_000_000_000,
+      random: () => 0,
+      broadcast: () => undefined,
+    });
+
+    const wallhavenRefill = engine.refill(config({ source: 'wallhaven', query: 'landscape|1M' }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const bingResult = await engine.refill(config({ source: 'bing', query: 'zh-CN' }), {
+      manual: true,
+      target: 1,
+    });
+    expect(bingResult).toEqual({ status: 'ok', added: ['bing:20261116'] });
+
+    wallhavenGate.resolve([
+      candidate('wh:1', { source: 'wallhaven', sourceKey: WALLHAVEN_KEY }),
+    ]);
+    const wallhavenResult = await wallhavenRefill;
+    expect(wallhavenResult).toEqual({ status: 'ok', added: ['wh:1'] });
+
+    const state = await readState(db);
+    expect(state?.queues[BING_KEY]).toContain('bing:20261116');
+    expect(state?.queues[WALLHAVEN_KEY]).toContain('wh:1');
+  });
+
+  it('serializes concurrent refills for different Unsplash queries under the shared Unsplash lock', async () => {
+    const locks = createMemoryLocks();
+    const db = openWallpaperDb(
+      indexedDB,
+      `test-unsplash-serial-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    );
+    const providerState = createMemoryProviderState();
+    const order: string[] = [];
+    const firstFetchStarted = Promise.withResolvers<void>();
+    const firstFetchGate = Promise.withResolvers<Response>();
+    let fetchCount = 0;
+
+    const makeUnsplashResponse = (id: string) =>
+      new Response(
+        JSON.stringify([
+          {
+            id,
+            width: 3840,
+            height: 2160,
+            alt_description: `photo ${id}`,
+            urls: { raw: `https://images.unsplash.com/${id}` },
+            links: { html: `https://unsplash.com/photos/${id}` },
+            user: { name: 'Tester' },
+          },
+        ]),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'X-Ratelimit-Remaining': '40' },
+        },
+      );
+
+    const unsplash = createUnsplashProvider({
+      state: providerState,
+      now: () => 1_700_000_000_000,
+      fetch: async (input) => {
+        fetchCount += 1;
+        order.push(`start:${fetchCount}:${new URL(input).pathname}`);
+        if (fetchCount === 1) {
+          firstFetchStarted.resolve();
+          const response = await firstFetchGate.promise;
+          order.push('end:1');
+          return response;
+        }
+        order.push(`end:${fetchCount}`);
+        return makeUnsplashResponse('second');
+      },
+    });
+
+    const engine = createWallpaperEngine({
+      db,
+      providers: { unsplash },
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: locks.withLock,
+      now: () => 1_700_000_000_000,
+      random: () => 0,
+      broadcast: () => undefined,
+    });
+
+    const first = engine.refill(
+      config({ source: 'unsplash', query: 'topic:wallpapers|popular', apiKey: 'demo-key' }),
+      { manual: true, target: 1 },
+    );
+    const second = engine.refill(
+      config({ source: 'unsplash', query: 'topic:nature|popular', apiKey: 'demo-key' }),
+      { manual: true, target: 1 },
+    );
+
+    await firstFetchStarted.promise;
+    expect(order).toEqual(['start:1:/topics/wallpapers/photos']);
+
+    firstFetchGate.resolve(makeUnsplashResponse('first'));
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult).toEqual({ status: 'ok', added: ['us:first'] });
+    expect(secondResult).toEqual({ status: 'ok', added: ['us:second'] });
+    expect(order).toEqual([
+      'start:1:/topics/wallpapers/photos',
+      'end:1',
+      'start:2:/topics/nature/photos',
+      'end:2',
+    ]);
+    const rate = await providerState.get<{ requests: number[] }>('unsplash_rate');
+    expect(rate?.requests).toHaveLength(2);
+  });
+
+  it('aborts a manual refill cleanly after manualLockTimeoutMs when the same source lock is held', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const locks = createMemoryLocks();
+      const db = openWallpaperDb(
+        indexedDB,
+        `test-lock-wait-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      );
+      const bingStarted = Promise.withResolvers<void>();
+      const bingGate = Promise.withResolvers<RemoteCandidate[]>();
+      const bing: WallpaperProvider = {
+        listCandidates: vi.fn(() => {
+          bingStarted.resolve();
+          return bingGate.promise;
+        }),
+      };
+
+      const engine = createWallpaperEngine({
+        db,
+        providers: { bing },
+        analyze: vi.fn(async () => analysis()),
+        fetchBlob: vi.fn(async () => imageBlob()),
+        withLock: locks.withLock,
+        now: () => 1_700_000_000_000,
+        random: () => 0,
+        broadcast: () => undefined,
+        manualLockTimeoutMs: 500,
+        discoveryTimeoutMs: 60_000,
+      });
+
+      const background = engine.refill(config());
+      await bingStarted.promise;
+
+      const manual = engine.refill(config(), { manual: true });
+      await vi.advanceTimersByTimeAsync(500);
+
+      const manualResult = await manual;
+      expect(manualResult).toEqual({
+        status: 'busy',
+        added: [],
+        message: '壁纸正在更新中，请稍后再试',
+      });
+
+      bingGate.resolve([candidate('bing:20261116')]);
+      const bgResult = await background;
+      expect(bgResult).toEqual({ status: 'ok', added: ['bing:20261116'] });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('passes a discovery AbortSignal to provider.listCandidates and times out hung discovery', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const db = openWallpaperDb(
+        indexedDB,
+        `test-discovery-signal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      );
+      const discoveryStarted = Promise.withResolvers<void>();
+      let receivedSignal: AbortSignal | undefined;
+      const bing: WallpaperProvider = {
+        listCandidates: (ctx) =>
+          new Promise<RemoteCandidate[]>((_resolve, reject) => {
+            receivedSignal = ctx.signal;
+            discoveryStarted.resolve();
+            ctx.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      };
+
+      const engine = createWallpaperEngine({
+        db,
+        providers: { bing },
+        analyze: vi.fn(async () => analysis()),
+        fetchBlob: vi.fn(async () => imageBlob()),
+        withLock: async (_name, _ifAvailable, fn) => fn(),
+        now: () => 1_700_000_000_000,
+        random: () => 0,
+        broadcast: () => undefined,
+        discoveryTimeoutMs: 1_000,
+      });
+
+      const pending = engine.refill(config());
+      await discoveryStarted.promise;
+      expect(receivedSignal).toBeDefined();
+      expect(receivedSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await pending;
+      expect(result).toEqual({ status: 'failed', added: [], message: '请求超时' });
+      expect(receivedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('webLocks omits signal when ifAvailable=true and maps AbortError before grant to LOCK_BUSY', async () => {
+    const requestMock = vi.fn();
+    const originalNavigator = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { locks: { request: requestMock } },
+    });
+
+    try {
+      requestMock.mockImplementationOnce(async (_name, opts, cb) => {
+        expect(opts).toEqual({ ifAvailable: true });
+        return cb(null);
+      });
+      const bgController = new AbortController();
+      await expect(
+        webLocks('test-lock', true, async () => 'ok', bgController.signal),
+      ).resolves.toBe(LOCK_BUSY);
+
+      const manualController = new AbortController();
+      requestMock.mockImplementationOnce(async (_name, opts) => {
+        expect(opts).toEqual({ signal: manualController.signal });
+        manualController.abort();
+        throw new DOMException('The lock request is aborted.', 'AbortError');
+      });
+      await expect(
+        webLocks('test-lock', false, async () => 'ok', manualController.signal),
+      ).resolves.toBe(LOCK_BUSY);
+
+      // An AbortError thrown by fn() AFTER acquiring the lock must propagate, not become LOCK_BUSY.
+      const acquiredController = new AbortController();
+      requestMock.mockImplementationOnce(async (_name, _opts, cb) => cb({ name: 'test-lock' }));
+      await expect(
+        webLocks(
+          'test-lock',
+          false,
+          async () => {
+            throw new DOMException('Inner abort', 'AbortError');
+          },
+          acquiredController.signal,
+        ),
+      ).rejects.toThrow('Inner abort');
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: originalNavigator,
+      });
+    }
   });
 });

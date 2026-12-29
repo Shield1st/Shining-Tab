@@ -6,6 +6,12 @@
  * market reads www.bing.com. One failing window is tolerated; both failing is an error.
  */
 import type { ProviderContext, RemoteCandidate, WallpaperProvider } from '../types';
+import {
+  fetchWithTimeout,
+  FetchTimeoutError,
+  PROVIDER_FETCH_TIMEOUT_MS,
+  type FetchLike,
+} from './fetchWithTimeout';
 import { isRecord } from './record';
 
 const BING_CN_ORIGIN = 'https://cn.bing.com';
@@ -14,10 +20,9 @@ const DEFAULT_MARKET = 'zh-CN';
 const WINDOW_STARTS = [0, 7] as const;
 const WINDOW_SIZE = 8;
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 export interface BingProviderOptions {
   fetch?: FetchLike;
+  timeoutMs?: number;
 }
 
 interface BingImage {
@@ -32,14 +37,14 @@ interface BingArchiveResponse {
   images?: unknown;
 }
 
-/** Distinguishes a fetch-level failure (network/offline) from a bad HTTP/JSON response. */
+/** Distinguishes timeout, fetch-level failure (network/offline), and bad HTTP/JSON responses. */
 class BingRequestError extends Error {
-  readonly network: boolean;
+  readonly kind: 'timeout' | 'network' | 'api';
 
-  constructor(message: string, network: boolean) {
+  constructor(message: string, kind: 'timeout' | 'network' | 'api') {
     super(message);
     this.name = 'BingRequestError';
-    this.network = network;
+    this.kind = kind;
   }
 }
 
@@ -54,6 +59,7 @@ const resolveTitle = (image: BingImage): string | undefined => {
 
 export function createBingProvider(options: BingProviderOptions = {}): WallpaperProvider {
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
+  const timeoutMs = options.timeoutMs ?? PROVIDER_FETCH_TIMEOUT_MS;
 
   const fetchWindow = async (
     origin: string,
@@ -64,18 +70,19 @@ export function createBingProvider(options: BingProviderOptions = {}): Wallpaper
     const url = `${origin}/HPImageArchive.aspx?format=js&idx=${idx}&n=${WINDOW_SIZE}&mkt=${encodeURIComponent(market)}`;
     let response: Response;
     try {
-      response = await fetchImpl(url, { signal });
-    } catch {
-      throw new BingRequestError('网络不可用', true);
+      response = await fetchWithTimeout(fetchImpl, url, { signal }, timeoutMs);
+    } catch (error) {
+      if (error instanceof FetchTimeoutError) throw new BingRequestError(error.message, 'timeout');
+      throw new BingRequestError('网络不可用', 'network');
     }
-    if (!response.ok) throw new BingRequestError('Bing 接口不可用', false);
+    if (!response.ok) throw new BingRequestError('Bing 接口不可用', 'api');
     let payload: BingArchiveResponse;
     try {
       payload = (await response.json()) as BingArchiveResponse;
     } catch {
-      throw new BingRequestError('Bing 接口不可用', false);
+      throw new BingRequestError('Bing 接口不可用', 'api');
     }
-    if (!Array.isArray(payload.images)) throw new BingRequestError('Bing 接口不可用', false);
+    if (!Array.isArray(payload.images)) throw new BingRequestError('Bing 接口不可用', 'api');
     return payload.images.filter(isRecord) as BingImage[];
   };
 
@@ -101,12 +108,18 @@ export function createBingProvider(options: BingProviderOptions = {}): Wallpaper
           failures.push(
             result.reason instanceof BingRequestError
               ? result.reason
-              : new BingRequestError('Bing 接口不可用', false),
+              : new BingRequestError('Bing 接口不可用', 'api'),
           );
         }
       }
       if (!succeeded) {
-        throw new Error(failures.length > 0 && failures.every((failure) => failure.network) ? '网络不可用' : 'Bing 接口不可用');
+        const message =
+          failures.length > 0 && failures.every((failure) => failure.kind === 'timeout')
+            ? '请求超时'
+            : failures.length > 0 && failures.every((failure) => failure.kind !== 'api')
+              ? '网络不可用'
+              : 'Bing 接口不可用';
+        throw new Error(message);
       }
 
       const seen = new Set<string>();

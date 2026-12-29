@@ -35,6 +35,7 @@ vi.mock('./index', () => ({
 }));
 
 import { useWallpaperRuntime } from './runtime';
+import { useToastStore } from '../store/toastStore';
 import type { Displayed, WallpaperMeta } from './types';
 
 const meta = (id: string): WallpaperMeta => ({
@@ -123,5 +124,23 @@ describe('wallpaper runtime display ordering', () => {
     expect(store.getState().current?.id).toBe('wh:second');
     expect(store.getState().url).toBe('blob:2');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
+  });
+
+  it('refillSource surfaces busy message when manual lock wait expires while keeping active wallpaper', async () => {
+    const store = useWallpaperRuntime;
+    useToastStore.setState({ toasts: [] });
+    const activeMeta = meta('wh:active');
+    store.setState({ current: activeMeta, url: 'blob:active', status: 'ready', error: null });
+    engineMock.refill.mockResolvedValueOnce({
+      status: 'busy',
+      added: [],
+      message: '壁纸正在更新中，请稍后再试',
+    });
+
+    await store.getState().refillSource();
+
+    expect(store.getState().current?.id).toBe('wh:active');
+    expect(store.getState().status).toBe('ready');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('壁纸正在更新中，请稍后再试');
   });
 });

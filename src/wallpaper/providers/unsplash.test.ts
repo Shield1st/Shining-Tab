@@ -276,4 +276,73 @@ describe('unsplash network failure copy', () => {
       '网络不可用',
     );
   });
+
+  it('aborts a hung listCandidates fetch within the 15s timeout budget and clears its timer', async () => {
+    vi.useFakeTimers();
+    try {
+      let receivedSignal: AbortSignal | undefined;
+      const provider = createUnsplashProvider({
+        state: createMemoryProviderState(),
+        now: () => NOW,
+        fetch: (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            receivedSignal = init?.signal ?? undefined;
+            receivedSignal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      });
+
+      const pending = provider.listCandidates(context('topic:wallpapers|popular'));
+      const assertion = expect(pending).rejects.toThrow('请求超时');
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(receivedSignal).toBeDefined();
+      expect(vi.getTimerCount()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await assertion;
+
+      expect(receivedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts a hung reportDownload fetch within the 15s timeout budget silently and clears its timer', async () => {
+    vi.useFakeTimers();
+    try {
+      let receivedSignal: AbortSignal | undefined;
+      const provider = createUnsplashProvider({
+        state: createMemoryProviderState(),
+        now: () => NOW,
+        fetch: (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            receivedSignal = init?.signal ?? undefined;
+            receivedSignal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      });
+
+      const pending = provider.reportDownload('https://api.unsplash.com/photos/p1/download', 'demo-key');
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(receivedSignal).toBeDefined();
+      expect(vi.getTimerCount()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(pending).resolves.toBeUndefined();
+
+      expect(receivedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

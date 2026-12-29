@@ -12,6 +12,11 @@ export default defineConfig({
         background: resolve(__dirname, 'src/background.ts'),
       },
       output: {
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+            return 'vendor-react';
+          }
+        },
         entryFileNames: (chunkInfo) => {
           // Output background.js directly in dist folder
           if (chunkInfo.name === 'background') {

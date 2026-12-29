@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Globe,
   Clock,
@@ -27,7 +28,12 @@ import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
 
 
-export function ContextMenu() {
+export interface ContextMenuProps {
+  position: { x: number; y: number };
+  onClose: () => void;
+}
+
+export function ContextMenu({ position, onClose }: ContextMenuProps) {
   const {
     addItem,
     removeItem,
@@ -37,15 +43,42 @@ export function ContextMenu() {
     setContextMenuTarget,
     setEditingWidgetId,
     setEditingFolderShortcut,
-    getVisibleLayout,
-    general,
+    openInNewTab,
     setPendingAddPosition,
     changeVariant,
     setOpenFolderId,
-  } = useLayoutStore();
+  } = useLayoutStore(
+    useShallow((state) => ({
+      addItem: state.addItem,
+      removeItem: state.removeItem,
+      removeShortcutFromFolder: state.removeShortcutFromFolder,
+      toggleAddShortcut: state.toggleAddShortcut,
+      contextMenuTarget: state.contextMenuTarget,
+      setContextMenuTarget: state.setContextMenuTarget,
+      setEditingWidgetId: state.setEditingWidgetId,
+      setEditingFolderShortcut: state.setEditingFolderShortcut,
+      openInNewTab: state.general.openInNewTab,
+      setPendingAddPosition: state.setPendingAddPosition,
+      changeVariant: state.changeVariant,
+      setOpenFolderId: state.setOpenFolderId,
+    })),
+  );
 
   const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
   const wallpaperPaused = useLayoutStore((state) => state.wallpaper.paused);
+  const targetItem = useLayoutStore((state) => {
+    const target = state.contextMenuTarget;
+    if (target?.type !== 'layout-item') return null;
+    return state.getVisibleLayout().find((item) => item.i === target.itemId) ?? null;
+  });
+  const folderShortcutTarget = useLayoutStore((state) => {
+    if (state.contextMenuTarget?.type !== 'folder-shortcut') return null;
+    const { folderId, shortcutId } = state.contextMenuTarget;
+    const folderItem = state
+      .getVisibleLayout()
+      .find((item) => item.i === folderId && item.type === 'folder');
+    return folderItem?.data?.items?.find((item) => item.id === shortcutId) ?? null;
+  });
   const currentWallpaper = useWallpaperRuntime((state) => state.current);
   const canGoBack = useWallpaperRuntime((state) => state.canGoBack);
   const nextWallpaper = useWallpaperRuntime((state) => state.next);
@@ -54,110 +87,46 @@ export function ContextMenu() {
   const toggleWallpaperFavorite = useWallpaperRuntime((state) => state.toggleFavorite);
   const downloadWallpaperOriginal = useWallpaperRuntime((state) => state.downloadOriginal);
   const gridMetrics = useGridMetrics();
-  const [visible, setVisible] = useState(false);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleContextMenu = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
-      const folderShortcutElement = target.closest<HTMLElement>('[data-folder-shortcut-id]');
-      const isInDialog =
-        !folderShortcutElement &&
-        (target.closest('[role="dialog"]') ||
-          target.closest('.fixed.inset-0') ||
-          target.closest('[data-no-context-menu]'));
-
-      if (isInput || isInDialog) {
-        return;
-      }
-
-      event.preventDefault();
-      setVisible(true);
-      const x = Math.min(event.clientX, window.innerWidth - 220);
-      const y = Math.min(event.clientY, window.innerHeight - 320);
-      setPosition({ x, y });
-
-      if (folderShortcutElement) {
-        const folderId = folderShortcutElement.dataset.folderId;
-        const shortcutId = folderShortcutElement.dataset.folderShortcutId;
-
-        if (folderId && shortcutId) {
-          setContextMenuTarget({ type: 'folder-shortcut', folderId, shortcutId });
-        } else {
-          setContextMenuTarget(null);
-        }
-
-        return;
-      }
-
-      const widgetElement = target.closest('.react-grid-item');
-      if (!widgetElement) {
-        setContextMenuTarget(null);
-      }
-    };
-
     const handleClick = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setVisible(false);
+        onClose();
         setContextMenuTarget(null);
         setPendingAddPosition(null);
       }
     };
 
-    const handleScroll = () => setVisible(false);
-
-    document.addEventListener('contextmenu', handleContextMenu);
     document.addEventListener('click', handleClick);
-    document.addEventListener('scroll', handleScroll);
 
     return () => {
-      document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('click', handleClick);
-      document.removeEventListener('scroll', handleScroll);
     };
-  }, [setContextMenuTarget, setPendingAddPosition]);
+  }, [onClose, setContextMenuTarget, setPendingAddPosition]);
 
   const handleAddWidget = (type: string) => {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
     const id = `${type}-${Date.now()}`;
     const { x, y } = getGridPositionFromClientPoint(position.x, position.y, gridMetrics);
     addItem({ i: id, x, y, w: size.w, h: size.h, type });
-    setVisible(false);
+    onClose();
   };
 
   const handleAddShortcutMenuItem = () => {
     const { x, y } = getGridPositionFromClientPoint(position.x, position.y, gridMetrics);
     setPendingAddPosition({ x, y });
     toggleAddShortcut();
-    setVisible(false);
+    onClose();
   };
-
-  const targetItem =
-    contextMenuTarget?.type === 'layout-item'
-      ? getVisibleLayout().find((item) => item.i === contextMenuTarget.itemId) ?? null
-      : null;
-  const folderShortcutTarget =
-    contextMenuTarget?.type === 'folder-shortcut'
-      ? (() => {
-          const folderItem = getVisibleLayout().find(
-            (item) => item.i === contextMenuTarget.folderId && item.type === 'folder',
-          );
-          return (
-            folderItem?.data?.items?.find((item) => item.id === contextMenuTarget.shortcutId) ??
-            null
-          );
-        })()
-      : null;
 
   const handleOpen = () => {
     if (folderShortcutTarget?.url) {
-      window.open(folderShortcutTarget.url, general.openInNewTab ? '_blank' : '_self');
+      window.open(folderShortcutTarget.url, openInNewTab ? '_blank' : '_self');
     }
 
     if (targetItem?.type === 'shortcut' && targetItem.data?.url) {
-      window.open(targetItem.data.url, general.openInNewTab ? '_blank' : '_self');
+      window.open(targetItem.data.url, openInNewTab ? '_blank' : '_self');
     }
 
     if (targetItem?.type === 'folder') {
@@ -165,7 +134,7 @@ export function ContextMenu() {
     }
 
     setContextMenuTarget(null);
-    setVisible(false);
+    onClose();
   };
 
   const handleEdit = () => {
@@ -180,14 +149,14 @@ export function ContextMenu() {
       toggleAddShortcut();
     }
     setContextMenuTarget(null);
-    setVisible(false);
+    onClose();
   };
 
   const handleChangeVariant = (variantId: string, w: number, h: number) => {
     if (targetItem) {
       changeVariant(targetItem.i, variantId, w, h);
     }
-    setVisible(false);
+    onClose();
   };
 
   const handleDelete = () => {
@@ -197,10 +166,9 @@ export function ContextMenu() {
       removeItem(targetItem.i);
     }
     setContextMenuTarget(null);
-    setVisible(false);
+    onClose();
   };
 
-  if (!visible) return null;
   if (contextMenuTarget && !targetItem && !folderShortcutTarget) return null;
 
   const itemClass =
@@ -352,7 +320,7 @@ export function ContextMenu() {
         <>
           <button
             onClick={() => {
-              setVisible(false);
+              onClose();
               void previousWallpaper();
             }}
             disabled={!canGoBack}
@@ -363,7 +331,7 @@ export function ContextMenu() {
           </button>
           <button
             onClick={() => {
-              setVisible(false);
+              onClose();
               void nextWallpaper();
             }}
             className={`${itemClass} group`}
@@ -373,7 +341,7 @@ export function ContextMenu() {
           </button>
           <button
             onClick={() => {
-              setVisible(false);
+              onClose();
               void toggleWallpaperPaused();
             }}
             disabled={!currentWallpaper}
@@ -388,7 +356,7 @@ export function ContextMenu() {
           </button>
           <button
             onClick={() => {
-              setVisible(false);
+              onClose();
               if (currentWallpaper) {
                 void toggleWallpaperFavorite(currentWallpaper.id, !currentWallpaper.favorite);
               }
@@ -401,7 +369,7 @@ export function ContextMenu() {
           </button>
           <button
             onClick={() => {
-              setVisible(false);
+              onClose();
               void downloadWallpaperOriginal();
             }}
             disabled={!currentWallpaper}
@@ -416,7 +384,7 @@ export function ContextMenu() {
 
       <button
         onClick={() => {
-          setVisible(false);
+          onClose();
           openSettingsTab('wallpaper');
         }}
         className={`${itemClass} group`}

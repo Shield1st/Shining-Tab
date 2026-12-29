@@ -1,4 +1,5 @@
 import { AlertTriangle, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -8,7 +9,14 @@ export function DeletePageDialog() {
         toggleDeletePageDialog,
         removePage,
         currentPage
-    } = useLayoutStore();
+    } = useLayoutStore(
+        useShallow((state) => ({
+            isDeletePageDialogOpen: state.isDeletePageDialogOpen,
+            toggleDeletePageDialog: state.toggleDeletePageDialog,
+            removePage: state.removePage,
+            currentPage: state.currentPage,
+        })),
+    );
 
     const handleConfirm = () => {
         removePage(currentPage);

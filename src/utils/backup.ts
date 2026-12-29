@@ -331,11 +331,21 @@ export const parseBackup = (text: string): BackupFile => {
   const wallpaper = parsed.localWallpaper;
   let localWallpaper: BackupFile['localWallpaper'] = null;
   if (wallpaper !== null && wallpaper !== undefined) {
-    if (!isRecord(wallpaper)) throw new Error('备份文件中的图片数据无效');
-    localWallpaper = {
-      type: typeof wallpaper.type === 'string' ? wallpaper.type : '',
-      dataUrl: validateDataUrl(wallpaper.dataUrl),
-    };
+    if (typeof wallpaper === 'string') {
+      const dataUrl = validateDataUrl(wallpaper);
+      const mimeMatch = /^data:([^;,]+)/.exec(dataUrl);
+      localWallpaper = {
+        type: mimeMatch?.[1] ?? '',
+        dataUrl,
+      };
+    } else if (isRecord(wallpaper)) {
+      localWallpaper = {
+        type: typeof wallpaper.type === 'string' ? wallpaper.type : '',
+        dataUrl: validateDataUrl(wallpaper.dataUrl),
+      };
+    } else {
+      throw new Error('备份文件中的图片数据无效');
+    }
   }
 
   const wallpaperLibrary =

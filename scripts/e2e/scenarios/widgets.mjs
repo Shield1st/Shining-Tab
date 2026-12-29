@@ -322,9 +322,9 @@ export default async function widgets(t) {
   );
 
   // SE-03: 联想键盘（百度 fixture）
+  await t.page.mouse.move(4, 4);
   await input.fill('re');
   await t.page.getByTestId('search-suggestions').waitFor({ state: 'visible' });
-  await t.page.mouse.move(4, 4);
   await shotSearchArea(t, 'search-suggestions');
   await input.press('ArrowDown');
   await input.press('ArrowDown');

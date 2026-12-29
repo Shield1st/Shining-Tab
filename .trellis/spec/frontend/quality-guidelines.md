@@ -93,6 +93,16 @@ When adding browser capabilities, review:
 - `src/background.ts` for service-worker integration
 - storage choice (`chrome.storage.local`, `localStorage`, IndexedDB)
 
+### Register every external host
+
+The user runs a rule-based proxy in mainland China, so an overseas host only works once it is in their proxy rules. When code starts calling a new external host, add it to the external-domain table in `docs/DEV.md` in the same change. Also tell the user which domains to add. (User-confirmed 2026-11-17.)
+
+### Third-party API usage: Unsplash
+
+- Unsplash runs on the user's own Demo Access Key (50 requests/hour) for personal use. The key is entered in settings and is never written into source, docs or tests.
+- Automated tests and E2E scenarios must not call the real `api.unsplash.com`; mock it. Manual live checks stay at 3 requests or fewer per round.
+- Attribution is currently plain text (`<author> · Unsplash`), not a link. **Agreed, not implemented:** before any public release, add author/photo-page links with `utm_source=shining_tab&utm_medium=referral` (see `docs/redesign/DESIGN.md` §11.1).
+
 ### Reconcile docs against code before codifying behavior
 
 Source-of-truth order for this repo:
@@ -106,28 +116,15 @@ Source-of-truth order for this repo:
 
 ## Testing Requirements
 
-Current reality:
+Commands and harness details live in `docs/DEV.md`:
 
-- there is no configured unit/integration test runner yet
-- the minimum automated check available today is `npm run lint`
+- `npm test`: vitest unit tests, with fake-indexeddb for the wallpaper engine
+- `npm run lint`, `npm run build` (`tsc -b` also type-checks the tests)
+- `node scripts/e2e/run.mjs all`: Playwright drives the built `dist/` extension. Network is blocked by default and external APIs are served from fixtures.
 
-Until a test harness exists:
+Behavior-affecting changes run all four. UI changes also need a screenshot review (see component-guidelines, settings drawer spacing).
 
-- run `npm run lint` for code changes
-- run `npm run build` for behavior-affecting frontend or manifest changes when practical
-- for docs/spec-only tasks, validate Trellis task context files and ensure placeholders are removed from updated specs
-
-Manual verification is still important for:
-
-- new-tab boot
-- edit mode / drag behavior
-- folder create / merge / extract behavior
-- folder open / close animation and overlay behavior
-- folder extraction + add-widget placement on at least one narrow breakpoint and one wide breakpoint
-- context menu flows
-- storage-backed settings
-- wallpaper switching
-- extension context-menu to new-tab handoff
+Manual verification still matters for subjective quality: wallpaper clarity on the user's 4K display, colour and readability, and widget look. The user judges these.
 
 ---
 

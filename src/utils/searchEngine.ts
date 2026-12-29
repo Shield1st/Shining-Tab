@@ -12,6 +12,9 @@ export interface SearchConfigLike {
 }
 
 export const DEFAULT_CUSTOM_SEARCH_TEMPLATE = 'https://www.google.com/search?q=%s';
+/** DESIGN §10.5: at most this many suggestions, each request capped at 1500 ms. */
+export const SUGGESTION_LIMIT = 8;
+export const SUGGESTION_TIMEOUT_MS = 1500;
 
 export const SEARCH_ENGINE_OPTIONS: SearchEngineOption[] = [
   { id: 'google', label: 'Google', template: 'https://www.google.com/search?q=%s' },
@@ -50,14 +53,19 @@ export function getSearchEngineLabel(engine: SearchEngineId): string {
   return SEARCH_ENGINE_OPTIONS.find((option) => option.id === engine)?.label ?? 'Google';
 }
 
-export function getSearchPlaceholder(config: SearchConfigLike): string {
-  if (config.searchEngine === 'custom') {
-    return isValidCustomSearchTemplate(config.customSearchTemplate ?? '')
-      ? '使用自定义搜索...'
-      : '先在设置中填写自定义搜索 URL';
-  }
+/** DESIGN §10.5: a dotted domain or an explicit http(s) scheme counts as a URL; `localhost:3000` does not. */
+const DOMAIN_PATTERN = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/;
 
-  return `使用 ${getSearchEngineLabel(config.searchEngine)} 搜索...`;
+export function isLikelyUrl(input: string): boolean {
+  const value = input.trim();
+  if (!value) return false;
+  if (/^https?:\/\//i.test(value)) return true;
+  return DOMAIN_PATTERN.test(value);
+}
+
+export function normalizeUrl(input: string): string {
+  const value = input.trim();
+  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }
 
 export function buildSearchUrl(config: SearchConfigLike, query: string): string | null {
@@ -76,4 +84,83 @@ export function buildSearchUrl(config: SearchConfigLike, query: string): string 
   }
 
   return PRESET_TEMPLATE_MAP[config.searchEngine].replace('%s', encodedQuery);
+}
+
+export type SuggestionSourceId = 'google' | 'baidu' | 'duckduckgo';
+
+export interface SuggestionSource {
+  id: SuggestionSourceId;
+  buildUrl: (query: string) => string;
+}
+
+export const SUGGESTION_SOURCES: Record<SuggestionSourceId, SuggestionSource> = {
+  google: {
+    id: 'google',
+    buildUrl: (query) =>
+      `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(query)}`,
+  },
+  baidu: {
+    id: 'baidu',
+    buildUrl: (query) =>
+      `https://suggestion.baidu.com/su?wd=${encodeURIComponent(query)}&action=opensearch&ie=utf-8`,
+  },
+  duckduckgo: {
+    id: 'duckduckgo',
+    buildUrl: (query) => `https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`,
+  },
+};
+
+/** DESIGN §10.5: per-engine sources, tried in order; `custom` never suggests. */
+export const suggestionProviders: Record<SearchEngineId, SuggestionSourceId[]> = {
+  google: ['google', 'baidu'],
+  bing: ['baidu'],
+  baidu: ['baidu'],
+  duckduckgo: ['duckduckgo'],
+  custom: [],
+};
+
+const toStringList = (items: unknown): string[] =>
+  Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string') : [];
+
+/**
+ * Google/Baidu return `["query", ["s1", ...]]`, DuckDuckGo returns `[{ phrase }]`.
+ * Baidu occasionally wraps the payload in JSONP / an unquoted-key object, so the
+ * `s:[...]` array is extracted as a fallback.
+ */
+export function parseSuggestionPayload(source: SuggestionSourceId, body: string): string[] {
+  const text = body.trim();
+  if (!text) return [];
+
+  try {
+    const payload: unknown = JSON.parse(text);
+    if (source === 'duckduckgo') {
+      const phrases = Array.isArray(payload)
+        ? payload.map((item) =>
+            item && typeof item === 'object' && typeof (item as { phrase?: unknown }).phrase === 'string'
+              ? (item as { phrase: string }).phrase
+              : '',
+          )
+        : [];
+      const list = phrases.filter(Boolean);
+      if (list.length > 0) return list;
+    } else if (Array.isArray(payload)) {
+      const list = toStringList(payload[1]);
+      if (list.length > 0) return list;
+    }
+  } catch {
+    // Fall through to the JSONP fallback below.
+  }
+
+  const arrayStart = text.search(/\bs\s*:\s*\[/);
+  const open = arrayStart >= 0 ? text.indexOf('[', arrayStart) : -1;
+  const close = text.lastIndexOf(']');
+  if (open >= 0 && close > open) {
+    try {
+      return toStringList(JSON.parse(text.slice(open, close + 1)));
+    } catch {
+      return [];
+    }
+  }
+
+  return [];
 }

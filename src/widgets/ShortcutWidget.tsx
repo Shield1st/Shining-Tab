@@ -36,6 +36,7 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
         iconUrl={iconUrl}
         base64Icon={base64Icon}
         iconMode={iconMode}
+        labelVariant="wallpaper"
       />
     </a>
   )

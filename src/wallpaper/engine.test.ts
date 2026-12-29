@@ -1,0 +1,634 @@
+import { describe, expect, it, vi } from 'vitest';
+import { indexedDB } from 'fake-indexeddb';
+import {
+  openWallpaperDb,
+  STORE_BLOBS,
+  STORE_META,
+  STORE_STATE,
+  type WallpaperDb,
+} from './db';
+import {
+  createWallpaperEngine,
+  KEEP_DOWNLOADED,
+  LOCK_BUSY,
+  type EngineDeps,
+  type WallpaperEngine,
+} from './engine';
+import { createMemoryProviderState } from './providerState';
+import { createUnsplashProvider } from './providers/unsplash';
+import { engineConfigFrom } from './index';
+import { DEFAULT_WALLPAPER_SETTINGS } from '../store/migrations';
+import {
+  createEmptyState,
+  sourceKeyOf,
+  type EngineConfig,
+  type EngineState,
+  type ImageAnalysis,
+  type ProviderContext,
+  type RemoteCandidate,
+  type WallpaperMeta,
+  type WallpaperProvider,
+} from './types';
+
+const STATE_KEY = 'engine';
+
+const BING_KEY = sourceKeyOf({ source: 'bing', query: 'zh-CN' });
+const WALLHAVEN_KEY = sourceKeyOf({ source: 'wallhaven', query: 'landscape|1M' });
+
+const config = (patch: Partial<EngineConfig> = {}): EngineConfig => ({
+  source: 'bing',
+  rotation: 'tab',
+  query: 'zh-CN',
+  ...patch,
+});
+
+const localConfig = (): EngineConfig => config({ source: 'local', rotation: 'manual' });
+
+const imageBlob = (): Blob => new Blob([new Uint8Array(60 * 1024)], { type: 'image/jpeg' });
+const thumbBlob = (): Blob => new Blob([new Uint8Array(64)], { type: 'image/webp' });
+
+const analysis = (): ImageAnalysis => ({
+  avgColor: '#123456',
+  lumaCenter: 0.42,
+  thumb: thumbBlob(),
+  width: 3840,
+  height: 2160,
+});
+
+const candidate = (id: string, overrides: Partial<RemoteCandidate> = {}): RemoteCandidate => ({
+  id,
+  source: 'bing',
+  sourceKey: BING_KEY,
+  downloadUrl: `https://example.test/${encodeURIComponent(id)}.jpg`,
+  publishedAt: id.replace(/^bing:/, ''),
+  width: 3840,
+  height: 2160,
+  ...overrides,
+});
+
+interface FakeProvider extends WallpaperProvider {
+  calls: ProviderContext[];
+  setCandidates(list: RemoteCandidate[]): void;
+  setError(error: Error | null): void;
+  setIgnoreExclude(ignore: boolean): void;
+}
+
+const createFakeProvider = (initial: RemoteCandidate[] = []): FakeProvider => {
+  let candidates = initial;
+  let error: Error | null = null;
+  let ignoreExclude = false;
+  const calls: ProviderContext[] = [];
+  return {
+    calls,
+    setCandidates(list) {
+      candidates = list;
+    },
+    setError(value) {
+      error = value;
+    },
+    setIgnoreExclude(value) {
+      ignoreExclude = value;
+    },
+    async listCandidates(ctx) {
+      calls.push({ ...ctx, excludeIds: new Set(ctx.excludeIds) });
+      if (error) throw error;
+      return ignoreExclude ? candidates : candidates.filter((item) => !ctx.excludeIds.has(item.id));
+    },
+  };
+};
+
+interface Harness {
+  engine: WallpaperEngine;
+  db: WallpaperDb;
+  provider: FakeProvider;
+  wallhaven: FakeProvider;
+  now: { value: number };
+  setLockBusy(busy: boolean): void;
+}
+
+const createHarness = (
+  options: {
+    now?: number;
+    lockBusy?: boolean;
+    wallhaven?: FakeProvider;
+    unsplash?: WallpaperProvider;
+  } = {},
+): Harness => {
+  const db = openWallpaperDb(indexedDB, `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const provider = createFakeProvider();
+  const wallhaven = options.wallhaven ?? createFakeProvider();
+  const now = { value: options.now ?? 1_700_000_000_000 };
+  let lockBusy = options.lockBusy ?? false;
+
+  const withLock: EngineDeps['withLock'] = async (name, ifAvailable, fn) => {
+    void name;
+    void ifAvailable;
+    return lockBusy ? LOCK_BUSY : fn();
+  };
+
+  const engine = createWallpaperEngine({
+    db,
+    providers: {
+      bing: provider,
+      wallhaven,
+      ...(options.unsplash ? { unsplash: options.unsplash } : {}),
+    },
+    analyze: vi.fn(async () => analysis()),
+    fetchBlob: vi.fn(async () => imageBlob()),
+    withLock,
+    now: () => now.value,
+    random: () => 0,
+    broadcast: () => undefined,
+  });
+
+  return {
+    engine,
+    db,
+    provider,
+    wallhaven,
+    now,
+    setLockBusy(busy) {
+      lockBusy = busy;
+    },
+  };
+};
+
+const readState = (db: WallpaperDb): Promise<EngineState | undefined> =>
+  db.run([STORE_STATE], 'readonly', (tx) => tx.get<EngineState>(STORE_STATE, STATE_KEY));
+
+const writeState = (db: WallpaperDb, state: EngineState): Promise<void> =>
+  db.run([STORE_STATE], 'readwrite', (tx) => tx.put(STORE_STATE, state, STATE_KEY));
+
+const putImage = async (
+  db: WallpaperDb,
+  id: string,
+  overrides: Partial<WallpaperMeta> = {},
+  data: Blob = imageBlob(),
+): Promise<WallpaperMeta> => {
+  const meta: WallpaperMeta = {
+    id,
+    origin: 'bing',
+    sourceKey: BING_KEY,
+    addedAt: 1,
+    lastShownAt: 0,
+    favorite: false,
+    banned: false,
+    hasBlob: true,
+    avgColor: '#222222',
+    lumaCenter: 0.5,
+    ...overrides,
+  };
+  await db.run([STORE_META, STORE_BLOBS], 'readwrite', async (tx) => {
+    await tx.put(STORE_META, meta);
+    await tx.put(STORE_BLOBS, data, id);
+  });
+  return meta;
+};
+
+describe('wallpaper engine', () => {
+  it('W-01 first load prefetches three images and next shows the queue head', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([
+      candidate('bing:20261111'),
+      candidate('bing:20261112'),
+      candidate('bing:20261113'),
+    ]);
+
+    await expect(h.engine.resolveOnLoad(config(), { isNewSession: false })).resolves.toBeNull();
+    const result = await h.engine.refill(config());
+    expect(result).toMatchObject({ status: 'ok' });
+    expect(result.added).toHaveLength(3);
+
+    const state = await readState(h.db);
+    expect(state?.queues[BING_KEY]).toHaveLength(3);
+    const first = state?.queues[BING_KEY][0];
+
+    const displayed = await h.engine.next(config());
+    expect(displayed?.meta.id).toBe(first);
+    expect(displayed?.meta.avgColor).toBe('#123456');
+    expect(displayed?.meta.lumaCenter).toBe(0.42);
+  });
+
+  it('W-02 tab mode rotates on every load', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    await h.engine.refill(config({ rotation: 'tab' }));
+
+    const first = await h.engine.resolveOnLoad(config({ rotation: 'tab' }), { isNewSession: false });
+    const second = await h.engine.resolveOnLoad(config({ rotation: 'tab' }), { isNewSession: false });
+
+    expect(first?.meta.id).toBeTruthy();
+    expect(second?.meta.id).toBeTruthy();
+    expect(second?.meta.id).not.toBe(first?.meta.id);
+  });
+
+  it('W-03 session mode rotates only on a new browser session', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    await h.engine.refill(config({ rotation: 'session' }));
+
+    const first = await h.engine.resolveOnLoad(config({ rotation: 'session' }), { isNewSession: false });
+    const second = await h.engine.resolveOnLoad(config({ rotation: 'session' }), { isNewSession: false });
+    const third = await h.engine.resolveOnLoad(config({ rotation: 'session' }), { isNewSession: true });
+
+    expect(second?.meta.id).toBe(first?.meta.id);
+    expect(third?.meta.id).not.toBe(second?.meta.id);
+  });
+
+  it('W-04 daily mode rotates when the local date changes, once', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    await h.engine.refill(config({ rotation: 'daily' }));
+    const first = await h.engine.resolveOnLoad(config({ rotation: 'daily' }), { isNewSession: false });
+
+    const yesterday = new Date(2026, 10, 15, 23, 59).getTime();
+    const today = new Date(2026, 10, 16, 0, 1).getTime();
+    h.now.value = today;
+    const state = await readState(h.db);
+    expect(state).toBeTruthy();
+    state!.lastRotatedAt = yesterday;
+    await writeState(h.db, state!);
+
+    const second = await h.engine.resolveOnLoad(config({ rotation: 'daily' }), { isNewSession: false });
+    const third = await h.engine.resolveOnLoad(config({ rotation: 'daily' }), { isNewSession: false });
+
+    expect(second?.meta.id).not.toBe(first?.meta.id);
+    expect(third?.meta.id).toBe(second?.meta.id);
+  });
+
+  it('W-05 hourly mode switches at exactly one hour, not before', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    await h.engine.refill(config({ rotation: 'hourly' }));
+    const first = await h.engine.resolveOnLoad(config({ rotation: 'hourly' }), { isNewSession: false });
+
+    const state = await readState(h.db);
+    state!.lastRotatedAt = h.now.value - 3_599_000;
+    await writeState(h.db, state!);
+    const unchanged = await h.engine.resolveOnLoad(config({ rotation: 'hourly' }), { isNewSession: false });
+    expect(unchanged?.meta.id).toBe(first?.meta.id);
+
+    const dueState = await readState(h.db);
+    dueState!.lastRotatedAt = h.now.value - 3_600_000;
+    await writeState(h.db, dueState!);
+    const rotated = await h.engine.resolveOnLoad(config({ rotation: 'hourly' }), { isNewSession: false });
+    expect(rotated?.meta.id).not.toBe(first?.meta.id);
+  });
+
+  it('W-06 manual mode keeps the current image but still picks one when none exists', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    await h.engine.refill(config({ rotation: 'manual' }));
+    const first = await h.engine.resolveOnLoad(config({ rotation: 'manual' }), { isNewSession: false });
+    const second = await h.engine.resolveOnLoad(config({ rotation: 'manual' }), { isNewSession: false });
+    expect(second?.meta.id).toBe(first?.meta.id);
+
+    const empty = createHarness();
+    empty.provider.setCandidates([candidate('bing:20261112')]);
+    await empty.engine.refill(config({ rotation: 'manual' }));
+    await expect(empty.engine.resolveOnLoad(config({ rotation: 'manual' }), { isNewSession: false })).resolves.toMatchObject({
+      meta: { id: 'bing:20261112' },
+    });
+  });
+
+  it('W-07 offline refill records a failure, keeps the current image, then backs off', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110')]);
+    await h.engine.refill(config());
+    const current = await h.engine.resolveOnLoad(config(), { isNewSession: false });
+
+    h.provider.setError(new Error('网络不可用'));
+    const failed = await h.engine.refill(config());
+    expect(failed.status).toBe('failed');
+    expect(failed.message).toBeTruthy();
+
+    const state = await readState(h.db);
+    expect(state?.failures[BING_KEY].count).toBe(1);
+    expect(state?.failures[BING_KEY].message).toBeTruthy();
+    expect(state?.currentId).toBe(current?.meta.id);
+
+    const backedOff = await h.engine.refill(config());
+    expect(backedOff.status).toBe('backoff');
+  });
+
+  it('W-08 returns busy without touching the provider when the refill lock is held', async () => {
+    const h = createHarness({ lockBusy: true });
+    h.provider.setCandidates([candidate('bing:20261110')]);
+
+    const result = await h.engine.refill(config());
+    expect(result.status).toBe('busy');
+    expect(h.provider.calls).toHaveLength(0);
+  });
+
+  it('W-09 walks back/forward history and returns null when history is empty', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:a', { addedAt: 1 });
+    await putImage(h.db, 'bing:b', { addedAt: 2 });
+    await putImage(h.db, 'bing:c', { addedAt: 3 });
+
+    expect((await h.engine.show('bing:a'))?.meta.id).toBe('bing:a');
+    expect((await h.engine.next(config()))?.meta.id).toBe('bing:b');
+    expect((await h.engine.next(config()))?.meta.id).toBe('bing:c');
+    expect((await h.engine.previous())?.meta.id).toBe('bing:b');
+    expect((await h.engine.previous())?.meta.id).toBe('bing:a');
+    expect((await h.engine.next(config()))?.meta.id).toBe('bing:b');
+    expect((await h.engine.previous())?.meta.id).toBe('bing:a');
+    await expect(h.engine.previous()).resolves.toBeNull();
+  });
+
+  it('W-10 favorites survive clearCache and the favorites source only rotates them', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:a', { addedAt: 1 });
+    await putImage(h.db, 'bing:b', { addedAt: 2 });
+    await h.engine.show('bing:a');
+    await h.engine.setFavorite('bing:a', true);
+
+    expect(await h.engine.clearCache()).toBe(1);
+    expect(await h.engine.getBlob('bing:a')).not.toBeNull();
+    expect(await h.engine.getBlob('bing:b')).toBeNull();
+    expect((await h.engine.list({ favorite: true })).map((meta) => meta.id)).toEqual(['bing:a']);
+
+    const displayed = await h.engine.resolveOnLoad(
+      config({ source: 'favorites', rotation: 'tab' }),
+      { isNewSession: false },
+    );
+    expect(displayed?.meta.id).toBe('bing:a');
+  });
+
+  it('W-11 banning deletes the blob, removes it from queues, and never re-downloads it', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([
+      candidate('bing:a', { publishedAt: undefined }),
+      candidate('bing:b', { publishedAt: undefined }),
+    ]);
+    await h.engine.refill(config());
+    const current = await h.engine.resolveOnLoad(config(), { isNewSession: false });
+    expect(current?.meta.id).toBe('bing:a');
+
+    await h.engine.ban('bing:a');
+    expect(await h.engine.getBlob('bing:a')).toBeNull();
+
+    h.provider.setIgnoreExclude(true);
+    h.provider.setCandidates([candidate('bing:a')]);
+    const retried = await h.engine.refill(config(), { manual: true });
+    expect(retried.added).toEqual([]);
+    expect(await h.engine.getBlob('bing:a')).toBeNull();
+    expect(h.provider.calls.at(-1)?.excludeIds.has('bing:a')).toBe(true);
+
+    h.provider.setIgnoreExclude(false);
+    h.provider.setCandidates([candidate('bing:b')]);
+    const displayed = await h.engine.next(config());
+    expect(displayed?.meta.id).toBe('bing:b');
+  });
+
+  it('W-12 garbage collection keeps 30 spare images plus favorites, locals, current, queues', async () => {
+    const h = createHarness();
+    for (let i = 0; i < 35; i += 1) {
+      await putImage(h.db, `bing:img-${String(i).padStart(2, '0')}`, {
+        addedAt: i + 1,
+        lastShownAt: i + 1,
+      });
+    }
+    await putImage(h.db, 'bing:fav-1', { favorite: true, addedAt: 100 });
+    await putImage(h.db, 'bing:fav-2', { favorite: true, addedAt: 101 });
+    await putImage(h.db, 'local:1', { origin: 'local', sourceKey: 'local', addedAt: 102 });
+    expect((await h.engine.show('bing:img-34'))?.meta.id).toBe('bing:img-34');
+
+    h.provider.setCandidates([candidate('bing:new')]);
+    await h.engine.refill(config());
+
+    const state = await readState(h.db);
+    const metas = await h.db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    const queued = new Set(Object.values(state?.queues ?? {}).flat());
+    const spares = metas.filter(
+      (meta) =>
+        meta.hasBlob &&
+        meta.origin !== 'local' &&
+        !meta.favorite &&
+        !meta.banned &&
+        meta.id !== state?.currentId &&
+        !queued.has(meta.id),
+    );
+
+    expect(spares).toHaveLength(30);
+    expect(await h.engine.getBlob('bing:fav-1')).not.toBeNull();
+    expect(await h.engine.getBlob('bing:fav-2')).not.toBeNull();
+    expect(await h.engine.getBlob('local:1')).not.toBeNull();
+  });
+
+  it('W-12 GC keeps the current image and back history, staying under the ~40 image bound', async () => {
+    const h = createHarness();
+    for (let i = 0; i < 45; i += 1) {
+      await putImage(h.db, `bing:img-${String(i).padStart(2, '0')}`, {
+        addedAt: i + 1,
+        lastShownAt: i + 1,
+      });
+    }
+    expect((await h.engine.show('bing:img-00'))?.meta.id).toBe('bing:img-00');
+
+    const back = ['bing:img-01', 'bing:img-02', 'bing:img-03', 'bing:img-04', 'bing:img-05'];
+    const state = createEmptyState();
+    state.currentId = 'bing:img-00';
+    state.back = back;
+    state.lastRotatedAt = h.now.value;
+    await writeState(h.db, state);
+
+    h.provider.setCandidates([candidate('bing:new')]);
+    await h.engine.refill(config());
+
+    const metas = await h.db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    const stored = metas.filter((meta) => meta.hasBlob && meta.origin !== 'local' && !meta.favorite);
+    const protectedIds = new Set(['bing:img-00', ...back]);
+    const spares = stored.filter(
+      (meta) => !protectedIds.has(meta.id) && meta.id !== 'bing:new',
+    );
+
+    expect(stored.length).toBeLessThanOrEqual(40);
+    expect(spares.length).toBeLessThanOrEqual(KEEP_DOWNLOADED);
+    for (const id of ['bing:img-00', ...back]) {
+      expect(await h.engine.getBlob(id)).not.toBeNull();
+    }
+  });
+
+  it('W-13 Bing queues stay sorted newest first after a refill', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:20261110', { publishedAt: '20261110' });
+    const state = createEmptyState();
+    state.queues[BING_KEY] = ['bing:20261110'];
+    await writeState(h.db, state);
+
+    h.provider.setCandidates([candidate('bing:20261116', { publishedAt: '20261116' })]);
+    await h.engine.refill(config());
+
+    expect((await readState(h.db))?.queues[BING_KEY][0]).toBe('bing:20261116');
+  });
+
+  it('W-16 local images are both shown and removing the current one falls back', async () => {
+    const h = createHarness();
+    const added = await h.engine.addLocalImages([imageBlob(), imageBlob()]);
+    expect(added).toHaveLength(2);
+
+    const first = await h.engine.next(localConfig());
+    const second = await h.engine.next(localConfig());
+    expect(first?.meta.id).toBeTruthy();
+    expect(second?.meta.id).toBeTruthy();
+    expect(second?.meta.id).not.toBe(first?.meta.id);
+
+    const replacement = await h.engine.remove(second!.meta.id, localConfig());
+    expect(replacement?.meta.id).toBe(first?.meta.id);
+  });
+
+  it('W-17 switching to Wallhaven downloads one image; failure keeps the Bing image', async () => {
+    const wallhaven = createFakeProvider([
+      candidate('wh:1', { source: 'wallhaven', sourceKey: WALLHAVEN_KEY }),
+    ]);
+    const h = createHarness({ wallhaven });
+    await putImage(h.db, 'bing:a');
+    await h.engine.show('bing:a');
+
+    const displayed = await h.engine.showFromSource(config({ source: 'wallhaven', query: 'landscape|1M' }));
+    expect(displayed?.meta.id).toBe('wh:1');
+    expect((await readState(h.db))?.currentId).toBe('wh:1');
+
+    const broken = createHarness({ wallhaven: createFakeProvider() });
+    broken.wallhaven.setError(new Error('Wallhaven 返回 500'));
+    await putImage(broken.db, 'bing:a');
+    await broken.engine.show('bing:a');
+
+    await expect(
+      broken.engine.showFromSource(config({ source: 'wallhaven', query: 'landscape|1M' })),
+    ).resolves.toBeNull();
+    expect((await readState(broken.db))?.currentId).toBe('bing:a');
+  });
+
+  it('U-06 a 401 from Unsplash lands in failures as the invalid-key message', async () => {
+    const fetchMock = vi.fn(async () => new Response('denied', { status: 401 }));
+    const unsplash = createUnsplashProvider({
+      fetch: fetchMock,
+      state: createMemoryProviderState(),
+      now: () => 1_700_000_000_000,
+    });
+    const h = createHarness({ unsplash });
+
+    const result = await h.engine.refill(
+      config({ source: 'unsplash', query: 'topic:wallpapers|popular', apiKey: 'demo-key' }),
+    );
+
+    expect(result).toMatchObject({ status: 'failed', message: 'Unsplash Access Key 无效' });
+    const state = await readState(h.db);
+    const key = sourceKeyOf({ source: 'unsplash', query: 'topic:wallpapers|popular' });
+    expect(state?.failures[key]).toMatchObject({ count: 1, message: 'Unsplash Access Key 无效' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('B3 importFromBackup(replace) mirrors the backup library and resets current/history/queues', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'local:old', { origin: 'local', sourceKey: 'local' });
+    await putImage(h.db, 'bing:fav-old', { favorite: true });
+    expect((await h.engine.show('local:old'))?.meta.id).toBe('local:old');
+
+    const bytesA = new Uint8Array([1, 2, 3, 4, 5]);
+    const bytesB = new Uint8Array([9, 8, 7, 6, 5, 4]);
+    const dataUrl = (bytes: Uint8Array) =>
+      `data:image/jpeg;base64,${btoa(String.fromCharCode(...bytes))}`;
+    const localMeta = (id: string, title: string): WallpaperMeta => ({
+      id,
+      origin: 'local',
+      sourceKey: 'local',
+      title,
+      addedAt: 1,
+      lastShownAt: 0,
+      favorite: false,
+      banned: false,
+      hasBlob: false,
+    });
+    const favorite: WallpaperMeta = {
+      id: 'bing:fav-new',
+      origin: 'bing',
+      sourceKey: BING_KEY,
+      addedAt: 2,
+      lastShownAt: 0,
+      favorite: true,
+      banned: false,
+      hasBlob: false,
+      publishedAt: '20260202',
+    };
+
+    await h.engine.importFromBackup(
+      {
+        local: [
+          { meta: localMeta('local:A', 'A'), dataUrl: dataUrl(bytesA) },
+          { meta: localMeta('local:B', 'B'), dataUrl: dataUrl(bytesB) },
+        ],
+        favorites: [favorite],
+      },
+      { replace: true },
+    );
+
+    const locals = await h.engine.list({ origin: 'local' });
+    expect(locals.map((meta) => meta.id).sort()).toEqual(['local:A', 'local:B']);
+    expect(new Uint8Array(await (await h.engine.getBlob('local:A'))!.arrayBuffer())).toEqual(bytesA);
+    expect(new Uint8Array(await (await h.engine.getBlob('local:B'))!.arrayBuffer())).toEqual(bytesB);
+    expect(await h.engine.getBlob('local:old')).toBeNull();
+
+    const favorites = await h.engine.list({ favorite: true });
+    expect(favorites.map((meta) => meta.id)).toEqual(['bing:fav-new']);
+    const metas = await h.db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    expect(metas.find((meta) => meta.id === 'bing:fav-old')?.favorite).toBe(false);
+
+    const state = await readState(h.db);
+    expect(state?.currentId).toBeNull();
+    expect(state?.back).toEqual([]);
+    expect(state?.forward).toEqual([]);
+    expect(state?.queues).toEqual({});
+  });
+
+  it('B3 importFromBackup without replace keeps existing local images and favorites', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'local:old', { origin: 'local', sourceKey: 'local' });
+    await putImage(h.db, 'bing:fav-old', { favorite: true });
+
+    await h.engine.importFromBackup({
+      local: [
+        {
+          meta: {
+            id: 'local:new',
+            origin: 'local',
+            sourceKey: 'local',
+            title: 'new',
+            addedAt: 1,
+            lastShownAt: 0,
+            favorite: false,
+            banned: false,
+            hasBlob: false,
+          },
+          dataUrl: 'data:image/jpeg;base64,AQID',
+        },
+      ],
+      favorites: [],
+    });
+
+    const locals = await h.engine.list({ origin: 'local' });
+    expect(locals.map((meta) => meta.id).sort()).toEqual(['local:new', 'local:old']);
+    expect((await h.engine.list({ favorite: true })).map((meta) => meta.id)).toEqual(['bing:fav-old']);
+  });
+
+  it('K-05 paused maps to manual rotation and two loads keep the same image', async () => {
+    const h = createHarness();
+    h.provider.setCandidates([candidate('bing:20261110'), candidate('bing:20261111')]);
+    const pausedConfig = engineConfigFrom({
+      ...DEFAULT_WALLPAPER_SETTINGS,
+      source: 'bing',
+      rotation: 'tab',
+      paused: true,
+    });
+    expect(pausedConfig.rotation).toBe('manual');
+
+    await h.engine.refill(pausedConfig, { manual: true });
+    const first = await h.engine.resolveOnLoad(pausedConfig, { isNewSession: false });
+    const second = await h.engine.resolveOnLoad(pausedConfig, { isNewSession: false });
+
+    expect(first?.meta.id).toBeTruthy();
+    expect(second?.meta.id).toBe(first?.meta.id);
+  });
+});

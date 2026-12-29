@@ -1,11 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
-import {
-  useLayoutStore,
-  findNextPositionAfterLast,
-  findFirstAvailablePosition,
-  type ShortcutIconMode,
-} from '../store/layoutStore';
+import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
+import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
 import { ShortcutIcon } from './ShortcutIcon';
 
@@ -137,29 +133,19 @@ export function AddShortcutModal() {
       editItem(editingWidgetId, widgetData);
     } else {
       const id = `shortcut-${Date.now()}`;
-      const visibleLayout = getVisibleLayout();
-
-      let position: { x: number; y: number };
-      if (pendingAddPosition) {
-        position = pendingAddPosition;
-      } else if (pendingShortcutData) {
-        const afterLast = findNextPositionAfterLast(visibleLayout, 1, 1);
-        position = afterLast || findFirstAvailablePosition(visibleLayout, 1, 1);
-      } else {
-        position = findFirstAvailablePosition(visibleLayout, 1, 1);
-      }
-
-      addItem({
+      const size = DEFAULT_ITEM_SIZES.shortcut;
+      const position = pendingAddPosition ?? { x: 0, y: Infinity };
+      const added = addItem({
         i: id,
         x: position.x,
         y: position.y,
-        w: 1,
-        h: 1,
-        minW: 1,
-        minH: 1,
+        w: size.w,
+        h: size.h,
         type: 'shortcut',
         data: widgetData,
       });
+
+      if (!added) return;
     }
 
     handleClose();

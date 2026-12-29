@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shining Tab",
-  "version": "0.1.1",
+  "version": "0.3.1",
   "description": "一款现代、隐私优先、极简美学的新标签页仪表盘。",
   "chrome_url_overrides": {
     "newtab": "index.html"
@@ -9,14 +9,15 @@
   "permissions": [
     "storage",
     "unlimitedStorage",
-    "contextMenus"
+    "contextMenus",
+    "alarms"
   ],
   "host_permissions": [
     "http://*/*",
     "https://*/*"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://*.unsplash.com https://*.bing.com https://*.open-meteo.com blob: data:;"
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https: https://*.unsplash.com https://*.bing.com https://*.open-meteo.com blob: data:;"
   },
   "background": {
     "service_worker": "background.js",

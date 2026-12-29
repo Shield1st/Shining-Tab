@@ -1,0 +1,250 @@
+import { ChevronDown, Search } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useGridMetrics } from '../../layout/gridMetrics';
+import { useLayoutStore } from '../../store/layoutStore';
+import {
+  buildSearchUrl,
+  getSearchEngineLabel,
+  isLikelyUrl,
+  normalizeUrl,
+  type SearchEngineId,
+} from '../../utils/searchEngine';
+import { EngineMenu } from './EngineMenu';
+import { SearchEngineIcon } from './engineIcons';
+import { useSuggestions } from './useSuggestions';
+
+/** DESIGN §10.5: engine pill, URL direct-open, suggestions and keyboard navigation. */
+export function SearchWidget() {
+  const general = useLayoutStore((state) => state.general);
+  const suggestEnabled = useLayoutStore((state) => state.widgets.search.suggest);
+  const isEditMode = useLayoutStore((state) => state.isEditMode);
+  const setGeneralConfig = useLayoutStore((state) => state.setGeneralConfig);
+  const metrics = useGridMetrics();
+
+  const [query, setQuery] = useState('');
+  const [baseQuery, setBaseQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // Esc closes the dropdown until the user types or focuses again (DESIGN §10.5.1).
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const suggestionsActive =
+    suggestEnabled && focused && !isEditMode && !engineMenuOpen && !suggestionsDismissed;
+  const suggestions = useSuggestions(baseQuery, suggestionsActive);
+  const showSuggestions = suggestionsActive && suggestions.length > 0;
+
+  const pillHeight = Math.round(metrics.S * 0.62);
+  const inputFontSize = Math.max(12, Math.round(pillHeight * 0.34));
+  const submitSize = Math.round(pillHeight * 0.74);
+  const canSubmit = query.trim().length > 0;
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setEngineMenuOpen(false);
+      setFocused(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, []);
+
+  const open = (url: string) => {
+    window.open(url, general.openInNewTab ? '_blank' : '_self');
+  };
+
+  const submit = (raw: string) => {
+    const value = raw.trim();
+    if (!value) return;
+
+    if (isLikelyUrl(value)) {
+      open(normalizeUrl(value));
+    } else {
+      const url = buildSearchUrl(general, value);
+      if (url) open(url);
+    }
+
+    setSelectedIndex(-1);
+    setFocused(false);
+    setEngineMenuOpen(false);
+    inputRef.current?.blur();
+  };
+
+  const submitFromButton = () => {
+    // DESIGN §10.5 revised: the button is the mouse equivalent of Enter, including the
+    // currently highlighted suggestion; empty input does nothing.
+    if (!canSubmit) return;
+    const selected = selectedIndex >= 0 ? suggestions[selectedIndex] : undefined;
+    submit(selected ?? query);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!showSuggestions) return;
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = (selectedIndex + delta + suggestions.length) % suggestions.length;
+      setSelectedIndex(next);
+      setQuery(suggestions[next]);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const selected = selectedIndex >= 0 ? suggestions[selectedIndex] : undefined;
+      submit(selected ?? query);
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      if (engineMenuOpen) {
+        setEngineMenuOpen(false);
+        return;
+      }
+      if (showSuggestions || selectedIndex >= 0 || suggestionsDismissed) {
+        event.preventDefault();
+        setSelectedIndex(-1);
+        setSuggestionsDismissed(true);
+        setQuery(baseQuery);
+      }
+    }
+  };
+
+  const prefixLength = baseQuery.trim().length;
+  const prefix = baseQuery.trim().toLowerCase();
+
+  return (
+    <div
+      ref={rootRef}
+      data-testid="search-widget"
+      className={`relative h-full w-full select-none ${isEditMode ? 'pointer-events-none' : ''}`}
+    >
+      <div className="flex h-full w-full items-center">
+        <div
+          className="relative w-full rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.10)] transition-shadow focus-within:shadow-[0_18px_46px_-14px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-white/50"
+          style={{ height: pillHeight }}
+        >
+          <div className="absolute inset-0 rounded-full border border-white/40 bg-white/60 backdrop-blur-xl dark:border-white/10 dark:bg-black/30" />
+
+          <div className="relative z-10 flex h-full items-center px-1">
+            <div className="relative flex h-full items-center">
+              <button
+                type="button"
+                data-testid="search-engine-button"
+                title={getSearchEngineLabel(general.searchEngine)}
+                onClick={() => {
+                  setEngineMenuOpen((value) => !value);
+                  inputRef.current?.focus();
+                }}
+                aria-haspopup="menu"
+                aria-expanded={engineMenuOpen}
+                // Same height and inset as the submit button, so the hover background is a capsule inside the pill instead of a bulge against its edge.
+                className={`ml-0.5 flex items-center gap-1 rounded-full pl-2 pr-1.5 text-zinc-600 transition-colors duration-150 hover:bg-zinc-900/[0.06] dark:text-zinc-200 dark:hover:bg-white/10 ${
+                  engineMenuOpen ? 'bg-zinc-900/[0.06] dark:bg-white/10' : ''
+                }`}
+                style={{ height: submitSize }}
+              >
+                <SearchEngineIcon
+                  engine={general.searchEngine}
+                  size={Math.round(pillHeight * 0.5)}
+                />
+                <ChevronDown size={Math.round(pillHeight * 0.3)} className="opacity-70" />
+              </button>
+              {engineMenuOpen && (
+                <EngineMenu
+                  onSelect={(engine: SearchEngineId) => {
+                    setGeneralConfig({ searchEngine: engine });
+                    setEngineMenuOpen(false);
+                    inputRef.current?.focus();
+                  }}
+                  onClose={() => setEngineMenuOpen(false)}
+                />
+              )}
+            </div>
+
+            <input
+              ref={inputRef}
+              data-search-input
+              type="text"
+              value={query}
+              placeholder="搜索或输入网址"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setBaseQuery(event.target.value);
+                setSelectedIndex(-1);
+                setSuggestionsDismissed(false);
+              }}
+              onFocus={() => {
+                setFocused(true);
+                setSuggestionsDismissed(false);
+              }}
+              onBlur={() => setFocused(false)}
+              onKeyDown={handleKeyDown}
+              className="min-w-0 flex-1 bg-transparent px-2 text-zinc-900 outline-none placeholder:text-zinc-500/80 dark:text-white dark:placeholder:text-white/60"
+              style={{ fontSize: inputFontSize }}
+            />
+
+            <button
+              type="button"
+              data-testid="search-submit"
+              title="搜索"
+              aria-label="搜索"
+              disabled={!canSubmit}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={submitFromButton}
+              className={
+                canSubmit
+                  ? 'mr-0.5 flex flex-none cursor-pointer items-center justify-center rounded-full bg-indigo-500 text-white transition-colors hover:bg-indigo-600'
+                  : 'mr-0.5 flex flex-none cursor-default items-center justify-center rounded-full bg-zinc-500/15 text-zinc-500/70 dark:bg-white/10 dark:text-white/50'
+              }
+              style={{ width: submitSize, height: submitSize }}
+            >
+              <Search size={Math.round(submitSize * 0.5)} strokeWidth={2.4} />
+            </button>
+          </div>
+
+          {showSuggestions && (
+            <div
+              data-testid="search-suggestions"
+              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/50 bg-white/90 py-1 shadow-2xl backdrop-blur-xl dark:border-white/10 dark:bg-black/30"
+            >
+              {suggestions.map((suggestion) => {
+                const matched =
+                  prefix.length > 0 && suggestion.toLowerCase().startsWith(prefix)
+                    ? prefixLength
+                    : 0;
+                return (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => submit(suggestion)}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-800 transition-colors hover:bg-black/5 dark:text-zinc-100 dark:hover:bg-white/10"
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {matched > 0 ? (
+                        <>
+                          <strong className="font-semibold text-indigo-600 dark:text-sky-300">
+                            {suggestion.slice(0, matched)}
+                          </strong>
+                          {suggestion.slice(matched)}
+                        </>
+                      ) : (
+                        suggestion
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

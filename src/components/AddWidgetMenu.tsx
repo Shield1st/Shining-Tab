@@ -1,6 +1,7 @@
 import { useRef, useEffect } from 'react';
 import { Globe, Clock, Search, Cloud } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
+import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 
 export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
   const { addItem, toggleAddShortcut } = useLayoutStore();
@@ -16,16 +17,15 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onClose]);
 
-  const handleAddWidget = (type: string, w: number, h: number, minW: number, minH: number) => {
+  const handleAddWidget = (type: string) => {
+    const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
     const id = `${type}-${Date.now()}`;
     addItem({
       i: id,
       x: 0,
       y: Infinity,
-      w,
-      h,
-      minW,
-      minH,
+      w: size.w,
+      h: size.h,
       type,
     });
     onClose();
@@ -39,7 +39,7 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
       
       <div className="space-y-1">
         <button 
-          onClick={() => handleAddWidget('clock', 2, 2, 2, 2)}
+          onClick={() => handleAddWidget('clock')}
           className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
         >
             <Clock size={18} className="text-blue-500 group-hover:text-white/80"/>
@@ -47,7 +47,7 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
         </button>
 
         <button 
-          onClick={() => handleAddWidget('search', 4, 1, 4, 1)}
+          onClick={() => handleAddWidget('search')}
           className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
         >
             <Search size={18} className="text-purple-500 group-hover:text-white/80"/>
@@ -55,7 +55,7 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
         </button>
 
         <button 
-          onClick={() => handleAddWidget('weather', 2, 2, 2, 2)}
+          onClick={() => handleAddWidget('weather')}
           className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
         >
             <Cloud size={18} className="text-orange-500 group-hover:text-white/80"/>

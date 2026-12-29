@@ -1,14 +1,48 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import storage from '../utils/storage';
-import { UNSPLASH_IMAGES } from '../config/wallpapers';
 import {
-  DEFAULT_CUSTOM_SEARCH_TEMPLATE,
-  isSearchEngineId,
-  type SearchEngineId,
-} from '../utils/searchEngine';
+  DEFAULT_APPEARANCE,
+  DEFAULT_GENERAL_CONFIG,
+  DEFAULT_WALLPAPER_SETTINGS,
+  DEFAULT_WIDGET_SETTINGS,
+  PERSIST_VERSION,
+  migrateLayoutState,
+  type AppearanceSettings,
+  type GeneralConfig,
+  type WallpaperSettings,
+  type WidgetSettings,
+} from './migrations';
+import {
+  findNearestFree,
+  obstaclesFor,
+  placeNewItem,
+  resizeItem as resizeItemInPages,
+  togglePinned as togglePinnedInPages,
+} from '../layout/placement';
+import { toast } from './toastStore';
+
+export {
+  DEFAULT_APPEARANCE,
+  DEFAULT_GENERAL_CONFIG,
+  DEFAULT_WALLPAPER_SETTINGS,
+  DEFAULT_WIDGET_SETTINGS,
+};
+export type { AppearanceSettings, GeneralConfig, WallpaperSettings, WidgetSettings };
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'manual';
+
+/** Settings that select a library; changing any of them cancels "固定这张" (DESIGN §13.6). */
+const GALLERY_KEYS = [
+  'source',
+  'bingMarket',
+  'unsplashTopic',
+  'unsplashCustom',
+  'unsplashOrder',
+  'wallhavenTopic',
+  'wallhavenCustom',
+  'wallhavenRange',
+] as const satisfies readonly (keyof WallpaperSettings)[];
 
 export interface FolderShortcutItem {
   id: string;
@@ -43,70 +77,6 @@ export interface LayoutItem {
   type: WidgetType;
   data?: LayoutItemData;
   pinned?: boolean;
-}
-
-export interface WallpaperConfig {
-  mode: 'preset' | 'bing' | 'unsplash' | 'local';
-  presetId?: string;
-  bingIndex?: number;
-  unsplashId?: string;
-  localTimestamp?: number;
-}
-
-export interface WallpaperDefinition {
-  id: string;
-  name: string;
-  type: 'preset';
-  value: string;
-  isDark: boolean;
-}
-
-export const AVAILABLE_PRESETS: WallpaperDefinition[] = [
-  { id: 'mesh-light', name: '棉花糖', type: 'preset', value: 'mesh-light', isDark: false },
-  { id: 'mesh-dark', name: '午夜', type: 'preset', value: 'mesh-dark', isDark: true },
-  { id: 'gradient-blue', name: '深海', type: 'preset', value: 'gradient-blue', isDark: true },
-  { id: 'gradient-purple', name: '星云', type: 'preset', value: 'gradient-purple', isDark: true },
-  { id: 'solid-gray', name: '极简灰', type: 'preset', value: 'solid-gray', isDark: false },
-];
-
-export interface GeneralConfig {
-  searchEngine: SearchEngineId;
-  customSearchTemplate: string;
-  openInNewTab: boolean;
-}
-
-interface BingImageItem {
-  startdate: string;
-  fullUrl: string;
-  base64: string;
-  copyright: string;
-}
-
-interface UnsplashCacheItem {
-  id: string;
-  base64: string;
-}
-
-interface BingApiImage {
-  startdate: string;
-  url: string;
-  copyright: string;
-}
-
-interface BingApiResponse {
-  images: BingApiImage[];
-}
-
-interface PersistedLayoutState {
-  layout?: LayoutItem[];
-  pages?: LayoutItem[][];
-  currentPage?: number;
-  general?: Partial<GeneralConfig> & { searchEngine?: string };
-  wallpaper?: WallpaperConfig;
-  bingCache?: BingImageItem[];
-  unsplashCache?: UnsplashCacheItem[];
-  unsplashHistory?: string[];
-  [key: string]: unknown;
 }
 
 interface FolderShortcutDragState {
@@ -146,10 +116,9 @@ interface LayoutState {
   openFolderId: string | null;
   draggingFolderShortcut: FolderShortcutDragState | null;
 
-  wallpaper: WallpaperConfig;
-  bingCache: BingImageItem[];
-  unsplashCache: UnsplashCacheItem[];
-  unsplashHistory: string[];
+  wallpaper: WallpaperSettings;
+  appearance: AppearanceSettings;
+  widgets: WidgetSettings;
 
   general: GeneralConfig;
 
@@ -165,14 +134,14 @@ interface LayoutState {
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   setOpenFolderId: (id: string | null) => void;
   setDraggingFolderShortcut: (dragState: FolderShortcutDragState | null) => void;
-  addItem: (item: LayoutItem) => void;
+  addItem: (item: LayoutItem) => boolean;
   editItem: (id: string, data: Partial<LayoutItemData>) => void;
   updateFolderShortcut: (
     folderId: string,
     shortcutId: string,
     data: Partial<FolderShortcutItem>,
   ) => void;
-  resizeItem: (id: string, w: number, h: number) => void;
+  changeVariant: (id: string, variant: string, w: number, h: number) => void;
   removeItem: (id: string) => void;
   removeShortcutFromFolder: (folderId: string, shortcutId: string) => void;
   mergeItemsIntoFolder: (sourceId: string, targetId: string) => void;
@@ -190,17 +159,13 @@ interface LayoutState {
   getVisibleLayout: () => LayoutItem[];
   hasNonPinnedItems: (pageIndex: number) => boolean;
 
-  setWallpaperMode: (mode: 'preset' | 'bing' | 'unsplash' | 'local') => void;
-  setPreset: (id: string) => void;
-  fetchBingWallpaper: () => Promise<void>;
-  nextBingWallpaper: () => void;
-  prevBingWallpaper: () => void;
-  setUnsplashId: (id: string) => void;
-  cacheUnsplashImage: (id: string) => Promise<void>;
-  getCachedUnsplashBase64: (id: string) => string | null;
-  nextUnsplashWallpaper: () => void;
-  prevUnsplashWallpaper: () => void;
-  notifyLocalWallpaperChanged: () => void;
+  setWallpaperSettings: (config: Partial<WallpaperSettings>) => void;
+  setAppearance: (config: Partial<AppearanceSettings>) => void;
+  setWidgetSettings: (config: {
+    clock?: Partial<WidgetSettings['clock']>;
+    weather?: Partial<WidgetSettings['weather']>;
+    search?: Partial<WidgetSettings['search']>;
+  }) => void;
 
   hasHydrated: boolean;
   setHydrated: (state: boolean) => void;
@@ -287,127 +252,21 @@ function findItemLocation(pages: LayoutItem[][], itemId: string) {
   return null;
 }
 
-// Helper to check collision
-export const collides = (newRect: LayoutItem, existing: LayoutItem[]) => {
-  for (const item of existing) {
-    if (item.i === newRect.i) continue;
-    if (
-      newRect.x < item.x + item.w &&
-      newRect.x + newRect.w > item.x &&
-      newRect.y < item.y + item.h &&
-      newRect.y + newRect.h > item.y
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-// Helper to find first open slot
-export const findFirstAvailablePosition = (
-  layout: LayoutItem[],
-  w: number,
-  h: number,
-  cols: number = 12,
-): { x: number; y: number } => {
-  let y = 0;
-  while (true) {
-    for (let x = 0; x <= cols - w; x += 1) {
-      const candidate = { i: 'temp', x, y, w, h, type: 'temp' } as LayoutItem;
-      if (!collides(candidate, layout)) {
-        return { x, y };
-      }
-    }
-    y += 1;
-    if (y > 100) return { x: 0, y: 0 };
-  }
-};
-
-function resolveAvailablePosition(
-  layout: LayoutItem[],
-  desiredPosition: { x: number; y: number },
-  w: number,
-  h: number,
-): { x: number; y: number } {
-  const candidate = {
-    i: 'candidate',
-    x: desiredPosition.x,
-    y: desiredPosition.y,
-    w,
-    h,
-    type: 'candidate',
-  } as LayoutItem;
-
-  if (!collides(candidate, layout)) {
-    return desiredPosition;
-  }
-
-  return findFirstAvailablePosition(layout, w, h);
-}
-
-function stripTransientUiState(state: PersistedLayoutState) {
-  return {
-    ...state,
-    isEditMode: false,
-    isSettingsOpen: false,
-    isAddShortcutOpen: false,
-    isDeletePageDialogOpen: false,
-    contextMenuTarget: null,
-    editingWidgetId: null,
-    editingFolderShortcut: null,
-    pendingAddPosition: null,
-    pendingShortcutData: null,
-    openFolderId: null,
-    draggingFolderShortcut: null,
-    hasHydrated: false,
-  };
-}
-
-// Helper to find position after the last widget (rightmost on bottommost row)
-export const findNextPositionAfterLast = (
-  layout: LayoutItem[],
-  w: number,
-  h: number,
-  cols: number = 12,
-): { x: number; y: number } | null => {
-  if (layout.length === 0) {
-    return { x: 0, y: 0 };
-  }
-
-  const maxY = Math.max(...layout.map((item) => item.y));
-  const bottomRowItems = layout.filter((item) => item.y === maxY);
-  const rightmost = bottomRowItems.reduce((max, item) =>
-    item.x + item.w > max.x + max.w ? item : max,
-  );
-  const newX = rightmost.x + rightmost.w;
-
-  if (newX + w <= cols) {
-    const candidate = { i: 'temp', x: newX, y: maxY, w, h, type: 'temp' } as LayoutItem;
-    if (!collides(candidate, layout)) {
-      return { x: newX, y: maxY };
-    }
-  }
-
-  const nextY = maxY + Math.max(...bottomRowItems.map((item) => item.h));
-  const candidate = { i: 'temp', x: 0, y: nextY, w, h, type: 'temp' } as LayoutItem;
-  if (!collides(candidate, layout)) {
-    return { x: 0, y: nextY };
-  }
-
-  return null;
-};
-
+/** v0.3.1 default page on the 16-column grid (DESIGN §10.1). */
 const DEFAULT_PAGE: LayoutItem[] = [
-  { i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
-  { i: 'search', x: 3, y: 0, w: 6, h: 1, type: 'search', pinned: true },
-  { i: 'weather', x: 10, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
+  { i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+  {
+    i: 'search',
+    x: 5,
+    y: 0,
+    w: 8,
+    h: 1,
+    type: 'search',
+    pinned: true,
+    data: { variant: 'default' },
+  },
+  { i: 'weather', x: 14, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
 ];
-
-const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
-  searchEngine: 'google',
-  customSearchTemplate: DEFAULT_CUSTOM_SEARCH_TEMPLATE,
-  openInNewTab: true,
-};
 
 export const useLayoutStore = create<LayoutState>()(
   persist(
@@ -426,15 +285,13 @@ export const useLayoutStore = create<LayoutState>()(
       openFolderId: null,
       draggingFolderShortcut: null,
 
-      wallpaper: {
-        mode: 'preset',
-        presetId: 'mesh-light',
-        bingIndex: 0,
-        unsplashId: 'nature-1',
+      wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS },
+      appearance: { ...DEFAULT_APPEARANCE },
+      widgets: {
+        clock: { ...DEFAULT_WIDGET_SETTINGS.clock },
+        weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
+        search: { ...DEFAULT_WIDGET_SETTINGS.search },
       },
-      bingCache: [],
-      unsplashCache: [],
-      unsplashHistory: [],
       hasHydrated: false,
 
       general: DEFAULT_GENERAL_CONFIG,
@@ -489,18 +346,24 @@ export const useLayoutStore = create<LayoutState>()(
 
       addItem: (item) => {
         const { pages, currentPage } = get();
-        const visibleLayout = get().getVisibleLayout();
-        const newItem =
-          item.x === Infinity || item.y === Infinity
-            ? (() => {
-                const { x, y } = findFirstAvailablePosition(visibleLayout, item.w, item.h);
-                return { ...item, x, y, pinned: false };
-              })()
-            : { ...item, pinned: false };
+        const desired =
+          Number.isFinite(item.x) && Number.isFinite(item.y)
+            ? { x: item.x, y: item.y }
+            : undefined;
+        const position = placeNewItem(pages, currentPage, item.w, item.h, desired);
 
-        const newPages = [...pages];
-        newPages[currentPage] = [...(newPages[currentPage] || []), newItem];
+        if (!position) {
+          toast('当前页已满，请新建页面', { tone: 'error' });
+          return false;
+        }
+
+        const newPages = pages.map((page) => [...page]);
+        newPages[currentPage] = [
+          ...(newPages[currentPage] ?? []),
+          { ...item, ...position, pinned: false },
+        ];
         set({ pages: newPages });
+        return true;
       },
 
       editItem: (id, data) => {
@@ -549,12 +412,22 @@ export const useLayoutStore = create<LayoutState>()(
         });
       },
 
-      resizeItem: (id, w, h) => {
-        const { pages } = get();
-        const newPages = pages.map((page) =>
-          page.map((item) => (item.i === id ? { ...item, w, h } : item)),
-        );
-        set({ pages: newPages });
+      changeVariant: (id, variant, w, h) => {
+        const { pages, currentPage } = get();
+        const result = resizeItemInPages(pages, id, w, h, currentPage);
+
+        if (!result.ok) {
+          toast('当前页空间不足，无法切换为该样式', { tone: 'error' });
+          return;
+        }
+
+        set({
+          pages: result.pages.map((page) =>
+            page.map((item) =>
+              item.i === id ? { ...item, data: { ...item.data, variant } } : item,
+            ),
+          ),
+        });
       },
 
       removeItem: (id) => {
@@ -745,91 +618,67 @@ export const useLayoutStore = create<LayoutState>()(
       },
 
       extractShortcutFromFolder: (folderId, shortcutId, desiredPosition) => {
-        set((state) => {
-          const folderLocation = findItemLocation(state.pages, folderId);
-          if (!folderLocation || folderLocation.item.type !== 'folder') {
-            return {};
-          }
+        const { pages } = get();
+        const folderLocation = findItemLocation(pages, folderId);
+        if (!folderLocation || folderLocation.item.type !== 'folder') return;
 
-          const folderItem = folderLocation.item;
-          const folderItems = getFolderItems(folderItem);
-          const extractedShortcut = folderItems.find((item) => item.id === shortcutId);
+        const folderItem = folderLocation.item;
+        const folderItems = getFolderItems(folderItem);
+        const extractedShortcut = folderItems.find((item) => item.id === shortcutId);
+        if (!extractedShortcut) return;
 
-          if (!extractedShortcut) {
-            return {};
-          }
-
-          const remainingShortcuts = folderItems.filter((item) => item.id !== shortcutId);
-          const pageIndex = folderLocation.pageIndex;
-          const newPages = [...state.pages];
-          const pageWithoutFolder = newPages[pageIndex].filter((item) => item.i !== folderId);
-          const preferredPosition = desiredPosition ?? { x: folderItem.x, y: folderItem.y };
-
-          if (remainingShortcuts.length === 0) {
-            const extractedPosition = resolveAvailablePosition(pageWithoutFolder, preferredPosition, 1, 1);
-            newPages[pageIndex] = [
-              ...pageWithoutFolder,
-              createShortcutLayoutItem(extractedShortcut, extractedPosition, folderItem.pinned),
-            ];
-
-            return {
-              pages: newPages,
-              openFolderId: null,
-              draggingFolderShortcut: null,
-            };
-          }
-
+        const remainingShortcuts = folderItems.filter((item) => item.id !== shortcutId);
+        const pageIndex = folderLocation.pageIndex;
+        const pagesWithoutFolder = pages.map((page, index) =>
+          index === pageIndex ? page.filter((item) => item.i !== folderId) : [...page],
+        );
+        const candidatePages = pagesWithoutFolder.map((page, index) => {
+          if (index !== pageIndex) return page;
           if (remainingShortcuts.length === 1) {
-            const remainingShortcutItem = createShortcutLayoutItem(
-              remainingShortcuts[0],
-              { x: folderItem.x, y: folderItem.y },
-              folderItem.pinned,
-            );
-            const pageWithRemainingShortcut = [...pageWithoutFolder, remainingShortcutItem];
-            const extractedPosition = resolveAvailablePosition(
-              pageWithRemainingShortcut,
-              preferredPosition,
-              1,
-              1,
-            );
-
-            newPages[pageIndex] = [
-              ...pageWithRemainingShortcut,
-              createShortcutLayoutItem(extractedShortcut, extractedPosition, folderItem.pinned),
+            return [
+              ...page,
+              createShortcutLayoutItem(
+                remainingShortcuts[0],
+                { x: folderItem.x, y: folderItem.y },
+                folderItem.pinned,
+              ),
             ];
-
-            return {
-              pages: newPages,
-              openFolderId: null,
-              draggingFolderShortcut: null,
-            };
           }
-
-          const updatedFolder: LayoutItem = {
-            ...folderItem,
-            data: {
-              ...folderItem.data,
-              items: remainingShortcuts,
-            },
-          };
-          const pageWithUpdatedFolder = [...pageWithoutFolder, updatedFolder];
-          const extractedPosition = resolveAvailablePosition(
-            pageWithUpdatedFolder,
-            preferredPosition,
-            1,
-            1,
-          );
-
-          newPages[pageIndex] = [
-            ...pageWithUpdatedFolder,
-            createShortcutLayoutItem(extractedShortcut, extractedPosition, folderItem.pinned),
-          ];
-
-          return {
-            pages: newPages,
-            draggingFolderShortcut: null,
-          };
+          if (remainingShortcuts.length > 1) {
+            return [
+              ...page,
+              { ...folderItem, data: { ...folderItem.data, items: remainingShortcuts } },
+            ];
+          }
+          return page;
         });
+
+        const desired = desiredPosition ?? { x: folderItem.x, y: folderItem.y };
+        const position = folderItem.pinned
+          ? findNearestFree(
+              obstaclesFor(candidatePages, { i: extractedShortcut.id, pinned: true }, pageIndex),
+              1,
+              1,
+              desired,
+            )
+          : placeNewItem(candidatePages, pageIndex, 1, 1, desired);
+
+        if (!position) {
+          toast('这里放不下', { tone: 'error' });
+          return;
+        }
+
+        const nextPages = candidatePages.map((page, index) =>
+          index === pageIndex
+            ? [...page, createShortcutLayoutItem(extractedShortcut, position, folderItem.pinned)]
+            : page,
+        );
+        const nextState: Partial<LayoutState> = {
+          pages: nextPages,
+          draggingFolderShortcut: null,
+        };
+        if (remainingShortcuts.length <= 1) nextState.openFolderId = null;
+        set(nextState);
       },
 
       setCurrentPage: (page) => {
@@ -857,211 +706,36 @@ export const useLayoutStore = create<LayoutState>()(
 
       togglePinned: (itemId) => {
         const { pages, currentPage } = get();
-        const newPages = [...pages];
+        const result = togglePinnedInPages(pages, itemId, currentPage);
 
-        let foundItem: LayoutItem | null = null;
-        let foundPageIndex = -1;
-
-        for (let index = 0; index < pages.length; index += 1) {
-          const item = pages[index].find((pageItem) => pageItem.i === itemId);
-          if (item) {
-            foundItem = item;
-            foundPageIndex = index;
-            break;
-          }
-        }
-
-        if (!foundItem) return;
-
-        const newPinnedState = !foundItem.pinned;
-
-        if (newPinnedState) {
-          if (foundPageIndex !== 0) {
-            newPages[foundPageIndex] = newPages[foundPageIndex].filter((item) => item.i !== itemId);
-          }
-
-          const existsInPage0 = newPages[0].find((item) => item.i === itemId);
-          if (existsInPage0) {
-            newPages[0] = newPages[0].map((item) =>
-              item.i === itemId ? { ...item, pinned: true } : item,
-            );
-          } else {
-            newPages[0] = [...newPages[0], { ...foundItem, pinned: true }];
-          }
-        } else {
-          newPages[0] = newPages[0].map((item) =>
-            item.i === itemId ? { ...item, pinned: false } : item,
-          );
-          if (currentPage !== 0) {
-            const itemToMove = newPages[0].find((item) => item.i === itemId);
-            if (itemToMove) {
-              newPages[0] = newPages[0].filter((item) => item.i !== itemId);
-              newPages[currentPage] = [
-                ...(newPages[currentPage] || []),
-                { ...itemToMove, pinned: false },
-              ];
-            }
-          }
-        }
-
-        set({ pages: newPages });
-      },
-
-      setWallpaperMode: (mode) => set((state) => ({ wallpaper: { ...state.wallpaper, mode } })),
-      setPreset: (id) =>
-        set((state) => ({ wallpaper: { ...state.wallpaper, mode: 'preset', presetId: id } })),
-
-      nextBingWallpaper: () =>
-        set((state) => {
-          const maxIndex = state.bingCache.length - 1;
-          if (maxIndex < 0) return {};
-          const newIndex = ((state.wallpaper.bingIndex ?? 0) + 1) % (maxIndex + 1);
-          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
-        }),
-
-      prevBingWallpaper: () =>
-        set((state) => {
-          const maxIndex = state.bingCache.length - 1;
-          if (maxIndex < 0) return {};
-          const newIndex = (((state.wallpaper.bingIndex ?? 0) - 1) + (maxIndex + 1)) % (maxIndex + 1);
-          return { wallpaper: { ...state.wallpaper, bingIndex: newIndex } };
-        }),
-
-      fetchBingWallpaper: async () => {
-        const { bingCache } = get();
-        const today = new Date().toISOString().split('T')[0];
-
-        if (bingCache.length > 0 && bingCache[0].startdate === today.replace(/-/g, '')) {
+        if (!result.ok) {
+          toast('其它页面在此位置有内容，无法固定', { tone: 'error' });
           return;
         }
 
-        try {
-          const response = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
-          const json = (await response.json()) as BingApiResponse;
-          const images = json.images;
+        set({ pages: result.pages });
+      },
 
-          const results = await Promise.all(
-            images.map(async (image) => {
-              const fullUrl = `https://cn.bing.com${image.url}`;
-              const existing = bingCache.find((cacheItem) => cacheItem.startdate === image.startdate);
-
-              if (existing && existing.base64) {
-                return existing;
-              }
-
-              try {
-                const imageResponse = await fetch(fullUrl);
-                const blob = await imageResponse.blob();
-                const base64 = await new Promise<string>((resolve, reject) => {
-                  const reader = new FileReader();
-                  reader.onloadend = () => resolve(reader.result as string);
-                  reader.onerror = reject;
-                  reader.readAsDataURL(blob);
-                });
-
-                return {
-                  startdate: image.startdate,
-                  fullUrl,
-                  base64,
-                  copyright: image.copyright,
-                } as BingImageItem;
-              } catch (error) {
-                console.error('Failed to load image', fullUrl, error);
-                return null;
-              }
-            }),
+      setWallpaperSettings: (config) =>
+        set((state) => {
+          // Changing the library (source or content/sort) resumes auto rotation (DESIGN §13.6).
+          const galleryChanged = GALLERY_KEYS.some(
+            (key) =>
+              Object.prototype.hasOwnProperty.call(config, key) && config[key] !== state.wallpaper[key],
           );
-
-          const newCache = results.filter((result): result is BingImageItem => result !== null);
-          set({ bingCache: newCache });
-        } catch (error) {
-          console.error('Failed to fetch Bing wallpaper list:', error);
-        }
-      },
-
-      setUnsplashId: (id) => {
-        const state = get();
-        const currentId = state.wallpaper.unsplashId;
-        let newHistory = state.unsplashHistory;
-
-        if (currentId && currentId !== id) {
-          newHistory = [currentId, ...state.unsplashHistory].slice(0, 10);
-        }
-
-        set({
-          wallpaper: { ...state.wallpaper, unsplashId: id },
-          unsplashHistory: newHistory,
-        });
-
-        get().cacheUnsplashImage(id);
-      },
-
-      cacheUnsplashImage: async (id) => {
-        const { unsplashCache } = get();
-
-        if (unsplashCache.find((cacheItem) => cacheItem.id === id)) {
-          return;
-        }
-
-        const image = UNSPLASH_IMAGES.find((unsplashImage) => unsplashImage.id === id);
-        if (!image) return;
-
-        try {
-          const imageResponse = await fetch(image.fullUrl);
-          const blob = await imageResponse.blob();
-          const base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
-
-          const newCache = [{ id, base64 }, ...unsplashCache].slice(0, 5);
-          set({ unsplashCache: newCache });
-        } catch (error) {
-          console.error('Failed to cache Unsplash image', id, error);
-        }
-      },
-
-      getCachedUnsplashBase64: (id) => {
-        const { unsplashCache } = get();
-        const cached = unsplashCache.find((cacheItem) => cacheItem.id === id);
-        return cached?.base64 || null;
-      },
-
-      nextUnsplashWallpaper: () =>
-        set((state) => {
-          const currentId = state.wallpaper.unsplashId;
-          const currentIndex = UNSPLASH_IMAGES.findIndex((image) => image.id === currentId);
-          const nextIndex = (currentIndex + 1) % UNSPLASH_IMAGES.length;
-          const nextImage = UNSPLASH_IMAGES[nextIndex];
-
-          let newHistory = state.unsplashHistory;
-          if (currentId) {
-            newHistory = [currentId, ...state.unsplashHistory].slice(0, 20);
-          }
-
           return {
-            wallpaper: { ...state.wallpaper, unsplashId: nextImage.id },
-            unsplashHistory: newHistory,
+            wallpaper: { ...state.wallpaper, ...config, ...(galleryChanged ? { paused: false } : {}) },
           };
         }),
-
-      prevUnsplashWallpaper: () =>
-        set((state) => {
-          if (state.unsplashHistory.length === 0) return {};
-          const [previousId, ...restHistory] = state.unsplashHistory;
-          return {
-            wallpaper: { ...state.wallpaper, unsplashId: previousId },
-            unsplashHistory: restHistory,
-          };
-        }),
-
-      notifyLocalWallpaperChanged: () =>
+      setAppearance: (config) => set((state) => ({ appearance: { ...state.appearance, ...config } })),
+      setWidgetSettings: (config) =>
         set((state) => ({
-          wallpaper: {
-            ...state.wallpaper,
-            localTimestamp: Date.now(),
+          widgets: {
+            clock: config.clock ? { ...state.widgets.clock, ...config.clock } : state.widgets.clock,
+            weather: config.weather
+              ? { ...state.widgets.weather, ...config.weather }
+              : state.widgets.weather,
+            search: config.search ? { ...state.widgets.search, ...config.search } : state.widgets.search,
           },
         })),
 
@@ -1076,62 +750,21 @@ export const useLayoutStore = create<LayoutState>()(
         pages: state.pages,
         currentPage: state.currentPage,
         wallpaper: state.wallpaper,
-        bingCache: state.bingCache,
-        unsplashCache: state.unsplashCache,
-        unsplashHistory: state.unsplashHistory,
+        appearance: state.appearance,
+        widgets: state.widgets,
         general: state.general,
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
       },
-      migrate: (persistedState: unknown, version: number) => {
-        const state = (persistedState ?? {}) as PersistedLayoutState;
-        const persistedSearchEngine = state.general?.searchEngine;
-        const searchEngine =
-          typeof persistedSearchEngine === 'string' && isSearchEngineId(persistedSearchEngine)
-            ? persistedSearchEngine
-            : DEFAULT_GENERAL_CONFIG.searchEngine;
-        const general: GeneralConfig = {
-          searchEngine,
-          customSearchTemplate:
-            typeof state.general?.customSearchTemplate === 'string'
-              ? state.general.customSearchTemplate
-              : DEFAULT_CUSTOM_SEARCH_TEMPLATE,
-          openInNewTab:
-            typeof state.general?.openInNewTab === 'boolean'
-              ? state.general.openInNewTab
-              : DEFAULT_GENERAL_CONFIG.openInNewTab,
-        };
-
-        if (state.layout && !state.pages) {
-          const oldLayout = state.layout;
-          const migratedLayout = oldLayout.map((item) => ({
-            ...item,
-            pinned: ['clock', 'search', 'weather'].includes(item.type),
-          }));
-
-          return {
-            ...stripTransientUiState(state),
-            pages: [migratedLayout],
-            currentPage: 0,
-            layout: undefined,
-            general,
-          };
-        }
-
-        if (version < 3) {
-          return {
-            ...stripTransientUiState(state),
-            general,
-          };
-        }
-
-        return {
-          ...stripTransientUiState(state),
-          general,
-        };
-      },
-      version: 3,
+      migrate: migrateLayoutState,
+      // Normalize on every load (not only on version upgrades): a partial or hand-edited v4 state
+      // (e.g. restored from a backup) must never reach components with missing fields.
+      merge: (persisted, current) => ({
+        ...current,
+        ...(migrateLayoutState(persisted, PERSIST_VERSION) as Partial<LayoutState>),
+      }),
+      version: PERSIST_VERSION,
     },
   ),
 );

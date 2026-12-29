@@ -13,29 +13,25 @@ import {
   Trash2,
   LayoutTemplate,
   FolderOpen,
+  Heart,
+  Lock,
+  LockOpen,
+  Download,
 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
+import { DEFAULT_ITEM_SIZES } from '../store/migrations';
+import { useWallpaperRuntime } from '../wallpaper/runtime';
+import { openSettingsTab } from './settings/navigation';
 import { getGridPositionFromClientPoint } from '../utils/gridPosition';
+import { useGridMetrics } from '../layout/gridMetrics';
+import { WIDGET_VARIANTS } from './widgetVariants';
 
-const WIDGET_VARIANTS = {
-  clock: [
-    { id: 'default', name: '极简数字 (2x2)', w: 2, h: 2 },
-    { id: 'analog', name: '现代指针 (2x2)', w: 2, h: 2 },
-    { id: 'wide', name: '霓虹数字 (4x2)', w: 4, h: 2 },
-  ],
-  weather: [
-    { id: 'default', name: '默认视图 (2x2)', w: 2, h: 2 },
-    { id: 'banner', name: '横幅视图 (2x1)', w: 2, h: 1 },
-    { id: 'forecast', name: '详细预报 (3x2)', w: 3, h: 2 },
-  ],
-};
 
 export function ContextMenu() {
   const {
     addItem,
     removeItem,
     removeShortcutFromFolder,
-    toggleSettings,
     toggleAddShortcut,
     contextMenuTarget,
     setContextMenuTarget,
@@ -43,17 +39,21 @@ export function ContextMenu() {
     setEditingFolderShortcut,
     getVisibleLayout,
     general,
-    wallpaper,
     setPendingAddPosition,
-    nextBingWallpaper,
-    prevBingWallpaper,
-    nextUnsplashWallpaper,
-    prevUnsplashWallpaper,
-    resizeItem,
-    editItem,
+    changeVariant,
     setOpenFolderId,
   } = useLayoutStore();
 
+  const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
+  const wallpaperPaused = useLayoutStore((state) => state.wallpaper.paused);
+  const currentWallpaper = useWallpaperRuntime((state) => state.current);
+  const canGoBack = useWallpaperRuntime((state) => state.canGoBack);
+  const nextWallpaper = useWallpaperRuntime((state) => state.next);
+  const previousWallpaper = useWallpaperRuntime((state) => state.previous);
+  const toggleWallpaperPaused = useWallpaperRuntime((state) => state.togglePaused);
+  const toggleWallpaperFavorite = useWallpaperRuntime((state) => state.toggleFavorite);
+  const downloadWallpaperOriginal = useWallpaperRuntime((state) => state.downloadOriginal);
+  const gridMetrics = useGridMetrics();
   const [visible, setVisible] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ export function ContextMenu() {
       event.preventDefault();
       setVisible(true);
       const x = Math.min(event.clientX, window.innerWidth - 220);
-      const y = Math.min(event.clientY, window.innerHeight - 200);
+      const y = Math.min(event.clientY, window.innerHeight - 320);
       setPosition({ x, y });
 
       if (folderShortcutElement) {
@@ -119,15 +119,16 @@ export function ContextMenu() {
     };
   }, [setContextMenuTarget, setPendingAddPosition]);
 
-  const handleAddWidget = (type: string, w: number, h: number, minW: number, minH: number) => {
+  const handleAddWidget = (type: string) => {
+    const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
     const id = `${type}-${Date.now()}`;
-    const { x, y } = getGridPositionFromClientPoint(position.x, position.y);
-    addItem({ i: id, x, y, w, h, minW, minH, type });
+    const { x, y } = getGridPositionFromClientPoint(position.x, position.y, gridMetrics);
+    addItem({ i: id, x, y, w: size.w, h: size.h, type });
     setVisible(false);
   };
 
   const handleAddShortcutMenuItem = () => {
-    const { x, y } = getGridPositionFromClientPoint(position.x, position.y);
+    const { x, y } = getGridPositionFromClientPoint(position.x, position.y, gridMetrics);
     setPendingAddPosition({ x, y });
     toggleAddShortcut();
     setVisible(false);
@@ -184,8 +185,7 @@ export function ContextMenu() {
 
   const handleChangeVariant = (variantId: string, w: number, h: number) => {
     if (targetItem) {
-      editItem(targetItem.i, { variant: variantId });
-      resizeItem(targetItem.i, w, h);
+      changeVariant(targetItem.i, variantId, w, h);
     }
     setVisible(false);
   };
@@ -301,6 +301,7 @@ export function ContextMenu() {
   return (
     <div
       ref={menuRef}
+      data-testid="context-menu"
       className="fixed z-[9999] w-56 rounded-xl border border-black/5 bg-white/90 py-1.5 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 origin-top-left dark:border-white/10 dark:bg-zinc-900/90"
       style={{ top: position.y, left: position.x }}
     >
@@ -321,21 +322,21 @@ export function ContextMenu() {
         <div className="absolute left-full top-[-6px] hidden w-48 animate-in fade-in slide-in-from-left-2 pl-2 duration-100 group-hover/submenu:block">
           <div className="rounded-xl border border-black/5 bg-white/90 py-1.5 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/90">
             <button
-              onClick={() => handleAddWidget('clock', 2, 2, 2, 2)}
+              onClick={() => handleAddWidget('clock')}
               className={`${itemClass} group`}
             >
               <Clock size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
               <span>时钟</span>
             </button>
             <button
-              onClick={() => handleAddWidget('search', 6, 1, 4, 1)}
+              onClick={() => handleAddWidget('search')}
               className={`${itemClass} group`}
             >
               <Search size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
               <span>搜索栏</span>
             </button>
             <button
-              onClick={() => handleAddWidget('weather', 2, 2, 2, 1)}
+              onClick={() => handleAddWidget('weather')}
               className={`${itemClass} group`}
             >
               <Cloud size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
@@ -347,38 +348,83 @@ export function ContextMenu() {
 
       <div className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
 
-      {wallpaper.mode === 'bing' && (
+      {wallpaperSource !== 'color' && (
         <>
-          <button onClick={prevBingWallpaper} className={`${itemClass} group`}>
+          <button
+            onClick={() => {
+              setVisible(false);
+              void previousWallpaper();
+            }}
+            disabled={!canGoBack}
+            className={`${itemClass} group disabled:cursor-default disabled:opacity-40`}
+          >
             <ChevronLeft size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
             <span>上一张壁纸</span>
           </button>
-          <button onClick={nextBingWallpaper} className={`${itemClass} group`}>
+          <button
+            onClick={() => {
+              setVisible(false);
+              void nextWallpaper();
+            }}
+            className={`${itemClass} group`}
+          >
             <ChevronRight size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
             <span>下一张壁纸</span>
+          </button>
+          <button
+            onClick={() => {
+              setVisible(false);
+              void toggleWallpaperPaused();
+            }}
+            disabled={!currentWallpaper}
+            className={`${itemClass} group disabled:cursor-default disabled:opacity-40`}
+          >
+            {wallpaperPaused ? (
+              <Lock size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
+            ) : (
+              <LockOpen size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
+            )}
+            <span>{wallpaperPaused ? '取消固定' : '固定当前壁纸'}</span>
+          </button>
+          <button
+            onClick={() => {
+              setVisible(false);
+              if (currentWallpaper) {
+                void toggleWallpaperFavorite(currentWallpaper.id, !currentWallpaper.favorite);
+              }
+            }}
+            disabled={!currentWallpaper}
+            className={`${itemClass} group disabled:cursor-default disabled:opacity-40`}
+          >
+            <Heart size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
+            <span>{currentWallpaper?.favorite ? '取消收藏' : '收藏壁纸'}</span>
+          </button>
+          <button
+            onClick={() => {
+              setVisible(false);
+              void downloadWallpaperOriginal();
+            }}
+            disabled={!currentWallpaper}
+            className={`${itemClass} group disabled:cursor-default disabled:opacity-40`}
+          >
+            <Download size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
+            <span>下载壁纸原图</span>
           </button>
           <div className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
         </>
       )}
 
-      {wallpaper.mode === 'unsplash' && (
-        <>
-          <button onClick={prevUnsplashWallpaper} className={`${itemClass} group`}>
-            <ChevronLeft size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
-            <span>上一张壁纸</span>
-          </button>
-          <button onClick={nextUnsplashWallpaper} className={`${itemClass} group`}>
-            <ChevronRight size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
-            <span>下一张壁纸</span>
-          </button>
-          <div className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
-        </>
-      )}
-
-      <button onClick={toggleSettings} className={`${itemClass} group`}>
+      <button
+        onClick={() => {
+          setVisible(false);
+          openSettingsTab('wallpaper');
+        }}
+        className={`${itemClass} group`}
+      >
         <Settings size={16} className="text-zinc-400 group-hover:text-white/80 dark:text-zinc-500" />
-        <span>设置</span>
+        <span>壁纸设置…</span>
       </button>
     </div>
   );
 }
+

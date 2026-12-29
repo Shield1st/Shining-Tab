@@ -1,0 +1,145 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createBingProvider } from './bing';
+
+const jsonResponse = (body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+
+const image = (startdate: string, overrides: Record<string, unknown> = {}) => ({
+  startdate,
+  urlbase: `/th?id=OHR.${startdate}_ZH-CN`,
+  copyright: `Copyright ${startdate} (© Author)`,
+  copyrightlink: `https://www.bing.com/search?q=${startdate}`,
+  ...overrides,
+});
+
+const context = (
+  overrides: { query?: string; sourceKey?: string; excludeIds?: Set<string>; limit?: number } = {},
+) => ({
+  sourceKey: overrides.sourceKey ?? 'bing:zh-cn',
+  query: overrides.query ?? 'zh-CN',
+  excludeIds: overrides.excludeIds ?? new Set<string>(),
+  limit: overrides.limit ?? 10,
+});
+
+const providerFor = (fetchMock: (input: string, init?: RequestInit) => Promise<Response>) =>
+  createBingProvider({ fetch: fetchMock });
+
+describe('bingProvider', () => {
+  it('W-14 merges both windows, dedupes by startdate, sorts newest first', async () => {
+    const windows: Record<string, unknown[]> = {
+      '0': [image('20261116'), image('20261115', { title: '官方标题' })],
+      '7': [image('20261115'), image('20261114', { title: '', copyright: '只到逗号，后面' })],
+    };
+    const fetchMock = vi.fn(async (input: string) => {
+      const idx = new URL(input).searchParams.get('idx') ?? '0';
+      return jsonResponse({ images: windows[idx] });
+    });
+
+    const candidates = await providerFor(fetchMock).listCandidates(context());
+
+    expect(candidates.map((candidate) => candidate.id)).toEqual([
+      'bing:20261116',
+      'bing:20261115',
+      'bing:20261114',
+    ]);
+    expect(candidates[0]).toMatchObject({
+      source: 'bing',
+      sourceKey: 'bing:zh-cn',
+      publishedAt: '20261116',
+      width: 3840,
+      height: 2160,
+    });
+    expect(candidates[0].downloadUrl.endsWith('_UHD.jpg')).toBe(true);
+    expect(candidates[0].pageUrl).toContain('bing.com/search');
+    expect(candidates[0].title).toBe('Copyright 20261116');
+    expect(candidates[1].title).toBe('官方标题');
+    expect(candidates[2].title).toBe('只到逗号');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      const url = new URL(call[0]);
+      expect(url.searchParams.get('mkt')).toBe('zh-CN');
+      expect(url.searchParams.get('n')).toBe('8');
+    }
+    const indexes = fetchMock.mock.calls.map((call) => new URL(call[0]).searchParams.get('idx'));
+    expect(indexes.sort()).toEqual(['0', '7']);
+  });
+
+  it('W-14 applies excludeIds and limit after sorting', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const idx = new URL(input).searchParams.get('idx');
+      return jsonResponse({
+        images: idx === '0' ? [image('20261116'), image('20261115')] : [image('20261114')],
+      });
+    });
+
+    const candidates = await providerFor(fetchMock).listCandidates(
+      context({ excludeIds: new Set(['bing:20261116']), limit: 1 }),
+    );
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].id).toBe('bing:20261115');
+  });
+
+  it('W-14 tolerates one failing window', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const idx = new URL(input).searchParams.get('idx');
+      if (idx === '7') return new Response('boom', { status: 500 });
+      return jsonResponse({ images: [image('20261116')] });
+    });
+
+    const candidates = await providerFor(fetchMock).listCandidates(context());
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['bing:20261116']);
+  });
+
+  it('W-14 reports 网络不可用 when both requests reject', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    await expect(providerFor(fetchMock).listCandidates(context())).rejects.toThrow('网络不可用');
+  });
+
+  it('W-14 reports Bing 接口不可用 when both responses are errors', async () => {
+    const fetchMock = vi.fn(async () => new Response('nope', { status: 500 }));
+
+    await expect(providerFor(fetchMock).listCandidates(context())).rejects.toThrow('Bing 接口不可用');
+  });
+
+  it('X-04 en-US reads www.bing.com and keeps the market in the id; zh-CN reads cn.bing.com', async () => {
+    const requested: string[] = [];
+    const fetchMock = async (input: string) => {
+      requested.push(input);
+      return jsonResponse({ images: [image('20261116'), image('20261115')] });
+    };
+    const provider = providerFor(fetchMock);
+
+    const global = await provider.listCandidates(
+      context({ query: 'en-US', sourceKey: 'bing:en-us' }),
+    );
+    expect(global.map((candidate) => candidate.id)).toEqual([
+      'bing:en-US:20261116',
+      'bing:en-US:20261115',
+    ]);
+    expect(global[0].sourceKey).toBe('bing:en-us');
+    expect(global[0].downloadUrl).toBe('https://www.bing.com/th?id=OHR.20261116_ZH-CN_UHD.jpg');
+    for (const url of requested) {
+      const parsed = new URL(url);
+      expect(parsed.origin).toBe('https://www.bing.com');
+      expect(parsed.searchParams.get('mkt')).toBe('en-US');
+    }
+
+    requested.length = 0;
+    const china = await provider.listCandidates(context());
+    expect(china.map((candidate) => candidate.id)).toEqual(['bing:20261116', 'bing:20261115']);
+    expect(china[0].downloadUrl).toBe('https://cn.bing.com/th?id=OHR.20261116_ZH-CN_UHD.jpg');
+    for (const url of requested) {
+      const parsed = new URL(url);
+      expect(parsed.origin).toBe('https://cn.bing.com');
+      expect(parsed.searchParams.get('mkt')).toBe('zh-CN');
+    }
+  });
+});

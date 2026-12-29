@@ -1,12 +1,14 @@
-import { X, Pin } from 'lucide-react';
+import { X, Pin, LayoutTemplate } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
-import { forwardRef, useRef } from 'react';
+import { forwardRef, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { WIDGET_VARIANTS } from './widgetVariants';
 
 interface WidgetContainerProps {
   id: string;
+  type?: string;
   children: React.ReactNode;
   title?: string;
   className?: string;
@@ -19,9 +21,20 @@ interface WidgetContainerProps {
 }
 
 export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
-  ({ id, children, title, className, contentClassName, style, pinned, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
-    const { isEditMode, setEditMode, removeItem, setContextMenuTarget, togglePinned } = useLayoutStore();
+  ({ id, type, children, title, className, contentClassName, style, pinned, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
+    const isEditMode = useLayoutStore((state) => state.isEditMode);
+    const setEditMode = useLayoutStore((state) => state.setEditMode);
+    const removeItem = useLayoutStore((state) => state.removeItem);
+    const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
+    const togglePinned = useLayoutStore((state) => state.togglePinned);
+    const changeVariant = useLayoutStore((state) => state.changeVariant);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const currentVariant = useLayoutStore(
+      (state) => state.pages.flat().find((item) => item.i === id)?.data?.variant ?? 'default',
+    );
+    const [appearanceOpen, setAppearanceOpen] = useState(false);
+    const variants = type ? WIDGET_VARIANTS[type as keyof typeof WIDGET_VARIANTS] : undefined;
+    const compact = type === 'shortcut' || type === 'folder';
 
     const handlePointerDown = () => {
       if (isEditMode) return;
@@ -74,6 +87,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
         className={twMerge(
           clsx(
             'group relative rounded-[2rem] transition-[transform,background-color,border-color,box-shadow,opacity] duration-300 ease-out',
+            'h-full w-full',
             'overflow-visible', // Changed to visible so buttons can be outside
             'bg-white/60 dark:bg-black/25 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
             !isEditMode && 'hover:bg-white/70 dark:hover:bg-black/35 hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
@@ -99,8 +113,64 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0, opacity: 0 }}
-              className="absolute -top-2 -right-2 flex items-center gap-1 z-[60]"
+              // Shortcuts and folders are only one cell wide, so a right-aligned cluster would put the pin over the top of the icon; split them: pin on the left, delete on the right.
+              className={clsx(
+                'absolute -top-2 z-[60] flex items-center',
+                compact ? 'pointer-events-none -inset-x-2 justify-between' : '-right-2 gap-1',
+              )}
             >
+              {/* Appearance Button (DESIGN §13.7): same list as the context menu */}
+              {variants && (
+                <div className="relative">
+                  <motion.button
+                    whileHover={{ scale: 1.1 }}
+                    whileTap={{ scale: 0.9 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setAppearanceOpen((open) => !open);
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    className="no-drag p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
+                    title="更改外观"
+                    data-testid="widget-appearance"
+                  >
+                    <LayoutTemplate size={10} strokeWidth={2.5} />
+                  </motion.button>
+                  {appearanceOpen && (
+                    <div
+                      data-testid="widget-appearance-menu"
+                      className="no-drag absolute right-0 top-full z-[70] mt-1 w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
+                    >
+                      {variants.map((variant) => (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAppearanceOpen(false);
+                            changeVariant(id, variant.id, variant.w, variant.h);
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-indigo-500 hover:text-white dark:text-zinc-200"
+                        >
+                          <span
+                            className={
+                              currentVariant === variant.id
+                                ? 'opacity-100'
+                                : 'opacity-0'
+                            }
+                          >
+                            •
+                          </span>
+                          <span>{variant.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Pin Button */}
               <motion.button
                 whileHover={{ scale: 1.1 }}
@@ -108,7 +178,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                 onClick={handleTogglePin}
                 onMouseDown={(e) => e.stopPropagation()}
                 className={clsx(
-                  "no-drag p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800",
+                  "no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800",
                   pinned
                     ? "bg-indigo-500 text-white hover:bg-indigo-600"
                     : "bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
@@ -128,7 +198,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                   removeItem(id);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
-                className="no-drag p-1.5 bg-red-500 text-white rounded-full shadow-lg cursor-pointer hover:bg-red-600 flex items-center justify-center border-2 border-white dark:border-zinc-800"
+                className="no-drag pointer-events-auto p-1.5 bg-red-500 text-white rounded-full shadow-lg cursor-pointer hover:bg-red-600 flex items-center justify-center border-2 border-white dark:border-zinc-800"
               >
                 <X size={10} strokeWidth={3} />
               </motion.button>

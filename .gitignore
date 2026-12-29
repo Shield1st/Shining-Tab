@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# E2E artifacts
+.e2e-out/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

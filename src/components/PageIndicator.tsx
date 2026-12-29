@@ -76,7 +76,7 @@ export function PageIndicator() {
                                 className={clsx(
                                     "p-1.5 rounded-full transition-all",
                                     !canRemovePage
-                                        ? "opacity-30 cursor-not-allowed"
+                                        ? "cursor-not-allowed text-zinc-400/70 dark:text-white/25"
                                         : "hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 active:scale-90"
                                 )}
                                 title="删除当前页"
@@ -91,7 +91,7 @@ export function PageIndicator() {
                                 className={clsx(
                                     "p-1.5 rounded-full transition-all",
                                     !canAddPage
-                                        ? "opacity-30 cursor-not-allowed"
+                                        ? "cursor-not-allowed text-zinc-400/70 dark:text-white/25"
                                         : "hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-500 active:scale-90"
                                 )}
                                 title="添加新页面"

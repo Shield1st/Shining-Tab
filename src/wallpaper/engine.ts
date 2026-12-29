@@ -1,0 +1,913 @@
+/**
+ * Wallpaper engine: library, rotation, prefetch queues, history, GC.
+ * CORE MODULE (docs/redesign/DESIGN.md §5, §8.2, §9) — omp may call but must not modify.
+ *
+ * Invariants:
+ * - Every state change happens inside one readwrite transaction that re-reads the state
+ *   (multiple tabs and the service worker share the database).
+ * - Network / decode work never happens inside a transaction.
+ * - Favorites and local images are never garbage-collected.
+ * - Banned / evicted remote images keep a tombstone meta (hasBlob=false) so they are not re-downloaded.
+ */
+import {
+  ALL_STORES,
+  STORE_BLOBS,
+  STORE_META,
+  STORE_STATE,
+  STORE_THUMBS,
+  type Tx,
+  type WallpaperDb,
+} from './db';
+import { backoffMs, isRotationDue } from './rotation';
+import {
+  createEmptyState,
+  isRemoteSource,
+  sourceKeyOf,
+  WallpaperError,
+  type Displayed,
+  type EngineConfig,
+  type EngineState,
+  type ImageAnalysis,
+  type RefillResult,
+  type RemoteCandidate,
+  type RemoteSourceId,
+  type SourceKey,
+  type WallpaperBackup,
+  type WallpaperMeta,
+  type WallpaperProvider,
+} from './types';
+
+export const QUEUE_TARGET = 3;
+export const KEEP_DOWNLOADED = 30;
+export const MAX_TOMBSTONES = 500;
+export const MAX_BACK = 30;
+export const MIN_BYTES = 50 * 1024;
+export const MAX_BYTES = 12 * 1024 * 1024;
+export const MAX_LOCAL_BYTES = 40 * 1024 * 1024;
+const STATE_KEY = 'engine';
+const REFILL_LOCK = 'shining-wallpaper-refill';
+
+export const LOCK_BUSY: unique symbol = Symbol('lock-busy');
+
+export interface EngineDeps {
+  db: WallpaperDb;
+  providers: Partial<Record<RemoteSourceId, WallpaperProvider>>;
+  analyze: (blob: Blob) => Promise<ImageAnalysis>;
+  fetchBlob: (url: string, signal?: AbortSignal) => Promise<Blob>;
+  /** Runs fn under an exclusive named lock. ifAvailable=true → return LOCK_BUSY when held elsewhere. */
+  withLock: <T>(name: string, ifAvailable: boolean, fn: () => Promise<T>) => Promise<T | typeof LOCK_BUSY>;
+  now?: () => number;
+  random?: () => number;
+  createId?: () => string;
+  broadcast?: (message: { type: 'changed' }) => void;
+}
+
+export interface WallpaperEngine {
+  resolveOnLoad(config: EngineConfig, opts: { isNewSession: boolean }): Promise<Displayed | null>;
+  next(config: EngineConfig): Promise<Displayed | null>;
+  previous(): Promise<Displayed | null>;
+  showFromSource(config: EngineConfig): Promise<Displayed | null>;
+  show(id: string): Promise<Displayed | null>;
+  getCurrent(): Promise<Displayed | null>;
+  getState(): Promise<EngineState>;
+  setFavorite(id: string, favorite: boolean): Promise<WallpaperMeta | null>;
+  ban(id: string): Promise<void>;
+  addLocalImages(files: Blob[]): Promise<WallpaperMeta[]>;
+  remove(id: string, config?: EngineConfig): Promise<Displayed | null>;
+  /**
+   * Library listing (no banned / no-image entries except favorites awaiting re-download).
+   * `recent: true` → only shown images that still have a blob, newest shown first; `limit` caps the result.
+   */
+  list(filter?: {
+    sourceKey?: SourceKey;
+    favorite?: boolean;
+    origin?: WallpaperMeta['origin'];
+    recent?: boolean;
+    limit?: number;
+  }): Promise<WallpaperMeta[]>;
+  getBlob(id: string): Promise<Blob | null>;
+  getThumb(id: string): Promise<Blob | null>;
+  refill(config: EngineConfig, opts?: { manual?: boolean; target?: number }): Promise<RefillResult>;
+  clearCache(): Promise<number>;
+  stats(): Promise<{ count: number; bytes: number; failures: EngineState['failures'] }>;
+  exportForBackup(): Promise<WallpaperBackup>;
+  /**
+   * Restores user wallpaper data from a backup. With `replace` (backup import = "覆盖当前所有数据"):
+   * existing local images are deleted, existing favorites are unmarked and the current/history/queues
+   * are reset first; downloaded remote cache (not user data) is kept and re-pooled.
+   */
+  importFromBackup(backup: WallpaperBackup, opts?: { replace?: boolean }): Promise<void>;
+  migrateLegacyLocalWallpaper(blob: Blob): Promise<WallpaperMeta | null>;
+}
+
+// ---------------------------------------------------------------------------
+// helpers (pure)
+
+const isUsable = (meta: WallpaperMeta | undefined): meta is WallpaperMeta =>
+  Boolean(meta && !meta.banned && meta.hasBlob);
+
+const inPool = (meta: WallpaperMeta, sourceKey: SourceKey): boolean => {
+  if (sourceKey === 'favorites') return meta.favorite;
+  if (sourceKey === 'local') return meta.origin === 'local';
+  return meta.sourceKey === sourceKey;
+};
+
+const normalizeState = (raw: Partial<EngineState> | undefined): EngineState => {
+  const base = createEmptyState();
+  if (!raw) return base;
+  return {
+    currentId: typeof raw.currentId === 'string' ? raw.currentId : null,
+    back: Array.isArray(raw.back) ? raw.back.slice(0, MAX_BACK) : [],
+    forward: Array.isArray(raw.forward) ? raw.forward.slice(0, MAX_BACK) : [],
+    queues: raw.queues && typeof raw.queues === 'object' ? raw.queues : {},
+    lastRotatedAt: typeof raw.lastRotatedAt === 'number' ? raw.lastRotatedAt : 0,
+    failures: raw.failures && typeof raw.failures === 'object' ? raw.failures : {},
+  };
+};
+
+const removeEverywhere = (state: EngineState, id: string) => {
+  state.back = state.back.filter((entry) => entry !== id);
+  state.forward = state.forward.filter((entry) => entry !== id);
+  for (const key of Object.keys(state.queues)) {
+    state.queues[key] = state.queues[key].filter((entry) => entry !== id);
+  }
+};
+
+/** Bing queues stay sorted newest-first by publishedAt; others append. */
+const insertIntoQueue = (
+  queue: string[],
+  meta: WallpaperMeta,
+  metas: Map<string, WallpaperMeta>,
+): string[] => {
+  const next = queue.filter((entry) => entry !== meta.id);
+  if (meta.origin !== 'bing' || !meta.publishedAt) {
+    next.push(meta.id);
+    return next;
+  }
+  const index = next.findIndex((entry) => {
+    const other = metas.get(entry);
+    return !other?.publishedAt || other.publishedAt < meta.publishedAt!;
+  });
+  if (index === -1) next.push(meta.id);
+  else next.splice(index, 0, meta.id);
+  return next;
+};
+
+const errorMessage = (error: unknown): string => {
+  if (error instanceof Error && error.message) return error.message;
+  return String(error || '未知错误');
+};
+
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+};
+
+const blobToDataUrl = async (blob: Blob): Promise<string> =>
+  `data:${blob.type || 'application/octet-stream'};base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`;
+
+const dataUrlToBlob = (dataUrl: string): Blob => {
+  const match = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!match) throw new WallpaperError('图片数据格式无效');
+  const [, type, isBase64, payload] = match;
+  if (!isBase64) return new Blob([decodeURIComponent(payload)], { type });
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type });
+};
+
+const defaultCreateId = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+// ---------------------------------------------------------------------------
+
+export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
+  const now = deps.now ?? (() => Date.now());
+  const random = deps.random ?? Math.random;
+  const createId = deps.createId ?? defaultCreateId;
+  const broadcast = () => deps.broadcast?.({ type: 'changed' });
+  const { db } = deps;
+
+  // ----- transaction helpers ---------------------------------------------
+
+  const loadState = async (tx: Tx) => normalizeState(await tx.get<EngineState>(STORE_STATE, STATE_KEY));
+  const saveState = (tx: Tx, state: EngineState) => tx.put(STORE_STATE, state, STATE_KEY);
+  const loadMetas = async (tx: Tx) => {
+    const list = await tx.getAll<WallpaperMeta>(STORE_META);
+    return new Map(list.map((meta) => [meta.id, meta]));
+  };
+
+  /** Chooses the next id for a pool; dequeues consumed queue entries. Does not change currentId. */
+  const pickNext = (
+    state: EngineState,
+    metas: Map<string, WallpaperMeta>,
+    sourceKey: SourceKey,
+  ): string | null => {
+    const queue = state.queues[sourceKey];
+    if (queue) {
+      while (queue.length > 0) {
+        const id = queue.shift()!;
+        const meta = metas.get(id);
+        if (isUsable(meta) && id !== state.currentId && inPool(meta, sourceKey)) return id;
+      }
+    }
+
+    const pool = [...metas.values()].filter(
+      (meta) => isUsable(meta) && inPool(meta, sourceKey) && meta.id !== state.currentId,
+    );
+    if (pool.length === 0) return null;
+    const oldest = Math.min(...pool.map((meta) => meta.lastShownAt));
+    const candidates = pool.filter((meta) => meta.lastShownAt === oldest);
+    return candidates[Math.floor(random() * candidates.length) % candidates.length].id;
+  };
+
+  type ShowMode = 'rotate' | 'forward' | 'back';
+
+  const setCurrent = async (
+    tx: Tx,
+    state: EngineState,
+    metas: Map<string, WallpaperMeta>,
+    id: string,
+    mode: ShowMode,
+  ) => {
+    const previous = state.currentId;
+    if (previous && previous !== id) {
+      if (mode === 'back') {
+        state.forward = [previous, ...state.forward.filter((entry) => entry !== previous)].slice(0, MAX_BACK);
+      } else {
+        state.back = [previous, ...state.back.filter((entry) => entry !== previous)].slice(0, MAX_BACK);
+      }
+    }
+    if (mode === 'rotate') state.forward = [];
+    for (const key of Object.keys(state.queues)) {
+      state.queues[key] = state.queues[key].filter((entry) => entry !== id);
+    }
+    state.back = state.back.filter((entry) => entry !== id);
+    state.forward = state.forward.filter((entry) => entry !== id);
+    state.currentId = id;
+    state.lastRotatedAt = now();
+
+    const meta = metas.get(id);
+    if (meta) {
+      meta.lastShownAt = now();
+      await tx.put(STORE_META, meta);
+    }
+  };
+
+  const loadDisplayed = async (id: string | null): Promise<Displayed | null> => {
+    if (!id) return null;
+    return db.run([STORE_META, STORE_BLOBS], 'readonly', async (tx) => {
+      const meta = await tx.get<WallpaperMeta>(STORE_META, id);
+      if (!isUsable(meta)) return null;
+      const blob = await tx.get<Blob>(STORE_BLOBS, id);
+      return blob ? { meta, blob } : null;
+    });
+  };
+
+  const fallbackAny = (metas: Map<string, WallpaperMeta>): string | null => {
+    let best: WallpaperMeta | null = null;
+    for (const meta of metas.values()) {
+      if (!isUsable(meta)) continue;
+      if (!best || meta.lastShownAt > best.lastShownAt) best = meta;
+    }
+    return best?.id ?? null;
+  };
+
+  const deleteImageData = async (tx: Tx, id: string) => {
+    await tx.delete(STORE_BLOBS, id);
+    await tx.delete(STORE_THUMBS, id);
+  };
+
+  // ----- GC ----------------------------------------------------------------
+
+  const collectGarbage = () =>
+    db.run(ALL_STORES, 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      const protectedIds = new Set<string>([
+        ...(state.currentId ? [state.currentId] : []),
+        ...Object.values(state.queues).flat(),
+        ...state.back.slice(0, 5),
+        ...state.forward.slice(0, 5),
+      ]);
+
+      const removable = [...metas.values()]
+        .filter(
+          (meta) =>
+            meta.origin !== 'local' && !meta.favorite && meta.hasBlob && !meta.banned && !protectedIds.has(meta.id),
+        )
+        .sort((a, b) => Math.max(b.lastShownAt, b.addedAt) - Math.max(a.lastShownAt, a.addedAt));
+
+      let changed = false;
+      for (const meta of removable.slice(KEEP_DOWNLOADED)) {
+        meta.hasBlob = false;
+        await tx.put(STORE_META, meta);
+        await deleteImageData(tx, meta.id);
+        removeEverywhere(state, meta.id);
+        changed = true;
+      }
+
+      const tombstones = [...metas.values()]
+        .filter((meta) => !meta.hasBlob && !meta.favorite && meta.origin !== 'local')
+        .sort((a, b) => b.addedAt - a.addedAt);
+      for (const meta of tombstones.slice(MAX_TOMBSTONES)) {
+        await tx.delete(STORE_META, meta.id);
+        changed = true;
+      }
+
+      if (changed) await saveState(tx, state);
+      return changed;
+    });
+
+  // ----- downloading -------------------------------------------------------
+
+  const downloadCandidate = async (candidate: RemoteCandidate): Promise<{ blob: Blob; analysis: ImageAnalysis }> => {
+    if (candidate.bytes && candidate.bytes > MAX_BYTES) throw new WallpaperError('图片过大');
+    const blob = await deps.fetchBlob(candidate.downloadUrl);
+    if (!blob.type.startsWith('image/')) throw new WallpaperError('下载内容不是图片');
+    if (blob.size < MIN_BYTES) throw new WallpaperError('图片文件过小');
+    if (blob.size > MAX_BYTES) throw new WallpaperError('图片过大');
+    const analysis = await deps.analyze(blob);
+    return { blob, analysis };
+  };
+
+  const recordFailure = (sourceKey: SourceKey, message: string) =>
+    db.run([STORE_STATE], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const previous = state.failures[sourceKey];
+      state.failures[sourceKey] = { count: (previous?.count ?? 0) + 1, lastAt: now(), message };
+      await saveState(tx, state);
+    });
+
+  const clearFailure = (sourceKey: SourceKey) =>
+    db.run([STORE_STATE], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      if (!state.failures[sourceKey]) return;
+      delete state.failures[sourceKey];
+      await saveState(tx, state);
+    });
+
+  /** Re-downloads favorites restored from a backup without image data. */
+  const restoreMissingFavorites = async (): Promise<RefillResult> => {
+    const missing = await db.run([STORE_META], 'readonly', async (tx) =>
+      (await tx.getAll<WallpaperMeta>(STORE_META)).filter(
+        (meta) => meta.favorite && !meta.hasBlob && !meta.banned && meta.downloadUrl,
+      ),
+    );
+    const added: string[] = [];
+    let lastError: string | undefined;
+    for (const meta of missing) {
+      try {
+        const { blob, analysis } = await downloadCandidate({
+          id: meta.id,
+          source: meta.origin === 'local' ? 'bing' : meta.origin,
+          sourceKey: meta.sourceKey,
+          downloadUrl: meta.downloadUrl!,
+        });
+        await db.run([STORE_META, STORE_BLOBS, STORE_THUMBS], 'readwrite', async (tx) => {
+          const current = await tx.get<WallpaperMeta>(STORE_META, meta.id);
+          if (!current) return;
+          await tx.put(STORE_BLOBS, blob, meta.id);
+          if (analysis.thumb) await tx.put(STORE_THUMBS, analysis.thumb, meta.id);
+          await tx.put(STORE_META, {
+            ...current,
+            hasBlob: true,
+            bytes: blob.size,
+            mimeType: blob.type,
+            avgColor: analysis.avgColor,
+            lumaCenter: analysis.lumaCenter,
+          } satisfies WallpaperMeta);
+        });
+        added.push(meta.id);
+      } catch (error) {
+        lastError = errorMessage(error);
+      }
+    }
+    if (added.length > 0) broadcast();
+    if (missing.length > 0 && added.length === 0) return { status: 'failed', added, message: lastError };
+    return { status: 'ok', added };
+  };
+
+  const refillRemote = async (
+    config: EngineConfig,
+    sourceKey: SourceKey,
+    opts: { manual: boolean; target: number },
+  ): Promise<RefillResult> => {
+    const provider = deps.providers[config.source as RemoteSourceId];
+    if (!provider) return { status: 'failed', added: [], message: '该来源暂不可用' };
+    const snapshot = await db.run([STORE_STATE, STORE_META], 'readonly', async (tx) => ({
+      state: await loadState(tx),
+      metas: await loadMetas(tx),
+    }));
+
+    const failure = snapshot.state.failures[sourceKey];
+    if (!opts.manual && failure && now() - failure.lastAt < backoffMs(failure.count)) {
+      return { status: 'backoff', added: [], message: failure.message };
+    }
+
+    const queued = (snapshot.state.queues[sourceKey] ?? []).filter((id) => isUsable(snapshot.metas.get(id)));
+    const need = opts.target - queued.length;
+    if (need <= 0) return { status: 'full', added: [] };
+
+    const excludeIds = new Set(snapshot.metas.keys());
+    let candidates: RemoteCandidate[];
+    try {
+      candidates = await provider.listCandidates({
+        sourceKey,
+        query: config.query,
+        apiKey: config.apiKey,
+        excludeIds,
+        limit: need * 3,
+      });
+    } catch (error) {
+      const message = errorMessage(error);
+      await recordFailure(sourceKey, message);
+      return { status: 'failed', added: [], message };
+    }
+
+    const added: string[] = [];
+    let lastError: string | undefined;
+    for (const candidate of candidates) {
+      if (added.length >= need) break;
+      if (excludeIds.has(candidate.id)) continue;
+      excludeIds.add(candidate.id);
+      try {
+        const { blob, analysis } = await downloadCandidate(candidate);
+        const stored = await db.run(ALL_STORES, 'readwrite', async (tx) => {
+          if (await tx.get<WallpaperMeta>(STORE_META, candidate.id)) return false;
+          const meta: WallpaperMeta = {
+            id: candidate.id,
+            origin: candidate.source,
+            sourceKey,
+            title: candidate.title,
+            author: candidate.author,
+            copyright: candidate.copyright,
+            pageUrl: candidate.pageUrl,
+            downloadUrl: candidate.downloadUrl,
+            downloadLocation: candidate.downloadLocation,
+            width: analysis.width ?? candidate.width,
+            height: analysis.height ?? candidate.height,
+            bytes: blob.size,
+            mimeType: blob.type,
+            publishedAt: candidate.publishedAt,
+            addedAt: now(),
+            lastShownAt: 0,
+            favorite: false,
+            banned: false,
+            hasBlob: true,
+            avgColor: analysis.avgColor,
+            lumaCenter: analysis.lumaCenter,
+          };
+          await tx.put(STORE_META, meta);
+          await tx.put(STORE_BLOBS, blob, meta.id);
+          if (analysis.thumb) await tx.put(STORE_THUMBS, analysis.thumb, meta.id);
+          const state = await loadState(tx);
+          const metas = await loadMetas(tx);
+          state.queues[sourceKey] = insertIntoQueue(state.queues[sourceKey] ?? [], meta, metas);
+          await saveState(tx, state);
+          return true;
+        });
+        if (stored) added.push(candidate.id);
+      } catch (error) {
+        lastError = errorMessage(error);
+      }
+    }
+
+    if (added.length > 0) {
+      await clearFailure(sourceKey);
+      await collectGarbage();
+      broadcast();
+      return { status: 'ok', added };
+    }
+    if (candidates.length === 0) {
+      return { status: 'ok', added, message: '暂时没有新的壁纸' };
+    }
+    const message = lastError ?? '下载失败';
+    await recordFailure(sourceKey, message);
+    return { status: 'failed', added, message };
+  };
+
+  const refill: WallpaperEngine['refill'] = async (config, opts = {}) => {
+    const manual = opts.manual ?? false;
+    const target = opts.target ?? QUEUE_TARGET;
+    if (config.source === 'local') return { status: 'skipped', added: [] };
+
+    const result = await deps.withLock(REFILL_LOCK, !manual, () =>
+      config.source === 'favorites'
+        ? restoreMissingFavorites()
+        : refillRemote(config, sourceKeyOf(config), { manual, target }),
+    );
+    return result === LOCK_BUSY ? { status: 'busy', added: [] } : result;
+  };
+
+  // ----- public: showing ---------------------------------------------------
+
+  const resolveOnLoad: WallpaperEngine['resolveOnLoad'] = async (config, { isNewSession }) => {
+    const sourceKey = sourceKeyOf(config);
+    const id = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      const current = state.currentId ? metas.get(state.currentId) : undefined;
+      const currentUsable = isUsable(current);
+      const due = isRotationDue(config.rotation, {
+        now: now(),
+        lastRotatedAt: state.lastRotatedAt,
+        isNewSession,
+        hasCurrent: currentUsable,
+      });
+      const currentInPool = currentUsable && inPool(current, sourceKey);
+
+      if (!due && currentInPool) return state.currentId;
+
+      const next = pickNext(state, metas, sourceKey);
+      if (next) {
+        await setCurrent(tx, state, metas, next, 'rotate');
+        await saveState(tx, state);
+        return next;
+      }
+      if (currentUsable) return state.currentId;
+      const fallback = fallbackAny(metas);
+      if (fallback) {
+        await setCurrent(tx, state, metas, fallback, 'rotate');
+        await saveState(tx, state);
+      }
+      return fallback;
+    });
+    return loadDisplayed(id);
+  };
+
+  /** Tries to show the next image without network. */
+  const advanceLocally = (sourceKey: SourceKey, useForward: boolean) =>
+    db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      if (useForward) {
+        while (state.forward.length > 0) {
+          const id = state.forward.shift()!;
+          if (isUsable(metas.get(id)) && id !== state.currentId) {
+            await setCurrent(tx, state, metas, id, 'forward');
+            await saveState(tx, state);
+            return id;
+          }
+        }
+      }
+      const next = pickNext(state, metas, sourceKey);
+      if (next) {
+        await setCurrent(tx, state, metas, next, 'rotate');
+        await saveState(tx, state);
+        return next;
+      }
+      await saveState(tx, state);
+      return null;
+    });
+
+  const emptyPoolMessage = async (sourceKey: SourceKey): Promise<string> => {
+    const metas = await db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    const pool = metas.filter((meta) => isUsable(meta) && inPool(meta, sourceKey));
+    if (pool.length === 0) {
+      if (sourceKey === 'local') return '本地图库为空';
+      if (sourceKey === 'favorites') return '还没有收藏的壁纸';
+      return '没有可用的壁纸';
+    }
+    return '没有更多壁纸了';
+  };
+
+  const next: WallpaperEngine['next'] = async (config) => {
+    const sourceKey = sourceKeyOf(config);
+    let id = await advanceLocally(sourceKey, true);
+    if (!id) {
+      if (config.source === 'local' || config.source === 'favorites') {
+        throw new WallpaperError(await emptyPoolMessage(sourceKey));
+      }
+      const result = await refill(config, { manual: true, target: 1 });
+      id = await advanceLocally(sourceKey, false);
+      if (!id) throw new WallpaperError(result.message ?? (await emptyPoolMessage(sourceKey)));
+    }
+    broadcast();
+    void refill(config).catch(() => undefined);
+    return loadDisplayed(id);
+  };
+
+  const previous: WallpaperEngine['previous'] = async () => {
+    const id = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      while (state.back.length > 0) {
+        const candidate = state.back.shift()!;
+        if (isUsable(metas.get(candidate)) && candidate !== state.currentId) {
+          await setCurrent(tx, state, metas, candidate, 'back');
+          await saveState(tx, state);
+          return candidate;
+        }
+      }
+      await saveState(tx, state);
+      return null;
+    });
+    if (id) broadcast();
+    return loadDisplayed(id);
+  };
+
+  const showFromSource: WallpaperEngine['showFromSource'] = async (config) => {
+    const sourceKey = sourceKeyOf(config);
+    const pickInPool = () =>
+      db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+        const state = await loadState(tx);
+        const metas = await loadMetas(tx);
+        const current = state.currentId ? metas.get(state.currentId) : undefined;
+        if (isUsable(current) && inPool(current, sourceKey)) return state.currentId;
+        const nextId = pickNext(state, metas, sourceKey);
+        if (!nextId) return null;
+        await setCurrent(tx, state, metas, nextId, 'rotate');
+        await saveState(tx, state);
+        return nextId;
+      });
+
+    let id = await pickInPool();
+    if (!id && isRemoteSource(config.source)) {
+      await refill(config, { manual: true, target: 1 });
+      id = await pickInPool();
+    }
+    if (id) {
+      broadcast();
+      void refill(config).catch(() => undefined);
+    }
+    return loadDisplayed(id);
+  };
+
+  const show: WallpaperEngine['show'] = async (id) => {
+    const shown = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      if (!isUsable(metas.get(id))) return false;
+      if (state.currentId !== id) {
+        await setCurrent(tx, state, metas, id, 'rotate');
+        await saveState(tx, state);
+      }
+      return true;
+    });
+    if (shown) broadcast();
+    return shown ? loadDisplayed(id) : null;
+  };
+
+  const getState: WallpaperEngine['getState'] = () =>
+    db.run([STORE_STATE], 'readonly', (tx) => loadState(tx));
+
+  const getCurrent: WallpaperEngine['getCurrent'] = async () => loadDisplayed((await getState()).currentId);
+
+  // ----- public: library ---------------------------------------------------
+
+  const setFavorite: WallpaperEngine['setFavorite'] = async (id, favorite) => {
+    const meta = await db.run([STORE_META], 'readwrite', async (tx) => {
+      const existing = await tx.get<WallpaperMeta>(STORE_META, id);
+      if (!existing || existing.banned) return null;
+      const updated = { ...existing, favorite };
+      await tx.put(STORE_META, updated);
+      return updated;
+    });
+    if (meta) broadcast();
+    return meta;
+  };
+
+  const ban: WallpaperEngine['ban'] = async (id) => {
+    await db.run(ALL_STORES, 'readwrite', async (tx) => {
+      const existing = await tx.get<WallpaperMeta>(STORE_META, id);
+      const state = await loadState(tx);
+      if (existing) {
+        if (existing.origin === 'local') {
+          await tx.delete(STORE_META, id);
+        } else {
+          await tx.put(STORE_META, { ...existing, banned: true, favorite: false, hasBlob: false });
+        }
+      }
+      await deleteImageData(tx, id);
+      removeEverywhere(state, id);
+      if (state.currentId === id) state.currentId = null;
+      await saveState(tx, state);
+    });
+    broadcast();
+  };
+
+  const addLocalImages: WallpaperEngine['addLocalImages'] = async (files) => {
+    const added: WallpaperMeta[] = [];
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) throw new WallpaperError('只支持图片文件');
+      if (file.size > MAX_LOCAL_BYTES) throw new WallpaperError('图片不能超过 40MB');
+      const analysis = await deps.analyze(file);
+      const name = (file as Blob & { name?: string }).name;
+      const meta: WallpaperMeta = {
+        id: `local:${createId()}`,
+        origin: 'local',
+        sourceKey: 'local',
+        title: name ? name.replace(/\.[^.]+$/, '') : '本地图片',
+        width: analysis.width,
+        height: analysis.height,
+        bytes: file.size,
+        mimeType: file.type,
+        addedAt: now(),
+        lastShownAt: 0,
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+        avgColor: analysis.avgColor,
+        lumaCenter: analysis.lumaCenter,
+      };
+      // Store a plain Blob (File objects keep a name/lastModified we do not need).
+      const blob = new Blob([await file.arrayBuffer()], { type: file.type });
+      await db.run([STORE_META, STORE_BLOBS, STORE_THUMBS], 'readwrite', async (tx) => {
+        await tx.put(STORE_META, meta);
+        await tx.put(STORE_BLOBS, blob, meta.id);
+        if (analysis.thumb) await tx.put(STORE_THUMBS, analysis.thumb, meta.id);
+      });
+      added.push(meta);
+    }
+    if (added.length > 0) broadcast();
+    return added;
+  };
+
+  const remove: WallpaperEngine['remove'] = async (id, config) => {
+    const newCurrent = await db.run(ALL_STORES, 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      await tx.delete(STORE_META, id);
+      await deleteImageData(tx, id);
+      metas.delete(id);
+      removeEverywhere(state, id);
+      let replacement: string | null = null;
+      if (state.currentId === id) {
+        state.currentId = null;
+        if (config) {
+          replacement = pickNext(state, metas, sourceKeyOf(config)) ?? fallbackAny(metas);
+          if (replacement) await setCurrent(tx, state, metas, replacement, 'rotate');
+        }
+      }
+      await saveState(tx, state);
+      return replacement;
+    });
+    broadcast();
+    return loadDisplayed(newCurrent);
+  };
+
+  const list: WallpaperEngine['list'] = async (filter = {}) => {
+    const metas = await db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    const filtered = metas
+      .filter((meta) => !meta.banned)
+      .filter((meta) => (filter.favorite === undefined ? true : meta.favorite === filter.favorite))
+      .filter((meta) => (filter.origin ? meta.origin === filter.origin : true))
+      .filter((meta) => (filter.sourceKey ? inPool(meta, filter.sourceKey) : true))
+      .filter((meta) => (filter.recent ? meta.hasBlob && meta.lastShownAt > 0 : meta.hasBlob || meta.favorite))
+      .sort((a, b) => (filter.recent ? b.lastShownAt - a.lastShownAt : b.addedAt - a.addedAt));
+    return filter.limit !== undefined ? filtered.slice(0, Math.max(0, filter.limit)) : filtered;
+  };
+
+  const getBlob: WallpaperEngine['getBlob'] = (id) =>
+    db.run([STORE_BLOBS], 'readonly', async (tx) => (await tx.get<Blob>(STORE_BLOBS, id)) ?? null);
+
+  const getThumb: WallpaperEngine['getThumb'] = (id) =>
+    db.run([STORE_THUMBS], 'readonly', async (tx) => (await tx.get<Blob>(STORE_THUMBS, id)) ?? null);
+
+  const clearCache: WallpaperEngine['clearCache'] = async () => {
+    const removed = await db.run(ALL_STORES, 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      let count = 0;
+      for (const meta of metas.values()) {
+        if (meta.origin === 'local' || meta.favorite || meta.banned || meta.id === state.currentId) continue;
+        await tx.delete(STORE_META, meta.id);
+        await deleteImageData(tx, meta.id);
+        removeEverywhere(state, meta.id);
+        if (meta.hasBlob) count += 1;
+      }
+      state.failures = {};
+      await saveState(tx, state);
+      return count;
+    });
+    broadcast();
+    return removed;
+  };
+
+  const stats: WallpaperEngine['stats'] = () =>
+    db.run([STORE_META, STORE_STATE], 'readonly', async (tx) => {
+      const metas = await tx.getAll<WallpaperMeta>(STORE_META);
+      const state = await loadState(tx);
+      const stored = metas.filter((meta) => meta.hasBlob);
+      return {
+        count: stored.length,
+        bytes: stored.reduce((sum, meta) => sum + (meta.bytes ?? 0), 0),
+        failures: state.failures,
+      };
+    });
+
+  // ----- backup ------------------------------------------------------------
+
+  const exportForBackup: WallpaperEngine['exportForBackup'] = async () => {
+    const { metas, blobs } = await db.run([STORE_META, STORE_BLOBS], 'readonly', async (tx) => {
+      const all = await tx.getAll<WallpaperMeta>(STORE_META);
+      const localMetas = all.filter((meta) => meta.origin === 'local' && meta.hasBlob);
+      const localBlobs: (Blob | undefined)[] = [];
+      for (const meta of localMetas) localBlobs.push(await tx.get<Blob>(STORE_BLOBS, meta.id));
+      return { metas: all, blobs: localBlobs.map((blob, index) => ({ meta: localMetas[index], blob })) };
+    });
+
+    const local: WallpaperBackup['local'] = [];
+    for (const { meta, blob } of blobs) {
+      if (blob) local.push({ meta, dataUrl: await blobToDataUrl(blob) });
+    }
+    const favorites = metas.filter((meta) => meta.favorite && meta.origin !== 'local');
+    return { local, favorites };
+  };
+
+  const importFromBackup: WallpaperEngine['importFromBackup'] = async (backup, opts = {}) => {
+    if (opts.replace) {
+      await db.run(ALL_STORES, 'readwrite', async (tx) => {
+        const metas = await loadMetas(tx);
+        for (const meta of metas.values()) {
+          if (meta.origin === 'local') {
+            await tx.delete(STORE_META, meta.id);
+            await deleteImageData(tx, meta.id);
+          } else if (meta.favorite) {
+            await tx.put(STORE_META, { ...meta, favorite: false });
+          }
+        }
+        const state = await loadState(tx);
+        await saveState(tx, { ...createEmptyState(), failures: state.failures });
+      });
+    }
+    for (const entry of backup.local ?? []) {
+      const blob = dataUrlToBlob(entry.dataUrl);
+      const analysis = await deps.analyze(blob).catch(() => null);
+      await db.run([STORE_META, STORE_BLOBS, STORE_THUMBS], 'readwrite', async (tx) => {
+        const meta: WallpaperMeta = {
+          ...entry.meta,
+          origin: 'local',
+          sourceKey: 'local',
+          hasBlob: true,
+          banned: false,
+          bytes: blob.size,
+          mimeType: blob.type,
+          avgColor: analysis?.avgColor ?? entry.meta.avgColor,
+          lumaCenter: analysis?.lumaCenter ?? entry.meta.lumaCenter,
+        };
+        await tx.put(STORE_META, meta);
+        await tx.put(STORE_BLOBS, blob, meta.id);
+        if (analysis?.thumb) await tx.put(STORE_THUMBS, analysis.thumb, meta.id);
+      });
+    }
+
+    await db.run([STORE_META], 'readwrite', async (tx) => {
+      for (const favorite of backup.favorites ?? []) {
+        const existing = await tx.get<WallpaperMeta>(STORE_META, favorite.id);
+        if (existing) {
+          await tx.put(STORE_META, { ...existing, favorite: true, banned: false });
+        } else {
+          await tx.put(STORE_META, { ...favorite, favorite: true, banned: false, hasBlob: false });
+        }
+      }
+    });
+    broadcast();
+  };
+
+  const migrateLegacyLocalWallpaper: WallpaperEngine['migrateLegacyLocalWallpaper'] = async (blob) => {
+    if (!blob.type.startsWith('image/')) return null;
+    const [meta] = await addLocalImages([blob]);
+    return meta ?? null;
+  };
+
+  return {
+    resolveOnLoad,
+    next,
+    previous,
+    showFromSource,
+    show,
+    getCurrent,
+    getState,
+    setFavorite,
+    ban,
+    addLocalImages,
+    remove,
+    list,
+    getBlob,
+    getThumb,
+    refill,
+    clearCache,
+    stats,
+    exportForBackup,
+    importFromBackup,
+    migrateLegacyLocalWallpaper,
+  };
+};
+
+/** Default lock implementation using the Web Locks API (pages and service worker share it per origin). */
+export const webLocks: EngineDeps['withLock'] = async (name, ifAvailable, fn) => {
+  if (typeof navigator === 'undefined' || !navigator.locks) return fn();
+  return navigator.locks.request(name, { ifAvailable }, async (lock) => {
+    if (!lock) return LOCK_BUSY;
+    return fn();
+  });
+};

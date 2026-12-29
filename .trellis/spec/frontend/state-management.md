@@ -31,6 +31,19 @@ Keep these in `useLayoutStore()`:
 - `general`
 - shared UI flags such as `isSettingsOpen`, `isAddShortcutOpen`, `contextMenuTargetId`
 
+### Backup / restore contract
+
+Extension storage is bound to the extension ID, and an unpacked extension's ID changes when its folder moves, so user data must stay portable through `src/utils/backup.ts`:
+
+- Decision (user-confirmed, 2026-11-17): do not pin the extension ID with a manifest `key`. Changing the load path in Edge requires removing and re-adding the extension, and uninstall clears its storage anyway, so portability relies on backup export/import.
+
+- Backup format v2 covers the persisted envelope under `shining-layout-storage` (chrome.storage.local) plus `wallpaperLibrary` from the wallpaper engine (`src/wallpaper/engine.ts` `exportForBackup`): every local image as a data URL (its favorite flag lives in its meta) and remote favorites as metadata only (re-downloaded after restore). Downloaded remote wallpapers, provider caches/cursors and the Unsplash rate ledger are not user data and are not backed up. v1 files (`localWallpaper: {type, dataUrl}`) still import.
+- Import replaces, not merges: `importFromBackup(lib, { replace: true })` deletes existing local images, unmarks existing favorites and resets current/history/queues before writing the backup.
+- When a new field is added to the persist `partialize`, it is included in backups automatically; a field that must not travel across installs has to be stripped explicitly in `createBackup`.
+- When data lives outside these two keys (new storage key, new IndexedDB entry), extend `createBackup` / `restoreBackup` in the same change, or that data will not survive a reinstall.
+- Restore keeps the backed-up persist `version` so `migrate` upgrades older backups; restore writes storage, flushes the debounced storage adapter (`flushPending`) and then reloads the page instead of mutating the live store.
+- The persist `merge` re-runs `migrateLayoutState` on every load, so a partial or hand-edited state is normalized before components read it. Persisted settings: `pages`, `currentPage`, `general`, `wallpaper` (incl. `unsplashKey`), `appearance`, `widgets` (v4, see `src/store/migrations.ts`).
+
 ### Local component state
 
 Keep these inside components with `useState()`:

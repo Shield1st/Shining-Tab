@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "id": 1808926,
+      "name": "杭州",
+      "latitude": 30.29365,
+      "longitude": 120.16142,
+      "country": "中国",
+      "admin1": "浙江省"
+    },
+    {
+      "id": 1808930,
+      "name": "杭州市",
+      "latitude": 30.29365,
+      "longitude": 120.16142,
+      "country": "中国",
+      "admin1": "浙江省"
+    }
+  ]
+}

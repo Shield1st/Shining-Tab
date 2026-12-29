@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, MapPin } from 'lucide-react';
+import { useLayoutStore } from '../../store/layoutStore';
+import { HintText } from './ui/HintText';
+import { SettingsBlock } from './ui/SettingsBlock';
+import { SettingsCard } from './ui/SettingsCard';
+import { SettingsRow } from './ui/SettingsRow';
+import { SettingsSection } from './ui/SettingsSection';
+import { Switch } from './ui/Switch';
+import { inputClass } from './ui/styles';
+
+interface GeocodeResult {
+  name: string;
+  latitude: number;
+  longitude: number;
+  admin1?: string;
+  country?: string;
+}
+
+function CitySearch() {
+  const weather = useLayoutStore((state) => state.widgets.weather);
+  const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timerRef.current);
+      controllerRef.current?.abort();
+    },
+    [],
+  );
+
+  const search = (value: string) => {
+    window.clearTimeout(timerRef.current);
+    controllerRef.current?.abort();
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+      setResults([]);
+      setLoading(false);
+      setFailed(false);
+      return;
+    }
+
+    setLoading(true);
+    setFailed(false);
+
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    timerRef.current = window.setTimeout(() => {
+      const params = new URLSearchParams({ name: trimmed, count: '8', language: 'zh' });
+      fetch(`https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`, {
+        signal: controller.signal,
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error(`地理编码失败 (${response.status})`);
+          return response.json() as Promise<{ results?: GeocodeResult[] }>;
+        })
+        .then((data) => {
+          setResults(Array.isArray(data.results) ? data.results : []);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setResults([]);
+          setLoading(false);
+          setFailed(true);
+        });
+    }, 300);
+  };
+
+  const selectCity = (result: GeocodeResult) => {
+    setWidgetSettings({
+      weather: {
+        city: {
+          name: result.name,
+          latitude: result.latitude,
+          longitude: result.longitude,
+          admin: result.admin1,
+          country: result.country,
+        },
+      },
+    });
+  };
+
+  return (
+    <SettingsCard>
+      <SettingsBlock
+        label={
+          <span className="flex items-center gap-2">
+            <MapPin size={16} className="shrink-0 text-zinc-400" />
+            <span className="truncate">当前：{weather.city?.name ?? '未选择'}</span>
+          </span>
+        }
+        hint={loading ? '搜索中…' : undefined}
+        footer={
+          <>
+            {failed && <HintText spaced tone="warning">搜索失败，请重试</HintText>}
+            {results.length > 0 && (
+              <div className="max-h-56 space-y-1 overflow-y-auto">
+                {results.map((result, index) => (
+                  <button
+                    key={`${result.name}-${result.latitude}-${result.longitude}`}
+                    type="button"
+                    data-testid={`weather-city-result-${index}`}
+                    onClick={() => selectCity(result)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-zinc-700 transition-colors hover:bg-white dark:text-zinc-200 dark:hover:bg-white/10"
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {[result.name, result.admin1, result.country].filter(Boolean).join(' · ')}
+                    </span>
+                    {weather.city?.latitude === result.latitude &&
+                      weather.city.longitude === result.longitude && <Check size={14} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        }
+      >
+        <input
+          data-testid="weather-city-input"
+          type="text"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            search(event.target.value);
+          }}
+          placeholder="搜索城市，例如 杭州"
+          className={inputClass}
+        />
+      </SettingsBlock>
+    </SettingsCard>
+  );
+}
+
+/** DESIGN §10.6: clock switches and weather city. */
+export function WidgetsTab() {
+  const clock = useLayoutStore((state) => state.widgets.clock);
+  const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection title="时钟" testId="settings-section-clock">
+        <SettingsRow
+          label="24 小时制"
+          htmlFor="clock-hour24"
+          control={
+            <Switch
+              id="clock-hour24"
+              checked={clock.hour24}
+              onChange={(hour24) => setWidgetSettings({ clock: { hour24 } })}
+            />
+          }
+        />
+        <SettingsRow
+          label="显示秒"
+          htmlFor="clock-show-seconds"
+          control={
+            <Switch
+              id="clock-show-seconds"
+              checked={clock.showSeconds}
+              onChange={(showSeconds) => setWidgetSettings({ clock: { showSeconds } })}
+            />
+          }
+        />
+        <SettingsRow
+          label="显示农历"
+          htmlFor="clock-show-lunar"
+          control={
+            <Switch
+              id="clock-show-lunar"
+              checked={clock.showLunar}
+              onChange={(showLunar) => setWidgetSettings({ clock: { showLunar } })}
+            />
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection title="天气" testId="settings-section-weather">
+        <CitySearch />
+      </SettingsSection>
+    </div>
+  );
+}

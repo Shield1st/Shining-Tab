@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --icon-size: 48px;
+  --icon-radius: 12px;
+  --label-size: 12.5px;
+  --label-max: 96px;
+}
+
 @theme {
   --font-sans: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -12,7 +21,7 @@
   }
 
   body {
-    @apply bg-[#f0f4f8] text-zinc-800 overflow-hidden h-screen w-screen;
+    @apply text-zinc-800 overflow-hidden h-screen w-screen;
   }
 
   /* Custom Scrollbar */
@@ -62,4 +71,61 @@
     transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
     transition-duration: 300ms;
   }
+}
+
+
+/* The wallpaper layer paints the background; keep the canvas transparent so the
+   first-paint color from the hint is never covered by an opaque body. */
+html,
+body {
+  background-color: transparent;
+}
+
+/* Static tone variables for the first paint (main.tsx sets data-tone before React hydrates).
+   useTone() still writes the same values inline when the wallpaper/appearance changes. */
+html[data-tone="light"] {
+  --fg: #ffffff;
+  --fg-muted: rgba(255, 255, 255, 0.78);
+  --text-halo: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 6px rgba(0, 0, 0, 0.35), 0 0 14px rgba(0, 0, 0, 0.2);
+}
+
+html[data-tone="dark"] {
+  --fg: #18181b;
+  --fg-muted: rgba(24, 24, 27, 0.7);
+  --text-halo: 0 0 2px rgba(255, 255, 255, 0.9), 0 0 8px rgba(255, 255, 255, 0.7), 0 0 16px rgba(255, 255, 255, 0.4);
+}
+
+.shining-label {
+  display: block;
+  max-width: var(--label-max);
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  text-shadow: var(--text-halo);
+  white-space: nowrap;
+  font-size: var(--label-size, 12.5px);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+html[data-label-pill="true"] .shining-label {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  text-shadow: none;
+}
+
+@keyframes wallpaper-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.wallpaper-fade-in {
+  animation: wallpaper-fade-in 300ms ease-out both;
 }

@@ -1,6 +1,7 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, type CSSProperties } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { createPortal } from 'react-dom'
-import { Responsive, WidthProvider, type Layout } from 'react-grid-layout'
+import GridLayout, { type Layout } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
 import clsx from 'clsx'
@@ -9,23 +10,16 @@ import {
   type FolderShortcutItem,
   type LayoutItem,
 } from '../store/layoutStore'
+import { DEFAULT_ITEM_SIZES } from '../store/migrations'
+import { useGridMetrics } from './gridMetrics'
+import { GRID_COLS, GRID_ROWS } from './placement'
 import { WidgetContainer } from '../components/WidgetContainer'
-import { SearchWidget } from '../widgets/SearchWidget'
-import { ClockWidget } from '../widgets/ClockWidget'
+import { SearchWidget } from '../widgets/search/SearchWidget'
+import { ClockWidget } from '../widgets/clock/ClockWidget'
 import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
-import { WeatherWidget } from '../widgets/WeatherWidget'
+import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
-
-const ResponsiveGridLayout = WidthProvider(Responsive)
-
-const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
-  clock: { w: 2, h: 2 },
-  weather: { w: 2, h: 2 },
-  search: { w: 6, h: 1 },
-  shortcut: { w: 1, h: 1 },
-  folder: { w: 1, h: 1 },
-}
 
 const MERGE_ZONE_PADDING = 18
 const MERGE_ZONE_STICKY_PADDING = 30
@@ -242,8 +236,16 @@ function buildMergePreviewPayload(
 }
 
 export function GridWrapper() {
-  const { pages, currentPage, updateLayout, isEditMode, mergeItemsIntoFolder, getVisibleLayout } =
-    useLayoutStore()
+  const { pages, currentPage, isEditMode, updateLayout, mergeItemsIntoFolder } = useLayoutStore(
+    useShallow((state) => ({
+      pages: state.pages,
+      currentPage: state.currentPage,
+      isEditMode: state.isEditMode,
+      updateLayout: state.updateLayout,
+      mergeItemsIntoFolder: state.mergeItemsIntoFolder,
+    })),
+  )
+  const metrics = useGridMetrics()
   const [visible, setVisible] = useState(false)
   const [animationsEnabled, setAnimationsEnabled] = useState(false)
   const [mergePreview, setMergePreview] = useState<MergePreviewState | null>(null)
@@ -293,7 +295,7 @@ export function GridWrapper() {
     }
   }, [pages.length, currentPage, isEditMode])
 
-  const visibleLayout = getVisibleLayout()
+  const visibleLayout = useLayoutStore(useShallow((state) => state.getVisibleLayout()))
   const activeMergePreview = isEditMode ? mergePreview : null
   const mergePreviewPayload =
     activeMergePreview?.targetId && activeMergePreview.targetRect
@@ -307,7 +309,7 @@ export function GridWrapper() {
   const rglLayout = useMemo(
     () =>
       visibleLayout.map((item) => {
-        const defaults = DEFAULT_SIZES[item.type] || { w: 2, h: 2 }
+        const defaults = DEFAULT_ITEM_SIZES[item.type] || { w: 2, h: 2 }
         return {
           ...item,
           w: item.w || defaults.w,
@@ -318,14 +320,14 @@ export function GridWrapper() {
     [visibleLayout],
   )
 
-  const layouts = useMemo(
-    () => ({
-      lg: rglLayout,
-      md: rglLayout,
-      sm: rglLayout,
-    }),
-    [rglLayout],
-  )
+  const gridStyle = {
+    width: metrics.width,
+    paddingTop: metrics.top,
+    '--icon-size': `${metrics.iconPx}px`,
+    '--icon-radius': `${Math.round(metrics.iconPx * 0.24)}px`,
+    '--label-size': `${metrics.labelPx}px`,
+    '--label-max': `${metrics.S + metrics.gap}px`,
+  } as CSSProperties
 
   const handleLayoutChange = (currentLayout: Layout[]) => {
     if (!isEditMode) return
@@ -465,61 +467,71 @@ export function GridWrapper() {
         animationsEnabled && 'app-loaded',
       )}
     >
-      <ResponsiveGridLayout
-        className={clsx('layout', !animationsEnabled && 'disable-transitions')}
-        layouts={layouts}
-        breakpoints={{ lg: 900, md: 800, sm: 768, xs: 480, xxs: 0 }}
-        cols={{ lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }}
-        rowHeight={70}
-        maxRows={8}
-        isDraggable={isEditMode}
-        isResizable={false}
-        onLayoutChange={handleLayoutChange}
-        onDragStart={handleDragStart}
-        onDrag={handleDrag}
-        onDragStop={handleDragStop}
-        margin={[20, 20]}
-        draggableCancel=".no-drag"
-        compactType={null}
-        preventCollision={true}
-        useCSSTransforms={true}
-      >
-        {visibleLayout.map((item) => {
-          const isTransparent =
-            item.type === 'shortcut' || item.type === 'folder' || item.type === 'search'
-          const isShortcutLike = item.type === 'shortcut' || item.type === 'folder'
+      <div className="mx-auto" style={gridStyle}>
+        <GridLayout
+          className={clsx('layout', !animationsEnabled && 'disable-transitions')}
+          layout={rglLayout}
+          width={metrics.width}
+          cols={GRID_COLS}
+          rowHeight={metrics.S}
+          margin={[metrics.gap, metrics.gap]}
+          containerPadding={[0, 0]}
+          maxRows={GRID_ROWS}
+          isDraggable={isEditMode}
+          isResizable={false}
+          onLayoutChange={handleLayoutChange}
+          onDragStart={handleDragStart}
+          onDrag={handleDrag}
+          onDragStop={handleDragStop}
+          draggableCancel=".no-drag"
+          compactType={null}
+          preventCollision={true}
+          useCSSTransforms={true}
+        >
+          {visibleLayout.map((item) => {
+            const isTransparent =
+              item.type === 'shortcut' ||
+              item.type === 'folder' ||
+              item.type === 'search' ||
+              item.type === 'clock' ||
+              item.type === 'weather'
+            const isShortcutLike = item.type === 'shortcut' || item.type === 'folder'
 
-          return (
-            <div
-              key={item.i}
-              data-shortcut-drop-target={isShortcutLike ? item.i : undefined}
-              className={clsx(
-                'relative',
-                isShortcutLike && 'z-10',
-                !item.pinned && 'fade-in-widget',
-              )}
-            >
-              <WidgetContainer
-                id={item.i}
-                pinned={item.pinned}
+            return (
+              <div
+                key={item.i}
+                data-widget-id={item.i}
+                data-widget-type={item.type}
+                data-shortcut-drop-target={isShortcutLike ? item.i : undefined}
                 className={clsx(
-                  item.type === 'weather' && '!backdrop-blur-none',
-                  isTransparent &&
-                    '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
-                  isShortcutLike && '!overflow-visible',
+                  'relative',
+                  isShortcutLike && 'z-10',
+                  item.type === 'search' && 'z-30',
+                  !item.pinned && 'fade-in-widget',
                 )}
-                contentClassName={
-                  isShortcutLike || isTransparent
-                    ? 'overflow-visible'
-                    : 'overflow-hidden rounded-[2rem]'
-                }
               >
-                {renderWidgetContent(item)}
-              </WidgetContainer>
-            </div>
-          )
-        })}
-      </ResponsiveGridLayout>
+                <WidgetContainer
+                  id={item.i}
+                  type={item.type}
+                  pinned={item.pinned}
+                  className={clsx(
+                    isTransparent &&
+                      '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
+                    isShortcutLike && '!overflow-visible',
+                  )}
+                  contentClassName={
+                    isShortcutLike || isTransparent
+                      ? 'overflow-visible'
+                      : 'overflow-hidden rounded-[2rem]'
+                  }
+                >
+                  {renderWidgetContent(item)}
+                </WidgetContainer>
+              </div>
+            )
+          })}
+        </GridLayout>
+      </div>
 
       {mergePreviewPayload &&
         activeMergePreview?.targetRect &&

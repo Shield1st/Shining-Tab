@@ -1,0 +1,422 @@
+/**
+ * Persisted-state migrations for `shining-layout-storage`.
+ * CORE MODULE (docs/redesign/DESIGN.md §8.4, §9): a bug here loses user data. omp must not modify.
+ */
+import { DEFAULT_COLOR_PRESET_ID, LEGACY_PRESET_MAP } from '../wallpaper/colorPresets';
+import { repairPages, type PlacedItem } from '../layout/placement';
+import type { RotationMode, WallpaperSourceId } from '../wallpaper/types';
+import {
+  DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+  isSearchEngineId,
+  type SearchEngineId,
+} from '../utils/searchEngine';
+
+export const PERSIST_VERSION = 5;
+/** v5 widened the grid from 12 to 16 columns; older layouts are shifted right to stay centred. */
+export const V5_COLUMN_SHIFT = 2;
+
+export type WallhavenTopicId = 'landscape' | 'nature' | 'city' | 'space' | 'minimal' | 'photography' | 'custom';
+
+export const WALLHAVEN_TOPICS: { id: WallhavenTopicId; name: string; query: string }[] = [
+  { id: 'landscape', name: '风景', query: 'landscape' },
+  { id: 'nature', name: '自然', query: 'nature' },
+  { id: 'city', name: '城市', query: 'city' },
+  { id: 'space', name: '星空', query: 'space' },
+  { id: 'minimal', name: '极简', query: 'minimalism' },
+  { id: 'photography', name: '摄影', query: 'photography' },
+  { id: 'custom', name: '自定义', query: '' },
+];
+
+export type UnsplashOrder = 'popular' | 'latest';
+export type WallhavenRange = '1w' | '1M' | '1y';
+
+/** Unsplash official topics (slug → name), DESIGN §12.1. 'custom' = keyword search. */
+export const UNSPLASH_TOPICS: { id: string; name: string }[] = [
+  { id: 'wallpapers', name: '壁纸' },
+  { id: 'nature', name: '自然' },
+  { id: 'travel', name: '旅行' },
+  { id: 'architecture-interior', name: '建筑' },
+  { id: 'textures-patterns', name: '纹理' },
+  { id: 'film', name: '胶片' },
+  { id: '3d-renders', name: '3D' },
+  { id: 'street-photography', name: '街拍' },
+  { id: 'custom', name: '自定义' },
+];
+
+/** Bing markets, DESIGN §13.2. */
+export const BING_MARKETS: { id: string; name: string }[] = [
+  { id: 'zh-CN', name: '中国' },
+  { id: 'en-US', name: '美国' },
+  { id: 'en-GB', name: '英国' },
+  { id: 'ja-JP', name: '日本' },
+  { id: 'de-DE', name: '德国' },
+  { id: 'fr-FR', name: '法国' },
+  { id: 'en-AU', name: '澳大利亚' },
+];
+
+export interface WallpaperSettings {
+  source: WallpaperSourceId;
+  rotation: RotationMode;
+  /** "固定这张": auto rotation suspended (DESIGN §12.2). */
+  paused: boolean;
+  bingMarket: string;
+  unsplashKey: string;
+  unsplashTopic: string;
+  unsplashCustom: string;
+  unsplashOrder: UnsplashOrder;
+  wallhavenTopic: WallhavenTopicId;
+  wallhavenCustom: string;
+  wallhavenRange: WallhavenRange;
+  colorId: string;
+  /** '' = not using a custom color */
+  customColor: string;
+  /** 0–60 (%) */
+  dim: number;
+  /** 0–20 (px) */
+  blur: number;
+}
+
+export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
+export type IconSize = 'sm' | 'md' | 'lg';
+
+export interface AppearanceSettings {
+  labelStyle: LabelStyle;
+  showLabels: boolean;
+  iconSize: IconSize;
+}
+
+export interface GeneralConfig {
+  searchEngine: SearchEngineId;
+  customSearchTemplate: string;
+  openInNewTab: boolean;
+}
+
+export interface WeatherCity {
+  name: string;
+  latitude: number;
+  longitude: number;
+  admin?: string;
+  country?: string;
+}
+
+export interface WidgetSettings {
+  clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  /**
+   * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
+   * `locationMode` is always 'city'; no city → the widget asks the user to set one.
+   * The weather widget has a single minimal style (text on the wallpaper like the clock); the
+   * gradient-card style was removed at the user's request (2026-11-17).
+   */
+  weather: { locationMode: 'city'; city: WeatherCity | null };
+  search: { suggest: boolean };
+}
+
+export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
+  clock: { hour24: true, showSeconds: false, showLunar: true },
+  weather: { locationMode: 'city', city: null },
+  search: { suggest: true },
+};
+
+/** Default footprint per widget type (grid cells). */
+export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
+  clock: { w: 2, h: 2 },
+  weather: { w: 2, h: 2 },
+  search: { w: 8, h: 1 },
+  shortcut: { w: 1, h: 1 },
+  folder: { w: 1, h: 1 },
+};
+
+export const DEFAULT_WALLPAPER_SETTINGS: WallpaperSettings = {
+  source: 'bing',
+  rotation: 'session',
+  paused: false,
+  bingMarket: 'zh-CN',
+  unsplashKey: '',
+  unsplashTopic: 'wallpapers',
+  unsplashCustom: '',
+  unsplashOrder: 'popular',
+  wallhavenTopic: 'landscape',
+  wallhavenCustom: '',
+  wallhavenRange: '1M',
+  colorId: DEFAULT_COLOR_PRESET_ID,
+  customColor: '',
+  dim: 15,
+  blur: 0,
+};
+
+export const DEFAULT_APPEARANCE: AppearanceSettings = {
+  labelStyle: 'auto',
+  showLabels: true,
+  iconSize: 'md',
+};
+
+export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
+  searchEngine: 'google',
+  customSearchTemplate: DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+  openInNewTab: true,
+};
+
+/** Resolves the Wallhaven search keyword for the settings (custom keyword falls back to landscape). */
+export const resolveWallhavenQuery = (settings: Pick<WallpaperSettings, 'wallhavenTopic' | 'wallhavenCustom'>) => {
+  if (settings.wallhavenTopic === 'custom') return settings.wallhavenCustom.trim() || 'landscape';
+  return WALLHAVEN_TOPICS.find((topic) => topic.id === settings.wallhavenTopic)?.query ?? 'landscape';
+};
+
+/**
+ * Provider query string for the engine (DESIGN §12.4, §13.5). Pipes in keywords are replaced by spaces.
+ * - bing: '<market>'
+ * - unsplash: 'topic:<slug>|<order>' or 'search:<keyword>' (custom topic; empty keyword → wallpapers topic)
+ * - wallhaven: '<keyword>|<range>'
+ * - other sources: ''
+ */
+export const resolveEngineQuery = (settings: WallpaperSettings): string => {
+  const clean = (value: string) => value.replace(/\|/g, ' ').trim();
+  switch (settings.source) {
+    case 'bing':
+      return settings.bingMarket;
+    case 'unsplash': {
+      if (settings.unsplashTopic === 'custom' && clean(settings.unsplashCustom)) {
+        return `search:${clean(settings.unsplashCustom)}`;
+      }
+      const topic = settings.unsplashTopic === 'custom' ? 'wallpapers' : settings.unsplashTopic;
+      return `topic:${topic}|${settings.unsplashOrder}`;
+    }
+    case 'wallhaven':
+      return `${clean(resolveWallhavenQuery(settings))}|${settings.wallhavenRange}`;
+    default:
+      return '';
+  }
+};
+
+// ---------------------------------------------------------------------------
+
+type Rec = Record<string, unknown>;
+const isRecord = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const TRANSIENT_KEYS = [
+  'isEditMode',
+  'isSettingsOpen',
+  'isAddShortcutOpen',
+  'isDeletePageDialogOpen',
+  'contextMenuTarget',
+  'editingWidgetId',
+  'editingFolderShortcut',
+  'pendingAddPosition',
+  'pendingShortcutData',
+  'openFolderId',
+  'draggingFolderShortcut',
+  'hasHydrated',
+];
+
+const REMOVED_KEYS = ['bingCache', 'unsplashCache', 'unsplashHistory', 'layout'];
+
+const ROTATIONS: RotationMode[] = ['tab', 'session', 'hourly', 'daily', 'manual'];
+const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorites', 'local', 'color'];
+const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
+const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
+
+const clampNumber = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+
+const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+
+const migrateGeneral = (raw: unknown): GeneralConfig => {
+  const general = isRecord(raw) ? raw : {};
+  return {
+    searchEngine:
+      typeof general.searchEngine === 'string' && isSearchEngineId(general.searchEngine)
+        ? general.searchEngine
+        : DEFAULT_GENERAL_CONFIG.searchEngine,
+    customSearchTemplate:
+      typeof general.customSearchTemplate === 'string'
+        ? general.customSearchTemplate
+        : DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+    openInNewTab:
+      typeof general.openInNewTab === 'boolean' ? general.openInNewTab : DEFAULT_GENERAL_CONFIG.openInNewTab,
+  };
+};
+
+/** v3 `wallpaper` ({mode, presetId, ...}) or partial v4 object → complete v4 settings. */
+export const migrateWallpaper = (raw: unknown): WallpaperSettings => {
+  const wallpaper = isRecord(raw) ? raw : {};
+
+  if (typeof wallpaper.mode === 'string' && wallpaper.source === undefined) {
+    const base = { ...DEFAULT_WALLPAPER_SETTINGS };
+    switch (wallpaper.mode) {
+      case 'bing':
+        return { ...base, source: 'bing' };
+      case 'unsplash':
+        return { ...base, source: 'wallhaven', wallhavenTopic: 'landscape' };
+      case 'local':
+        return { ...base, source: 'local' };
+      case 'preset':
+        return {
+          ...base,
+          source: 'color',
+          colorId: LEGACY_PRESET_MAP[String(wallpaper.presetId)] ?? DEFAULT_COLOR_PRESET_ID,
+        };
+      default:
+        return base;
+    }
+  }
+
+  const str = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback);
+  return {
+    source: pick(wallpaper.source, SOURCES, DEFAULT_WALLPAPER_SETTINGS.source),
+    rotation: pick(wallpaper.rotation, ROTATIONS, DEFAULT_WALLPAPER_SETTINGS.rotation),
+    paused: typeof wallpaper.paused === 'boolean' ? wallpaper.paused : false,
+    bingMarket: pick(
+      wallpaper.bingMarket,
+      BING_MARKETS.map((market) => market.id),
+      DEFAULT_WALLPAPER_SETTINGS.bingMarket,
+    ),
+    unsplashKey: str(wallpaper.unsplashKey, '').trim(),
+    unsplashTopic: pick(
+      wallpaper.unsplashTopic,
+      UNSPLASH_TOPICS.map((topic) => topic.id),
+      DEFAULT_WALLPAPER_SETTINGS.unsplashTopic,
+    ),
+    unsplashCustom: str(wallpaper.unsplashCustom, ''),
+    unsplashOrder: pick(wallpaper.unsplashOrder, ['popular', 'latest'] as const, 'popular'),
+    wallhavenRange: pick(wallpaper.wallhavenRange, ['1w', '1M', '1y'] as const, '1M'),
+    wallhavenTopic: pick(
+      wallpaper.wallhavenTopic,
+      WALLHAVEN_TOPICS.map((topic) => topic.id),
+      DEFAULT_WALLPAPER_SETTINGS.wallhavenTopic,
+    ),
+    wallhavenCustom: typeof wallpaper.wallhavenCustom === 'string' ? wallpaper.wallhavenCustom : '',
+    colorId: typeof wallpaper.colorId === 'string' ? wallpaper.colorId : DEFAULT_COLOR_PRESET_ID,
+    customColor:
+      typeof wallpaper.customColor === 'string' && /^#[0-9a-f]{6}$/i.test(wallpaper.customColor)
+        ? wallpaper.customColor
+        : '',
+    dim: clampNumber(wallpaper.dim, 0, 60, DEFAULT_WALLPAPER_SETTINGS.dim),
+    blur: clampNumber(wallpaper.blur, 0, 20, DEFAULT_WALLPAPER_SETTINGS.blur),
+  };
+};
+
+export const migrateAppearance = (raw: unknown): AppearanceSettings => {
+  const appearance = isRecord(raw) ? raw : {};
+  return {
+    labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
+    showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
+    iconSize: pick(appearance.iconSize, ICON_SIZES, DEFAULT_APPEARANCE.iconSize),
+  };
+};
+
+const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
+
+export const migrateWidgets = (raw: unknown): WidgetSettings => {
+  const widgets = isRecord(raw) ? raw : {};
+  const clock = isRecord(widgets.clock) ? widgets.clock : {};
+  const weather = isRecord(widgets.weather) ? widgets.weather : {};
+  const search = isRecord(widgets.search) ? widgets.search : {};
+  const city = isRecord(weather.city) ? weather.city : null;
+  const validCity =
+    city &&
+    typeof city.name === 'string' &&
+    typeof city.latitude === 'number' &&
+    typeof city.longitude === 'number'
+      ? {
+          name: city.name,
+          latitude: city.latitude,
+          longitude: city.longitude,
+          admin: typeof city.admin === 'string' ? city.admin : undefined,
+          country: typeof city.country === 'string' ? city.country : undefined,
+        }
+      : null;
+  return {
+    clock: {
+      hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
+      showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
+      showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+    },
+    weather: {
+      locationMode: 'city',
+      city: validCity,
+    },
+    search: { suggest: bool(search.suggest, DEFAULT_WIDGET_SETTINGS.search.suggest) },
+  };
+};
+
+/** Fills missing sizes from DEFAULT_ITEM_SIZES and repairs overlaps / out-of-grid items. */
+export const normalizePages = (pages: unknown[]): unknown[][] => {
+  const typed = pages.map((page) =>
+    (Array.isArray(page) ? page : []).filter(isRecord).map((item) => {
+      const defaults = DEFAULT_ITEM_SIZES[String(item.type)] ?? { w: 2, h: 2 };
+      // v0.2 weather "forecast" was 3×2; v0.3 forecast is 4×2 (repairPages moves it if it now collides).
+      const data = isRecord(item.data) ? item.data : null;
+      if (item.type === 'weather' && data?.variant === 'forecast' && item.w === 3 && item.h === 2) {
+        return { ...item, i: String(item.i), x: typeof item.x === 'number' ? item.x : 0, y: typeof item.y === 'number' ? item.y : 0, w: 4, h: 2 } as PlacedItem & Rec;
+      }
+      return {
+        ...item,
+        i: String(item.i),
+        x: typeof item.x === 'number' ? item.x : 0,
+        y: typeof item.y === 'number' ? item.y : 0,
+        w: typeof item.w === 'number' && item.w > 0 ? item.w : defaults.w,
+        h: typeof item.h === 'number' && item.h > 0 ? item.h : defaults.h,
+      } as PlacedItem & Rec;
+    }),
+  );
+  return repairPages(typed);
+};
+
+/** Search widths (DESIGN §10.5 revised): short 6 / default 8 / long 10 columns. */
+export const SEARCH_VARIANT_WIDTHS: Record<string, number> = { short: 6, default: 8, long: 10 };
+
+const inferSearchVariant = (w: number): string => (w <= 6 ? 'short' : w <= 8 ? 'default' : 'long');
+
+/** v<5 → v5: shift every item right by V5_COLUMN_SHIFT and give search widgets an explicit width variant. */
+const upgradeToV5Pages = (pages: unknown[]): unknown[] =>
+  pages.map((page) =>
+    (Array.isArray(page) ? page : []).map((item) => {
+      if (!isRecord(item)) return item;
+      const next: Rec = { ...item, x: (typeof item.x === 'number' ? item.x : 0) + V5_COLUMN_SHIFT };
+      if (item.type === 'search') {
+        const data = isRecord(item.data) ? item.data : {};
+        if (typeof data.variant !== 'string') {
+          const w = typeof item.w === 'number' && item.w > 0 ? item.w : 6;
+          next.data = { ...data, variant: inferSearchVariant(w) };
+        }
+      }
+      return next;
+    }),
+  );
+
+/**
+ * zustand persist `migrate`. Accepts any older version (0–3) and returns the v4 persisted shape.
+ * Pages are preserved item-for-item (v1 `layout` is converted to a single page).
+ */
+export const migrateLayoutState = (persisted: unknown, version: number): Rec => {
+  const state: Rec = isRecord(persisted) ? { ...persisted } : {};
+
+  let pages = state.pages;
+  if (!Array.isArray(pages) && Array.isArray(state.layout)) {
+    pages = [
+      (state.layout as Rec[]).map((item) => ({
+        ...item,
+        pinned: ['clock', 'search', 'weather'].includes(String(item.type)),
+      })),
+    ];
+  }
+
+  for (const key of [...TRANSIENT_KEYS, ...REMOVED_KEYS]) delete state[key];
+
+  const result: Rec = {
+    ...state,
+    general: migrateGeneral(state.general),
+    wallpaper: migrateWallpaper(state.wallpaper),
+    appearance: migrateAppearance(state.appearance),
+    widgets: migrateWidgets(state.widgets),
+  };
+  if (Array.isArray(pages)) {
+    const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;
+    const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [];
+    result.pages = normalized;
+    const currentPage = typeof state.currentPage === 'number' ? state.currentPage : 0;
+    result.currentPage = Math.min(Math.max(0, currentPage), Math.max(0, normalized.length - 1));
+  }
+  return result;
+};

@@ -128,6 +128,26 @@ Visual conventions already present across the repo:
 
 When a widget should be visually transparent, the current pattern is to override the shared shell from `GridWrapper` by passing `className` / `contentClassName` into `WidgetContainer`.
 
+### Convention: Settings drawer spacing comes only from shared primitives
+
+`src/components/settings/ui/` holds the settings layout primitives:
+
+- `SettingsSection` — 13px section heading, 12px to its first control; sections are 24px apart
+- `SettingsRow` — label + control on one line, min-height 36px
+- `SettingsBlock` — label above control (8px), optional hint 6px under it
+- `SegmentedControl` — track-style control for 2–4 exclusive options (32px track, 36px for the tab labels, 3px padding, 10px / 7px radii, selected segment white or zinc-700, never the accent colour)
+- `ChipGroup` — wrapping pills for more than four options (32px tall, 10px radius, 12px horizontal padding, 8px gaps, indigo-500 selected)
+- `StatusRow` — one-line status text with an optional 24px-tall / 8px-radius trailing action
+- `HintText` — 12px zinc-500 explanatory text
+- `SettingsCard` — card-like container, 12px from neighbours
+
+Rules:
+
+- Settings tabs (`WallpaperTab`, `AppearanceTab`, `WidgetsTab`, `SearchTab`, `DataTab`) must compose these primitives; do not hand-write per-tab margins.
+- The required numbers live in `docs/redesign/DESIGN.md` §7.0 and are asserted by `scripts/e2e/scenarios/settings-spacing.mjs` (±1px).
+- When adding or changing a setting: screenshot the whole tab (light and dark), measure the new row/block against its neighbours, and run that scenario. The change is not done until the spacing matches. (User-confirmed 2026-11-17, after a new weather "样式" row shipped with a cramped gap above it.)
+- Nothing may visually cross the 24px left/right content margins, including outer rings from box-shadow and `scale-*` on hover or selection. Thumbnail and colour-tile borders and selected states use `thumbFrameClass()` from `ui/styles.ts`: an inset ring on an `::after` overlay, which also draws over a child image. Do not use an outer `ring-*` or `scale-*` on these tiles. The scroll area spans the full drawer width (`-mx-6 pl-6 pr-4`, with an 8px stable scrollbar gutter), so clipping happens at the drawer edge and not at the content edge. `settings-spacing` enforces this for every visible element on every tab. (User-reported 2026-11-18: the left border of the current-wallpaper preview and the selected colour tile overflowed and was clipped; the user asked that this kind of low-level issue never happen again.)
+
 ## Convention: Shortcut icon rendering must share one primitive
 
 Shortcut icon rendering now has a canonical shared component: `src/components/ShortcutIcon.tsx`.

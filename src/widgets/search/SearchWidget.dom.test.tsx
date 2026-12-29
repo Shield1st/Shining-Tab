@@ -1,0 +1,225 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutStore } from '../../store/layoutStore';
+import { SearchWidget } from './SearchWidget';
+
+const SUGGESTIONS = ['天气预报', '天气查询', '天气雷达', '天气穿衣指南', '天气 15天'];
+
+const opensearchResponse = (query: string, items: string[]) =>
+  new Response(JSON.stringify([query, items]), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+
+async function typeAndLoadSuggestions(input: HTMLInputElement, value = '天气') {
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+}
+
+describe('SearchWidget and EngineMenu', () => {
+  const openSpy = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    openSpy.mockReset();
+    vi.stubGlobal('open', openSpy);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => opensearchResponse('天气', SUGGESTIONS)),
+    );
+    useLayoutStore.setState((state) => ({
+      isEditMode: false,
+      general: {
+        ...state.general,
+        searchEngine: 'duckduckgo',
+        openInNewTab: true,
+        customSearchTemplate: '',
+      },
+      widgets: {
+        ...state.widgets,
+        search: { suggest: true },
+      },
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('ignores Enter, ArrowUp, ArrowDown, and Escape during IME composition', async () => {
+    render(<SearchWidget />);
+    const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
+    await typeAndLoadSuggestions(input, '天气');
+
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+
+    // 1. Native isComposing=true
+    for (const key of ['Enter', 'ArrowDown', 'ArrowUp', 'Escape']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'isComposing', { value: true });
+      fireEvent(input, event);
+    }
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(input.value).toBe('天气');
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+
+    // 2. Legacy keyCode=229
+    for (const key of ['Enter', 'ArrowDown', 'ArrowUp', 'Escape']) {
+      fireEvent.keyDown(input, { key, keyCode: 229 });
+    }
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(input.value).toBe('天气');
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+
+    // 3. compositionStart -> keyDown -> compositionEnd
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(input.value).toBe('天气');
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://duckduckgo.com/?q=%E5%A4%A9%E6%B0%94',
+      '_blank',
+    );
+  });
+
+  it('steps ArrowUp/ArrowDown cleanly across all suggestions, highlights active row, and syncs hover', async () => {
+    render(<SearchWidget />);
+    const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
+    await typeAndLoadSuggestions(input, '天气');
+
+    const listbox = screen.getByRole('listbox', { name: '搜索建议' });
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(SUGGESTIONS.length);
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-controls')).toBe(listbox.id);
+    expect(input.getAttribute('aria-autocomplete')).toBe('list');
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+
+    // ArrowUp from -1 selects the last suggestion (N - 1)
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input.value).toBe(SUGGESTIONS[4]);
+    expect(options[4].getAttribute('aria-selected')).toBe('true');
+    expect(options[4].className).toContain('dark:bg-white/15');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[4].id);
+
+    // ArrowDown from N - 1 wraps to 0
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input.value).toBe(SUGGESTIONS[0]);
+    expect(options[0].getAttribute('aria-selected')).toBe('true');
+    expect(options[4].getAttribute('aria-selected')).toBe('false');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
+
+    // ArrowUp from 0 wraps back to N - 1
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input.value).toBe(SUGGESTIONS[4]);
+    expect(options[4].getAttribute('aria-selected')).toBe('true');
+
+    // Pointer hover syncs active row highlight
+    fireEvent.mouseEnter(options[2]);
+    expect(options[2].getAttribute('aria-selected')).toBe('true');
+    expect(options[2].className).toContain('dark:bg-white/15');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[2].id);
+
+    // Enter submits the highlighted suggestion
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      `https://duckduckgo.com/?q=${encodeURIComponent(SUGGESTIONS[2])}`,
+      '_blank',
+    );
+  });
+
+  it('selects index 0 on ArrowDown from -1 and renders floating-panel surface on suggestions', async () => {
+    render(<SearchWidget />);
+    const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
+    await typeAndLoadSuggestions(input, '天气');
+
+    const dropdown = screen.getByTestId('search-suggestions');
+    expect(dropdown.className).toContain('dark:bg-zinc-900/80');
+    expect(dropdown.className).toContain('backdrop-blur-2xl');
+    expect(dropdown.className).toContain('bg-white/85');
+    expect(dropdown.className).toContain('border-white/60');
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const options = screen.getAllByRole('option');
+    expect(input.value).toBe(SUGGESTIONS[0]);
+    expect(options[0].getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('supports EngineMenu ARIA roles, keyboard navigation, focus restoration, and floating-panel surface', () => {
+    render(<SearchWidget />);
+    const trigger = screen.getByTestId('search-engine-button');
+    const input = screen.getByRole('combobox', { name: '搜索' });
+
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole('menu', { name: '搜索引擎' });
+    expect(menu.className).toContain('dark:bg-zinc-900/80');
+    expect(menu.className).toContain('backdrop-blur-2xl');
+    expect(menu.className).toContain('bg-white/85');
+    expect(menu.className).toContain('border-white/60');
+
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items).toHaveLength(5);
+
+    // Current engine is duckduckgo (index 3) and receives initial focus
+    expect(items[3].getAttribute('aria-checked')).toBe('true');
+    expect(items[0].getAttribute('aria-checked')).toBe('false');
+    expect(document.activeElement).toBe(items[3]);
+
+    // Home jumps to Google (index 0)
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(document.activeElement).toBe(items[0]);
+
+    // End jumps to Custom (index 4)
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(document.activeElement).toBe(items[4]);
+
+    // ArrowDown wraps to index 0
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[0]);
+
+    // ArrowUp wraps to index 4
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[4]);
+
+    // Escape closes the menu and restores focus to the trigger button
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Reopen, move to Bing (index 1), and select with Enter -> focuses search input
+    fireEvent.click(trigger);
+    const reopenedMenu = screen.getByRole('menu', { name: '搜索引擎' });
+    fireEvent.keyDown(reopenedMenu, { key: 'Home' });
+    fireEvent.keyDown(reopenedMenu, { key: 'ArrowDown' });
+    fireEvent.keyDown(reopenedMenu, { key: 'Enter' });
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useLayoutStore.getState().general.searchEngine).toBe('bing');
+    expect(document.activeElement).toBe(input);
+
+    // Reopen, move to Baidu (index 2), and select with Space -> focuses search input
+    fireEvent.click(trigger);
+    const spaceMenu = screen.getByRole('menu', { name: '搜索引擎' });
+    fireEvent.keyDown(spaceMenu, { key: 'ArrowDown' });
+    fireEvent.keyDown(spaceMenu, { key: ' ' });
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useLayoutStore.getState().general.searchEngine).toBe('baidu');
+    expect(document.activeElement).toBe(input);
+  });
+});

@@ -1,5 +1,5 @@
 import { ChevronDown, Search } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useGridMetrics } from '../../layout/gridMetrics';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
@@ -31,11 +31,20 @@ export function SearchWidget() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const engineButtonRef = useRef<HTMLButtonElement>(null);
+  const composingRef = useRef(false);
+
+  const idPrefix = useId();
+  const listboxId = `${idPrefix}-suggestions`;
+  const engineMenuId = `${idPrefix}-engine-menu`;
+  const optionId = (index: number) => `${idPrefix}-suggestion-${index}`;
 
   const suggestionsActive =
     suggestEnabled && focused && !isEditMode && !engineMenuOpen && !suggestionsDismissed;
   const suggestions = useSuggestions(baseQuery, suggestionsActive);
   const showSuggestions = suggestionsActive && suggestions.length > 0;
+  const activeIndex =
+    selectedIndex >= 0 && selectedIndex < suggestions.length ? selectedIndex : -1;
 
   const pillHeight = Math.round(metrics.S * 0.62);
   const inputFontSize = Math.max(12, Math.round(pillHeight * 0.34));
@@ -77,16 +86,31 @@ export function SearchWidget() {
     // DESIGN §10.5 revised: the button is the mouse equivalent of Enter, including the
     // currently highlighted suggestion; empty input does nothing.
     if (!canSubmit) return;
-    const selected = selectedIndex >= 0 ? suggestions[selectedIndex] : undefined;
+    const selected = activeIndex >= 0 ? suggestions[activeIndex] : undefined;
     submit(selected ?? query);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      composingRef.current ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229 ||
+      event.nativeEvent.keyCode === 229
+    ) {
+      return;
+    }
+
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (!showSuggestions) return;
       event.preventDefault();
-      const delta = event.key === 'ArrowDown' ? 1 : -1;
-      const next = (selectedIndex + delta + suggestions.length) % suggestions.length;
+      const next =
+        event.key === 'ArrowDown'
+          ? activeIndex < 0 || activeIndex >= suggestions.length - 1
+            ? 0
+            : activeIndex + 1
+          : activeIndex <= 0
+            ? suggestions.length - 1
+            : activeIndex - 1;
       setSelectedIndex(next);
       setQuery(suggestions[next]);
       return;
@@ -94,7 +118,7 @@ export function SearchWidget() {
 
     if (event.key === 'Enter') {
       event.preventDefault();
-      const selected = selectedIndex >= 0 ? suggestions[selectedIndex] : undefined;
+      const selected = activeIndex >= 0 ? suggestions[activeIndex] : undefined;
       submit(selected ?? query);
       return;
     }
@@ -104,7 +128,7 @@ export function SearchWidget() {
         setEngineMenuOpen(false);
         return;
       }
-      if (showSuggestions || selectedIndex >= 0 || suggestionsDismissed) {
+      if (showSuggestions || activeIndex >= 0 || suggestionsDismissed) {
         event.preventDefault();
         setSelectedIndex(-1);
         setSuggestionsDismissed(true);
@@ -132,15 +156,23 @@ export function SearchWidget() {
           <div className="relative z-10 flex h-full items-center px-1">
             <div className="relative flex h-full items-center">
               <button
+                ref={engineButtonRef}
                 type="button"
                 data-testid="search-engine-button"
                 title={getSearchEngineLabel(general.searchEngine)}
-                onClick={() => {
-                  setEngineMenuOpen((value) => !value);
-                  inputRef.current?.focus();
-                }}
+                aria-label="搜索引擎"
                 aria-haspopup="menu"
                 aria-expanded={engineMenuOpen}
+                aria-controls={engineMenuOpen ? engineMenuId : undefined}
+                onClick={() => {
+                  setEngineMenuOpen((value) => !value);
+                }}
+                onKeyDown={(event) => {
+                  if (!engineMenuOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                    event.preventDefault();
+                    setEngineMenuOpen(true);
+                  }
+                }}
                 // Same height and inset as the submit button, so the hover background is a capsule inside the pill instead of a bulge against its edge.
                 className={`ml-0.5 flex items-center gap-1 rounded-full pl-2 pr-1.5 text-zinc-600 transition-colors duration-150 hover:bg-zinc-900/[0.06] dark:text-zinc-200 dark:hover:bg-white/10 ${
                   engineMenuOpen ? 'bg-zinc-900/[0.06] dark:bg-white/10' : ''
@@ -155,12 +187,18 @@ export function SearchWidget() {
               </button>
               {engineMenuOpen && (
                 <EngineMenu
+                  id={engineMenuId}
                   onSelect={(engine: SearchEngineId) => {
                     setGeneralConfig({ searchEngine: engine });
                     setEngineMenuOpen(false);
                     inputRef.current?.focus();
                   }}
-                  onClose={() => setEngineMenuOpen(false)}
+                  onClose={(restoreFocus = false) => {
+                    setEngineMenuOpen(false);
+                    if (restoreFocus) {
+                      engineButtonRef.current?.focus();
+                    }
+                  }}
                 />
               )}
             </div>
@@ -169,10 +207,24 @@ export function SearchWidget() {
               ref={inputRef}
               data-search-input
               type="text"
+              role="combobox"
+              aria-label="搜索"
+              aria-autocomplete="list"
+              aria-expanded={showSuggestions}
+              aria-controls={showSuggestions ? listboxId : undefined}
+              aria-activedescendant={
+                showSuggestions && activeIndex >= 0 ? optionId(activeIndex) : undefined
+              }
               value={query}
               placeholder="搜索或输入网址"
               autoComplete="off"
               spellCheck={false}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
               onChange={(event) => {
                 setQuery(event.target.value);
                 setBaseQuery(event.target.value);
@@ -210,10 +262,14 @@ export function SearchWidget() {
 
           {showSuggestions && (
             <div
+              id={listboxId}
+              role="listbox"
+              aria-label="搜索建议"
               data-testid="search-suggestions"
-              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/50 bg-white/90 py-1 shadow-2xl backdrop-blur-xl dark:border-white/10 dark:bg-black/30"
+              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/60 bg-white/85 py-1 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80"
             >
-              {suggestions.map((suggestion) => {
+              {suggestions.map((suggestion, index) => {
+                const isActive = index === activeIndex;
                 const matched =
                   prefix.length > 0 && suggestion.toLowerCase().startsWith(prefix)
                     ? prefixLength
@@ -221,10 +277,19 @@ export function SearchWidget() {
                 return (
                   <button
                     key={suggestion}
+                    id={optionId(index)}
                     type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    tabIndex={-1}
                     onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setSelectedIndex(index)}
                     onClick={() => submit(suggestion)}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-800 transition-colors hover:bg-black/5 dark:text-zinc-100 dark:hover:bg-white/10"
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
+                      isActive
+                        ? 'bg-black/[0.08] text-zinc-950 dark:bg-white/15 dark:text-white'
+                        : 'text-zinc-800 hover:bg-black/5 dark:text-zinc-100 dark:hover:bg-white/10'
+                    }`}
                   >
                     <span className="min-w-0 flex-1 truncate">
                       {matched > 0 ? (

@@ -63,4 +63,40 @@ describe('candidate cache', () => {
     now += CANDIDATES_TTL_MS + 1;
     expect(await cache.read('k')).toEqual([]);
   });
+
+  it('ignores corrupted cache records with non-number fetchedAt or non-array items', async () => {
+    for (const corrupted of [
+      null,
+      'corrupted',
+      { fetchedAt: 'not-a-number', items: page(1, 2) },
+      { fetchedAt: NOW, items: 'not-an-array' },
+      { fetchedAt: NOW, items: { id: 'p1-00' } },
+      { items: page(1, 1) },
+    ]) {
+      const state = createMemoryProviderState({ 'test_candidates:bad': corrupted });
+      const cache = createCandidateCache({ state, now: () => NOW, prefix: 'test_candidates:' });
+      await expect(cache.read('bad')).resolves.toEqual([]);
+    }
+  });
+
+  it('filters out invalid candidate entries lacking string id or downloadUrl', async () => {
+    const valid = page(1, 1)[0];
+    const state = createMemoryProviderState({
+      'test_candidates:mixed': {
+        fetchedAt: NOW,
+        items: [
+          null,
+          'primitive',
+          { id: 123, downloadUrl: 'https://example.test/num-id.jpg' },
+          { id: 'missing-url' },
+          { downloadUrl: 'https://example.test/missing-id.jpg' },
+          { id: 'bad-url', downloadUrl: 42 },
+          valid,
+        ],
+      },
+    });
+    const cache = createCandidateCache({ state, now: () => NOW, prefix: 'test_candidates:' });
+
+    await expect(cache.read('mixed')).resolves.toEqual([valid]);
+  });
 });

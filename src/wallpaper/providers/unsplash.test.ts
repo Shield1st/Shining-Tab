@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryProviderState } from '../providerState';
 import { sourceKeyOf } from '../types';
-import { createUnsplashProvider } from './unsplash';
+import {
+  createUnsplashProvider,
+  UNSPLASH_FORBIDDEN_MESSAGE,
+  UNSPLASH_RATE_MESSAGE,
+  UNSPLASH_RATE_WINDOW_MS,
+} from './unsplash';
 
 const NOW = 1_700_000_000_000;
 
@@ -344,5 +349,170 @@ describe('unsplash network failure copy', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('unsplash failure modes, rate limiting, pagination, and download reporting', () => {
+  it('maps HTTP 403, HTTP 5xx, and malformed JSON to localized errors', async () => {
+    const forbidden = createUnsplashProvider({
+      state: createMemoryProviderState(),
+      now: () => NOW,
+      fetch: async () => new Response('rate limited', { status: 403 }),
+    });
+    await expect(
+      forbidden.listCandidates(context('topic:wallpapers|popular')),
+    ).rejects.toThrow(UNSPLASH_FORBIDDEN_MESSAGE);
+
+    const serverError = createUnsplashProvider({
+      state: createMemoryProviderState(),
+      now: () => NOW,
+      fetch: async () => new Response('bad gateway', { status: 502 }),
+    });
+    await expect(
+      serverError.listCandidates(context('topic:wallpapers|popular')),
+    ).rejects.toThrow('Unsplash 返回 502');
+
+    const malformed = createUnsplashProvider({
+      state: createMemoryProviderState(),
+      now: () => NOW,
+      fetch: async () =>
+        new Response('<html>oops</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    });
+    await expect(
+      malformed.listCandidates(context('topic:wallpapers|popular')),
+    ).rejects.toThrow('Unsplash 接口不可用');
+  });
+
+  it('persists X-Ratelimit-Remaining and pauses subsequent fetches when below 10', async () => {
+    const state = createMemoryProviderState();
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify([photo('r1')]), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'X-Ratelimit-Remaining': '8',
+        },
+      }),
+    );
+    const provider = createUnsplashProvider({ state, fetch: fetchMock, now: () => NOW });
+
+    const first = await provider.listCandidates(context('topic:wallpapers|popular', { limit: 1 }));
+    expect(first.map((candidate) => candidate.id)).toEqual(['us:r1']);
+    await expect(state.get('unsplash_rate')).resolves.toMatchObject({
+      lastRemaining: 8,
+      lastRemainingAt: NOW,
+    });
+
+    await expect(
+      provider.listCandidates(
+        context('topic:wallpapers|popular', { limit: 1, excludeIds: new Set(['us:r1']) }),
+      ),
+    ).rejects.toThrow(UNSPLASH_RATE_MESSAGE);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to X-Total header for pagination when Link header is absent', async () => {
+    const state = createMemoryProviderState();
+    const provider = createUnsplashProvider({
+      state,
+      now: () => NOW,
+      fetch: async () =>
+        new Response(JSON.stringify([photo('t1')]), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'X-Total': '95',
+          },
+        }),
+    });
+
+    await provider.listCandidates(context('topic:wallpapers|popular', { limit: 1 }));
+    await expect(state.get('wp_cursor:unsplash:topic:wallpapers|popular')).resolves.toEqual({
+      nextPage: 2,
+      totalPages: 4,
+    });
+  });
+
+  it('prunes request timestamps older than 1 hour from the rate window', async () => {
+    const state = createMemoryProviderState({
+      unsplash_rate: {
+        requests: Array.from({ length: 30 }, (_, index) => NOW - UNSPLASH_RATE_WINDOW_MS - index * 1000),
+      },
+    });
+    const fetchMock = vi.fn(async () => topicResponse([photo('fresh')], 1));
+    const provider = createUnsplashProvider({ state, fetch: fetchMock, now: () => NOW });
+
+    const candidates = await provider.listCandidates(context('topic:wallpapers|popular', { limit: 1 }));
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['us:fresh']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const rate = await state.get<{ requests: number[] }>('unsplash_rate');
+    expect(rate?.requests).toEqual([NOW]);
+  });
+
+  it('returns an empty list without calling fetch when limit <= 0', async () => {
+    const fetchMock = vi.fn(async () => topicResponse([photo('p1')], 1));
+    const provider = createUnsplashProvider({
+      state: createMemoryProviderState(),
+      fetch: fetchMock,
+      now: () => NOW,
+    });
+
+    await expect(
+      provider.listCandidates(context('topic:wallpapers|popular', { limit: 0, apiKey: '' })),
+    ).resolves.toEqual([]);
+    await expect(
+      provider.listCandidates(context('topic:wallpapers|popular', { limit: -1 })),
+    ).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reportDownload sends authorized request on success and swallows failures silently', async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetchMock = vi
+      .fn(async (input: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seen.push({ url: input, auth: headers.Authorization });
+        return new Response(JSON.stringify({ url: 'https://images.unsplash.com/p1' }), { status: 200 });
+      })
+      .mockImplementationOnce(async (input: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seen.push({ url: input, auth: headers.Authorization });
+        return new Response(JSON.stringify({ url: 'https://images.unsplash.com/p1' }), { status: 200 });
+      })
+      .mockImplementationOnce(async () => new Response('boom', { status: 500 }))
+      .mockImplementationOnce(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+
+    const provider = createUnsplashProvider({
+      state: createMemoryProviderState(),
+      fetch: fetchMock,
+      now: () => NOW,
+    });
+
+    await expect(
+      provider.reportDownload('https://api.unsplash.com/photos/p1/download', 'demo-key'),
+    ).resolves.toBeUndefined();
+    expect(seen).toEqual([
+      { url: 'https://api.unsplash.com/photos/p1/download', auth: 'Client-ID demo-key' },
+    ]);
+
+    // HTTP 500 and network failure both stay silent.
+    await expect(
+      provider.reportDownload('https://api.unsplash.com/photos/p2/download', 'demo-key'),
+    ).resolves.toBeUndefined();
+    await expect(
+      provider.reportDownload('https://api.unsplash.com/photos/p3/download', 'demo-key'),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // Empty downloadLocation or apiKey is a no-op.
+    await provider.reportDownload('', 'demo-key');
+    await provider.reportDownload('https://api.unsplash.com/photos/p4/download', '   ');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

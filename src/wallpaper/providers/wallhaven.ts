@@ -116,9 +116,16 @@ export function createWallhavenProvider(options: WallhavenProviderOptions = {}):
     }
     if (response.status === 429) throw new Error('Wallhaven 请求过于频繁');
     if (!response.ok) throw new Error(`Wallhaven 返回 ${response.status}`);
-    const payload = (await response.json()) as WallhavenResponse;
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch {
+      throw new Error('Wallhaven 接口不可用');
+    }
+    if (!isRecord(parsed)) throw new Error('Wallhaven 接口不可用');
+    const payload = parsed as WallhavenResponse;
     const items = Array.isArray(payload.data) ? (payload.data.filter(isRecord) as WallhavenItem[]) : [];
-    const rawLastPage = payload.meta?.last_page;
+    const rawLastPage = isRecord(payload.meta) ? payload.meta.last_page : undefined;
     const lastPage =
       typeof rawLastPage === 'number' && Number.isFinite(rawLastPage)
         ? Math.max(1, Math.floor(rawLastPage))

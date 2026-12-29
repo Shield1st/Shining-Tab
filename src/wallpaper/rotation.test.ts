@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOUR_MS, isRotationDue, localDateKey } from './rotation';
+import { backoffMs, HOUR_MS, isRotationDue, localDateKey } from './rotation';
 
 const withCurrent = (now: number, lastRotatedAt: number, isNewSession = false) => ({
   now,
@@ -34,5 +34,28 @@ describe('isRotationDue', () => {
         hasCurrent: false,
       }),
     ).toBe(true);
+  });
+});
+
+describe('backoffMs', () => {
+  it('returns 0 when count <= 0', () => {
+    expect(backoffMs(0)).toBe(0);
+    expect(backoffMs(-1)).toBe(0);
+    expect(backoffMs(-10)).toBe(0);
+  });
+
+  it('doubles exponentially for consecutive failures', () => {
+    expect(backoffMs(1)).toBe(1 * 60_000);
+    expect(backoffMs(2)).toBe(2 * 60_000);
+    expect(backoffMs(3)).toBe(4 * 60_000);
+    expect(backoffMs(4)).toBe(8 * 60_000);
+    expect(backoffMs(5)).toBe(16 * 60_000);
+    expect(backoffMs(6)).toBe(32 * 60_000);
+  });
+
+  it('caps backoff at 60 minutes', () => {
+    expect(backoffMs(7)).toBe(60 * 60_000);
+    expect(backoffMs(10)).toBe(60 * 60_000);
+    expect(backoffMs(100)).toBe(60 * 60_000);
   });
 });

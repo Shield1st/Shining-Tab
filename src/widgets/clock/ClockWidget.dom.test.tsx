@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { AnalogClock } from './AnalogClock';
+import { MinimalClock } from './MinimalClock';
+import { WideClock } from './WideClock';
+import type { ClockSettings } from './types';
+
+const at = (hour: number, minute = 0, second = 0) =>
+  new Date(2026, 10, 16, hour, minute, second);
+
+const makeSettings = (overrides: Partial<ClockSettings> = {}): ClockSettings => ({
+  hour24: true,
+  showSeconds: false,
+  showLunar: true,
+  ...overrides,
+});
+
+describe('ClockWidget typography, container sizing, and wrap guards', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  describe('MinimalClock', () => {
+    it('keeps time row, meridiem, and seconds nowrap in 12-hour mode with seconds', () => {
+      const { getByTestId, getByText } = render(
+        <MinimalClock
+          now={at(0, 34, 56)}
+          settings={makeSettings({ hour24: false, showSeconds: true })}
+        />,
+      );
+
+      const root = getByTestId('clock-minimal');
+      const timeRow = root.firstElementChild as HTMLElement;
+      const meridiem = getByText('上午');
+      const seconds = getByText('56');
+
+      expect(timeRow.className).toContain('whitespace-nowrap');
+      expect(meridiem.className).toContain('whitespace-nowrap');
+      expect(seconds.className).toContain('whitespace-nowrap');
+      expect(getByText('12:34')).toBeTruthy();
+    });
+
+    it('preserves min(34cqw, 40cqh) in 24h mode without seconds and steps down cqw for meridiem/seconds', () => {
+      const getFontSize = (settings: ClockSettings) => {
+        const view = render(<MinimalClock now={at(12, 34, 56)} settings={settings} />);
+        const timeRow = view.getByTestId('clock-minimal').firstElementChild as HTMLElement;
+        const size = timeRow.style.fontSize;
+        view.unmount();
+        return size;
+      };
+
+      const h24 = getFontSize(makeSettings({ hour24: true, showSeconds: false }));
+      const h24Sec = getFontSize(makeSettings({ hour24: true, showSeconds: true }));
+      const h12 = getFontSize(makeSettings({ hour24: false, showSeconds: false }));
+      const h12Sec = getFontSize(makeSettings({ hour24: false, showSeconds: true }));
+
+      expect(h24).toBe('min(34cqw, 40cqh)');
+      expect(h24Sec).toBe('min(28cqw, 40cqh)');
+      expect(h12).toBe('min(26cqw, 40cqh)');
+      expect(h12Sec).toBe('min(23cqw, 40cqh)');
+    });
+  });
+
+  describe('WideClock', () => {
+    it('does not declare a nested containerType on its 60% time column', () => {
+      const { getByTestId } = render(
+        <WideClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ hour24: false, showSeconds: true })}
+        />,
+      );
+
+      const root = getByTestId('clock-wide');
+      expect(root.style.containerType).toBe('size');
+
+      const row = root.firstElementChild as HTMLElement;
+      const leftColumn = row.firstElementChild as HTMLElement;
+      expect(leftColumn.style.width).toBe('60%');
+      expect(leftColumn.style.containerType).toBe('');
+    });
+
+    it('keeps time row, meridiem, and seconds nowrap and applies mode-aware widget cqw caps', () => {
+      const getFontSize = (settings: ClockSettings) => {
+        const view = render(<WideClock now={at(0, 34, 56)} settings={settings} />);
+        const root = view.getByTestId('clock-wide');
+        const leftColumn = (root.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+        const timeRow = leftColumn.firstElementChild as HTMLElement;
+        expect(timeRow.className).toContain('whitespace-nowrap');
+
+        if (!settings.hour24) {
+          expect(view.getByText('上午').className).toContain('whitespace-nowrap');
+        }
+        if (settings.showSeconds) {
+          expect(view.getByText('56').className).toContain('whitespace-nowrap');
+        }
+
+        const size = timeRow.style.fontSize;
+        view.unmount();
+        return size;
+      };
+
+      expect(getFontSize(makeSettings({ hour24: true, showSeconds: false }))).toBe(
+        'min(21cqw, 70cqh)',
+      );
+      expect(getFontSize(makeSettings({ hour24: true, showSeconds: true }))).toBe(
+        'min(18cqw, 70cqh)',
+      );
+      expect(getFontSize(makeSettings({ hour24: false, showSeconds: false }))).toBe(
+        'min(16.5cqw, 70cqh)',
+      );
+      expect(getFontSize(makeSettings({ hour24: false, showSeconds: true }))).toBe(
+        'min(14.5cqw, 70cqh)',
+      );
+    });
+  });
+
+  describe('AnalogClock', () => {
+    const getHandTransitions = (now: Date) => {
+      const view = render(<AnalogClock now={now} />);
+      const root = view.getByTestId('clock-analog');
+      const hour = root.querySelector('[data-hand="hour"]') as HTMLElement;
+      const minute = root.querySelector('[data-hand="minute"]') as HTMLElement;
+      const second = root.querySelector('[data-hand="second"]') as HTMLElement;
+      const transitions = {
+        hour: hour.style.transition,
+        minute: minute.style.transition,
+        second: second.style.transition,
+      };
+      view.unmount();
+      return transitions;
+    };
+
+    it('disables transition on all three hands at 12:00:00 and 00:00:00', () => {
+      expect(getHandTransitions(at(12, 0, 0))).toEqual({
+        hour: 'none',
+        minute: 'none',
+        second: 'none',
+      });
+      expect(getHandTransitions(at(0, 0, 0))).toEqual({
+        hour: 'none',
+        minute: 'none',
+        second: 'none',
+      });
+    });
+
+    it('disables transition only on wrapping hands at hour, minute, and second boundaries', () => {
+      const onTheHour = getHandTransitions(at(3, 0, 0));
+      expect(onTheHour.hour).toContain('transform');
+      expect(onTheHour.minute).toBe('none');
+      expect(onTheHour.second).toBe('none');
+
+      const onTheMinute = getHandTransitions(at(3, 15, 0));
+      expect(onTheMinute.hour).toContain('transform');
+      expect(onTheMinute.minute).toContain('transform');
+      expect(onTheMinute.second).toBe('none');
+
+      const midMinute = getHandTransitions(at(11, 59, 59));
+      expect(midMinute.hour).toContain('transform');
+      expect(midMinute.minute).toContain('transform');
+      expect(midMinute.second).toContain('transform');
+    });
+  });
+});

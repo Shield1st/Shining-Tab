@@ -1,4 +1,10 @@
-import { formatDate, formatTime, lunarText, weekdayShort } from './clockText';
+import {
+  formatDate,
+  formatTime,
+  lunarText,
+  minimalClockTimeFontSize,
+  weekdayShort,
+} from './clockText';
 import type { ClockSettings } from './types';
 
 interface MinimalClockProps {
@@ -10,6 +16,7 @@ interface MinimalClockProps {
 export function MinimalClock({ now, settings }: MinimalClockProps) {
   const text = formatTime(now, settings.hour24);
   const lunar = settings.showLunar ? lunarText(now) : null;
+  const timeFontSize = minimalClockTimeFontSize(settings);
 
   return (
     <div
@@ -22,13 +29,26 @@ export function MinimalClock({ now, settings }: MinimalClockProps) {
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      <div className="flex items-baseline" style={{ fontSize: 'min(34cqw, 40cqh)', fontWeight: 250, lineHeight: 1 }}>
+      <div
+        className="flex items-baseline whitespace-nowrap"
+        style={{ fontSize: timeFontSize, fontWeight: 250, lineHeight: 1 }}
+      >
         <span>{text.main}</span>
         {text.meridiem && (
-          <span style={{ fontSize: '0.3em', marginLeft: '0.25em', fontWeight: 400 }}>{text.meridiem}</span>
+          <span
+            className="whitespace-nowrap"
+            style={{ fontSize: '0.3em', marginLeft: '0.25em', fontWeight: 400 }}
+          >
+            {text.meridiem}
+          </span>
         )}
         {settings.showSeconds && (
-          <span style={{ fontSize: '0.3em', marginLeft: '0.18em', fontWeight: 400 }}>{text.seconds}</span>
+          <span
+            className="whitespace-nowrap"
+            style={{ fontSize: '0.3em', marginLeft: '0.18em', fontWeight: 400 }}
+          >
+            {text.seconds}
+          </span>
         )}
       </div>
       <div

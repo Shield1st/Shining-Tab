@@ -1,4 +1,10 @@
-import { formatDate, formatTime, lunarText, weekdayLong } from './clockText';
+import {
+  formatDate,
+  formatTime,
+  lunarText,
+  weekdayLong,
+  wideClockTimeFontSize,
+} from './clockText';
 import type { ClockSettings } from './types';
 
 interface WideClockProps {
@@ -6,10 +12,11 @@ interface WideClockProps {
   settings: ClockSettings;
 }
 
-/** DESIGN §10.3 大字横幅 4×2. cqw refers to the 60% time column, cqh to the widget. */
+/** DESIGN §10.3 大字横幅 4×2. cqw and cqh both refer to the widget container. */
 export function WideClock({ now, settings }: WideClockProps) {
   const text = formatTime(now, settings.hour24);
   const lunar = settings.showLunar ? lunarText(now) : null;
+  const timeFontSize = wideClockTimeFontSize(settings);
 
   return (
     <div
@@ -25,20 +32,26 @@ export function WideClock({ now, settings }: WideClockProps) {
       <div className="flex flex-1 items-center" style={{ minHeight: 0, gap: '3cqw' }}>
         <div
           className="flex items-center justify-center"
-          style={{ width: '60%', height: '100%', containerType: 'inline-size' }}
+          style={{ width: '60%', height: '100%' }}
         >
           <div
-            className="flex items-baseline"
-            style={{ fontSize: 'min(28cqw, 70cqh)', fontWeight: 250, lineHeight: 1 }}
+            className="flex items-baseline whitespace-nowrap"
+            style={{ fontSize: timeFontSize, fontWeight: 250, lineHeight: 1 }}
           >
             <span>{text.main}</span>
             {text.meridiem && (
-              <span style={{ fontSize: '0.3em', marginLeft: '0.25em', fontWeight: 400 }}>
+              <span
+                className="whitespace-nowrap"
+                style={{ fontSize: '0.3em', marginLeft: '0.25em', fontWeight: 400 }}
+              >
                 {text.meridiem}
               </span>
             )}
             {settings.showSeconds && (
-              <span style={{ fontSize: '0.3em', marginLeft: '0.18em', fontWeight: 400 }}>
+              <span
+                className="whitespace-nowrap"
+                style={{ fontSize: '0.3em', marginLeft: '0.18em', fontWeight: 400 }}
+              >
                 {text.seconds}
               </span>
             )}

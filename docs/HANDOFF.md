@@ -8,7 +8,7 @@
 > **核心策略（用户 2026-12-30 确认）**：最大化利用 Stitch Loop 云端额度 + GitHub Actions 免费 CI 持续自动进化有感知的实用功能，本机 Agent 仅低频（每小时）参与收菜、合并与接力派单，极大节约本机 token。
 
 ### 1. 现状与账号/ID 清单（全部已实测连通）
-- **GitHub 私有仓库**：`Shield1st/edge-tab-plugin`（通用化 E2E 脚本与 `npm run test:e2e` 已推至 `main`；GitHub Actions CI 配置 `.github/workflows/ci.yml` 已生成在本地工作区，因本机 `gh` OAuth token 暂缺 `workflow` scope 未能推送，待用户运行 `gh auth refresh -s workflow` 后提交推送即可激活 PR 自动 CI + Loop 自动修 CI 最多 3 次）。
+- **GitHub 私有仓库**：`Shield1st/edge-tab-plugin`（`main` 已启用 `.github/workflows/ci.yml`：每次 Push / PR 自动跑 `typecheck` + `lint` + `Vitest` + `build` + 离线 40 项 `Playwright E2E`，CI 失败时 Stitch Loop 云端自动读取日志修复最多 3 次，几乎 0 消耗本机 token）。
 - **本机 CLI & REST API**：
   - `stitch`（`@google/stitch@0.14.2`，OAuth 登录 `mzhcom@gmail.com`，`loop=on, canvas=on`）。
   - **关键实测发现**：`stitch` CLI 屏蔽了 `tasks` 命令，但官方 REST API `https://jules.googleapis.com/v2alpha` 使用 `~/.stitch/credentials.json` 中的 OAuth `access_token` 可直接调用：

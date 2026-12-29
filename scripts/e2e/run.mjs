@@ -81,7 +81,7 @@ async function waitForApp(page, timeout = 20_000) {
 
 async function runScenario(name, options) {
   const { chromium } = await loadPlaywright();
-  const executablePath = findChromiumExecutable();
+  const executablePath = findChromiumExecutable(chromium);
   const viewport = options.viewport;
   const outDir =
     name === options.scenario && options.out
@@ -114,6 +114,8 @@ async function runScenario(name, options) {
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-dev-shm-usage',
+        '--mute-audio',
+        ...(process.env.CI ? ['--no-sandbox'] : []),
       ],
       viewport,
       deviceScaleFactor: options.dpr,

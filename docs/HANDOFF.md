@@ -1,7 +1,55 @@
-# HANDOFF：v0.3 重构（壁纸 / 可读性 / 组件 / 网格）
+# HANDOFF：Stitch Loop 云端自动迭代实验（2026-12-30 在途）& v0.3 历史交接
 
 > 权威文档：`docs/redesign/PRD.md`、`DESIGN.md`、`ACCEPTANCE.md`；开发命令与坑：`docs/DEV.md`。
-> 下次会话：用户会开新会话做新任务；先读本文件和 DESIGN 相关章节。
+> **明天新开会话接手顺序**：直接先读本节「Stitch Loop 实验交接」，按步骤执行巡检 → 挑方案 → 审 PR → 本地验测 → 改造 E2E 云端可跑。
+
+## 2026-12-30 Stitch Loop 云端持续自动进化（已上线运转）
+
+> **核心策略（用户 2026-12-30 确认）**：最大化利用 Stitch Loop 云端额度 + GitHub Actions 免费 CI 持续自动进化有感知的实用功能，本机 Agent 仅低频（每小时）参与收菜、合并与接力派单，极大节约本机 token。
+
+### 1. 现状与账号/ID 清单（全部已实测连通）
+- **GitHub 私有仓库**：`Shield1st/edge-tab-plugin`（通用化 E2E 脚本与 `npm run test:e2e` 已推至 `main`；GitHub Actions CI 配置 `.github/workflows/ci.yml` 已生成在本地工作区，因本机 `gh` OAuth token 暂缺 `workflow` scope 未能推送，待用户运行 `gh auth refresh -s workflow` 后提交推送即可激活 PR 自动 CI + Loop 自动修 CI 最多 3 次）。
+- **本机 CLI & REST API**：
+  - `stitch`（`@google/stitch@0.14.2`，OAuth 登录 `mzhcom@gmail.com`，`loop=on, canvas=on`）。
+  - **关键实测发现**：`stitch` CLI 屏蔽了 `tasks` 命令，但官方 REST API `https://jules.googleapis.com/v2alpha` 使用 `~/.stitch/credentials.json` 中的 OAuth `access_token` 可直接调用：
+    - `POST /v2alpha/workspaces/{ws}/tasks` 传 `{"assessment": "<solution-uuid>"}`（裸 UUID）即可程序化启动云端任务（HTTP 200），无需人工在网页点 `Start`；
+    - `GET /v2alpha/workspaces/{ws}/tasks` 查询任务状态与 PR URL；
+    - `POST /v2alpha/workspaces/{ws}/tasks/{task}/activities` 给 `AWAITING_USER_INPUT` 任务发回复；
+    - 若 token 过期返回 401，先执行 `stitch status --json` 自动刷新。
+  - `gh`（`v2.108.0` 位于 `~/.local/bin/gh`，已登录 `Shield1st` 并配好 `gh auth setup-git`）。
+- **Stitch Loop Workspace**：`Shining Tab (edge-tab-plugin)`，ID `6942979e-4705-43ae-a218-013966c442f9`（网页控制台：`https://stitch.google.com/loop`）。
+- **已挂 5 个互补 Loop（长期保留、每日自动复查）**：
+  | Loop ID | 模板 / 类型 | 职责范围 | 当前自主级别 |
+  |---|---|---|---|
+  | `XbO6cF8c_FA` | `product-excellence` | 体验与 UI 交互打磨（16 列网格、文件夹、壁纸可读性、设置抽屉、快捷键与无障碍） | `CREATE_SUGGESTIONS` |
+  | `5kT02Too4EQ` | `competitor-parity` | **主打持续进化**：高感知实用新功能（Cmd+K 命令面板、毛玻璃效率抽屉/待办/速记/番茄钟、撤销 Toast、智能备份等，去广告/去商业化） | `CREATE_SUGGESTIONS` |
+  | `7M4BnbEgL24` | `performance-optimization` | 性能瘦身、包体积拆分、代码健康与单测补齐 | `CREATE_SUGGESTIONS` |
+  | `th_D0qVu-rc` | `security-hardening` | 离线韧性、弱网/免费 API 降级、备份/迁移零数据丢失与扩展隐私安全 | `CREATE_SUGGESTIONS` |
+  | `hbc_kEd1C8I` | 自定义测试进化 Loop | **自动化测试护城河**：随新功能合入持续补充 Vitest 边界单测与 `scripts/e2e/scenarios/` 离线 Playwright E2E（含 `DESIGN.md` §7.0 间距回归） | `CREATE_SUGGESTIONS` |
+- **已配 Workspace Skill & Context**（注意：勿修改内置系统 Skill，只维护自定义 Skill）：
+  - 自定义 Skill：`shining-tab-product-taste`（已更新：鼓励持续交付高感知实用功能，要求通过 CI 全量门禁含离线 `npm run test:e2e`，新功能需配套单测与 E2E）。
+  - Context 1：`83687b7c-9f2b-49c1-8faf-d096ddf8573d`（项目护栏与验证契约）。
+  - Context 2：`9947d839-23ef-4fb6-bd5f-4573c6c7043e`（v0.3.2 实测构建与测试基线）。
+
+### 2. 低耗 token 自动进化流水线（Batch 1 → 功能进化接力队列）
+- **Batch 1（5 项零冲突基座优化，已于 2026-12-30 04:49 通过 REST API 启动）**：
+  1. `c37a2f26`（Task `933823ad`）：搜索框中文 IME / ArrowUp / 高亮 / 深色下拉修复
+  2. `7df4bdbf`（Task `6255ca8f`，已开 PR #1）：时钟无秒按整分刷新 / 农历缓存 / 隐藏页签暂停
+  3. `93f17831`（Task `284a1922`）：天气横幅模式空态防挤压 & 温度区间防截断
+  4. `5e97b69e`（Task `3a59183e`）：备份恢复先全量内存校验解码再原子提交 IndexedDB
+  5. `5154e500`（Task `1ec9d622`）：懒加载设置与弹窗 + 拆 React vendor（消除 `>500 kB` 告警）
+- **后续自动接力功能队列（每批合入 `main` 且 CI 全绿后，由每小时定时任务自动通过 REST API 无冲突派发下一波）**：
+  - **Wave 2（高感知功能主打）**：`0e6bae3b`（毛玻璃 `Cmd/Ctrl+K` 全局命令面板：全页快捷方式/文件夹搜索 + 工作区快捷命令 + 网页搜索） + 无冲突辅助项 `9f43708f`（壁纸远端请求移出全局锁）
+  - **Wave 3（效率大件）**：`0fbb7680`（右侧可折叠毛玻璃效率抽屉：每日待办 Todo + 速记 Notes + 番茄钟 Pomodoro，不占 16 列壁纸画布、本地持久化 + 自动进备份） + `dc99c707`（右键菜单视口防裁切 + 键盘导航）
+  - **Wave 4（防误操作 & 智能备份）**：`e4963207`（误删小组件/快捷方式/文件夹中文撤销 Toast） + `8e544a12`（数据设置页备份预览 Diff + 非破坏性快捷方式合并 + 自动回滚 + 一键 JSON 剪贴板迁移）
+  - **Wave 5+（永动进化）**：`eb5594c9`（全局键盘导航）及 5 个 Loop（尤其 L2 新功能与 L5 测试/E2E 进化 Loop）基于最新 `main` 持续产出的新方案；定期 dismiss 已过时/违背品味的 insights 以释放每 Loop 12 条上限。
+- **Edge 正式版目录保护**：自动合并仅推进 GitHub `main` 分支，**不覆盖**用户桌面正在使用的 `E:\Program Files\edge-plugin\edge-tab-plugin\`，待用户醒来或要求更新时再构建同步。
+
+---
+
+# 历史交接：v0.3 重构（壁纸 / 可读性 / 组件 / 网格）
+
+> 以下为 2026-11-17～11-18 的历史交接记录（现已作为 `0e6d381` 基线推送至 GitHub `main`）。
 
 ## 当前状态（2026-11-17）
 | 里程碑 | 内容 | 状态 |

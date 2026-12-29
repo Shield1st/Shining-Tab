@@ -376,7 +376,16 @@ export default async function settingsSpacing(t) {
     await t.page.locator('button[title="Settings"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId(`settings-tab-${tab}`).click();
-    await t.page.waitForTimeout(400);
+    await t.page.getByTestId(`settings-panel-${tab}`).waitFor({ state: 'visible' });
+    await t.page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const drawer = document.querySelector('[data-testid="settings-drawer"]');
+      const animations = (drawer ? drawer.getAnimations({ subtree: true }) : document.getAnimations()).filter(
+        (animation) => animation.effect?.getComputedTiming().iterations !== Infinity,
+      );
+      await Promise.allSettled(animations.map((animation) => animation.finished));
+    });
+    await t.page.waitForTimeout(150);
   };
 
   const assertControls = (label, metrics) => {

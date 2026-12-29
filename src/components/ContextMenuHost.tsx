@@ -7,6 +7,7 @@ const ContextMenu = lazy(() =>
 
 export function ContextMenuHost() {
   const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
+  const setPendingAddPosition = useLayoutStore((state) => state.setPendingAddPosition);
   const [visible, setVisible] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
 
@@ -19,7 +20,8 @@ export function ContextMenuHost() {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
-      const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+      const isInput =
+        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
       const folderShortcutElement = target.closest<HTMLElement>('[data-folder-shortcut-id]');
       const isInDialog =
         !folderShortcutElement &&
@@ -28,14 +30,15 @@ export function ContextMenuHost() {
           target.closest('[data-no-context-menu]'));
 
       if (isInput || isInDialog) {
+        setVisible(false);
+        setContextMenuTarget(null);
+        setPendingAddPosition(null);
         return;
       }
 
       event.preventDefault();
       setVisible(true);
-      const x = Math.min(event.clientX, window.innerWidth - 220);
-      const y = Math.min(event.clientY, window.innerHeight - 320);
-      setPosition({ x, y });
+      setPosition({ x: event.clientX, y: event.clientY });
 
       if (folderShortcutElement) {
         const folderId = folderShortcutElement.dataset.folderId;
@@ -65,7 +68,7 @@ export function ContextMenuHost() {
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('scroll', handleScroll);
     };
-  }, [setContextMenuTarget]);
+  }, [setContextMenuTarget, setPendingAddPosition]);
 
   if (!visible) return null;
 

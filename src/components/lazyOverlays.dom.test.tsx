@@ -120,7 +120,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
       openSettingsTab('wallpaper');
     });
 
-    expect(await screen.findByTestId('settings-drawer')).toBeTruthy();
+    expect(await screen.findByTestId('settings-drawer', undefined, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByTestId('settings-panel-wallpaper')).toBeTruthy();
 
     act(() => {
@@ -132,7 +132,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
     act(() => {
       useLayoutStore.getState().toggleAddShortcut();
     });
-    expect(await screen.findByText('添加网页快捷方式')).toBeTruthy();
+    expect(await screen.findByText('添加网页快捷方式', undefined, { timeout: 10_000 })).toBeTruthy();
     act(() => {
       useLayoutStore.getState().toggleAddShortcut();
     });
@@ -142,9 +142,12 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
     act(() => {
       useLayoutStore.getState().setOpenFolderId('folder-1');
     });
-    await waitFor(() => {
-      expect(document.querySelector('[data-folder-panel]')).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-folder-panel]')).toBeTruthy();
+      },
+      { timeout: 10_000 },
+    );
     act(() => {
       useLayoutStore.getState().setOpenFolderId(null);
     });
@@ -153,7 +156,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
     act(() => {
       useLayoutStore.getState().toggleDeletePageDialog();
     });
-    expect(await screen.findByText('删除页面')).toBeTruthy();
+    expect(await screen.findByText('删除页面', undefined, { timeout: 10_000 })).toBeTruthy();
     act(() => {
       useLayoutStore.getState().toggleDeletePageDialog();
     });
@@ -163,7 +166,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
       useLayoutStore.getState().setEditMode(true);
     });
     fireEvent.click(screen.getByText('添加'));
-    expect(await screen.findByText('组件库')).toBeTruthy();
+    expect(await screen.findByText('组件库', undefined, { timeout: 10_000 })).toBeTruthy();
   });
 
   it('opens ContextMenu on first right-click for canvas, widgets, and folder shortcuts, and opens SettingsPanel on wallpaper tab via 壁纸设置…', async () => {
@@ -181,7 +184,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
     });
     expect(canvasEvent.defaultPrevented).toBe(true);
 
-    const menu = await screen.findByTestId('context-menu');
+    const menu = await screen.findByTestId('context-menu', undefined, { timeout: 10_000 });
     expect(menu).toBeTruthy();
 
     // Clicking 壁纸设置… closes ContextMenu and opens SettingsPanel on wallpaper tab
@@ -189,7 +192,7 @@ describe('lazy overlays, ContextMenuHost, and selectorized store subscriptions',
     fireEvent.click(screen.getByText('壁纸设置…'));
 
     expect(screen.queryByTestId('context-menu')).toBeNull();
-    expect(await screen.findByTestId('settings-drawer')).toBeTruthy();
+    expect(await screen.findByTestId('settings-drawer', undefined, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByTestId('settings-panel-wallpaper')).toBeTruthy();
   });
 

@@ -170,15 +170,29 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
 const blobToDataUrl = async (blob: Blob): Promise<string> =>
   `data:${blob.type || 'application/octet-stream'};base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`;
 
+const safeLastShownAt = (meta: WallpaperMeta): number =>
+  typeof meta.lastShownAt === 'number' && Number.isFinite(meta.lastShownAt) ? meta.lastShownAt : 0;
+
 const dataUrlToBlob = (dataUrl: string): Blob => {
   const match = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(dataUrl);
   if (!match) throw new WallpaperError('图片数据格式无效');
   const [, type, isBase64, payload] = match;
-  if (!isBase64) return new Blob([decodeURIComponent(payload)], { type });
-  const binary = atob(payload);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type });
+  if (!payload) throw new WallpaperError('图片数据格式无效');
+  try {
+    if (!isBase64) {
+      const decoded = decodeURIComponent(payload);
+      if (decoded.length === 0) throw new WallpaperError('图片数据格式无效');
+      return new Blob([decoded], { type });
+    }
+    const binary = atob(payload);
+    if (binary.length === 0) throw new WallpaperError('图片数据格式无效');
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type });
+  } catch (error) {
+    if (error instanceof WallpaperError) throw error;
+    throw new WallpaperError('图片数据格式无效');
+  }
 };
 
 const defaultCreateId = () =>
@@ -223,8 +237,8 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
       (meta) => isUsable(meta) && inPool(meta, sourceKey) && meta.id !== state.currentId,
     );
     if (pool.length === 0) return null;
-    const oldest = Math.min(...pool.map((meta) => meta.lastShownAt));
-    const candidates = pool.filter((meta) => meta.lastShownAt === oldest);
+    const oldest = Math.min(...pool.map(safeLastShownAt));
+    const candidates = pool.filter((meta) => safeLastShownAt(meta) === oldest);
     return candidates[Math.floor(random() * candidates.length) % candidates.length].id;
   };
 
@@ -275,7 +289,7 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
     let best: WallpaperMeta | null = null;
     for (const meta of metas.values()) {
       if (!isUsable(meta)) continue;
-      if (!best || meta.lastShownAt > best.lastShownAt) best = meta;
+      if (!best || safeLastShownAt(meta) > safeLastShownAt(best)) best = meta;
     }
     return best?.id ?? null;
   };
@@ -824,8 +838,29 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
   };
 
   const importFromBackup: WallpaperEngine['importFromBackup'] = async (backup, opts = {}) => {
-    if (opts.replace) {
-      await db.run(ALL_STORES, 'readwrite', async (tx) => {
+    const stagedLocal: { meta: WallpaperMeta; blob: Blob; thumb: Blob | null }[] = [];
+    for (const entry of backup.local ?? []) {
+      const blob = dataUrlToBlob(entry.dataUrl);
+      const analysis = await deps.analyze(blob).catch(() => null);
+      const meta: WallpaperMeta = {
+        ...entry.meta,
+        origin: 'local',
+        sourceKey: 'local',
+        hasBlob: true,
+        banned: false,
+        bytes: blob.size,
+        mimeType: blob.type,
+        width: analysis?.width ?? entry.meta.width,
+        height: analysis?.height ?? entry.meta.height,
+        avgColor: analysis?.avgColor ?? entry.meta.avgColor,
+        lumaCenter: analysis?.lumaCenter ?? entry.meta.lumaCenter,
+      };
+      stagedLocal.push({ meta, blob, thumb: analysis?.thumb ?? null });
+    }
+    const stagedFavorites = backup.favorites ?? [];
+
+    await db.run(ALL_STORES, 'readwrite', async (tx) => {
+      if (opts.replace) {
         const metas = await loadMetas(tx);
         for (const meta of metas.values()) {
           if (meta.origin === 'local') {
@@ -837,31 +872,15 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         }
         const state = await loadState(tx);
         await saveState(tx, { ...createEmptyState(), failures: state.failures });
-      });
-    }
-    for (const entry of backup.local ?? []) {
-      const blob = dataUrlToBlob(entry.dataUrl);
-      const analysis = await deps.analyze(blob).catch(() => null);
-      await db.run([STORE_META, STORE_BLOBS, STORE_THUMBS], 'readwrite', async (tx) => {
-        const meta: WallpaperMeta = {
-          ...entry.meta,
-          origin: 'local',
-          sourceKey: 'local',
-          hasBlob: true,
-          banned: false,
-          bytes: blob.size,
-          mimeType: blob.type,
-          avgColor: analysis?.avgColor ?? entry.meta.avgColor,
-          lumaCenter: analysis?.lumaCenter ?? entry.meta.lumaCenter,
-        };
+      }
+
+      for (const { meta, blob, thumb } of stagedLocal) {
         await tx.put(STORE_META, meta);
         await tx.put(STORE_BLOBS, blob, meta.id);
-        if (analysis?.thumb) await tx.put(STORE_THUMBS, analysis.thumb, meta.id);
-      });
-    }
+        if (thumb) await tx.put(STORE_THUMBS, thumb, meta.id);
+      }
 
-    await db.run([STORE_META], 'readwrite', async (tx) => {
-      for (const favorite of backup.favorites ?? []) {
+      for (const favorite of stagedFavorites) {
         const existing = await tx.get<WallpaperMeta>(STORE_META, favorite.id);
         if (existing) {
           await tx.put(STORE_META, { ...existing, favorite: true, banned: false });

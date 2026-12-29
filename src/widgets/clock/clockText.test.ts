@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatDate, formatTime, lunarDayName, lunarText, weekdayLong, weekdayShort } from './clockText';
+import {
+  formatDate,
+  formatTime,
+  isHourHandWrapping,
+  isMinuteHandWrapping,
+  isSecondHandWrapping,
+  lunarDayName,
+  lunarText,
+  minimalClockTimeFontSize,
+  weekdayLong,
+  weekdayShort,
+  wideClockTimeFontSize,
+} from './clockText';
 
 const at = (hour: number, minute = 0, second = 0) =>
   new Date(2026, 10, 16, hour, minute, second);
@@ -80,5 +92,39 @@ describe('clockText', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('computes mode-aware cqw font sizes for MinimalClock and WideClock', () => {
+    expect(minimalClockTimeFontSize({ hour24: true, showSeconds: false })).toBe('min(34cqw, 40cqh)');
+    expect(minimalClockTimeFontSize({ hour24: true, showSeconds: true })).toBe('min(28cqw, 40cqh)');
+    expect(minimalClockTimeFontSize({ hour24: false, showSeconds: false })).toBe(
+      'min(26cqw, 40cqh)',
+    );
+    expect(minimalClockTimeFontSize({ hour24: false, showSeconds: true })).toBe('min(23cqw, 40cqh)');
+
+    expect(wideClockTimeFontSize({ hour24: true, showSeconds: false })).toBe('min(21cqw, 70cqh)');
+    expect(wideClockTimeFontSize({ hour24: true, showSeconds: true })).toBe('min(18cqw, 70cqh)');
+    expect(wideClockTimeFontSize({ hour24: false, showSeconds: false })).toBe(
+      'min(16.5cqw, 70cqh)',
+    );
+    expect(wideClockTimeFontSize({ hour24: false, showSeconds: true })).toBe('min(14.5cqw, 70cqh)');
+  });
+
+  it('detects analog hand wrap boundaries at zero angles', () => {
+    expect(isHourHandWrapping(at(0, 0, 0))).toBe(true);
+    expect(isHourHandWrapping(at(12, 0, 0))).toBe(true);
+    expect(isHourHandWrapping(at(11, 59, 59))).toBe(false);
+    expect(isHourHandWrapping(at(12, 1, 0))).toBe(false);
+    expect(isHourHandWrapping(at(3, 0, 0))).toBe(false);
+
+    expect(isMinuteHandWrapping(at(0, 0, 0))).toBe(true);
+    expect(isMinuteHandWrapping(at(12, 0, 0))).toBe(true);
+    expect(isMinuteHandWrapping(at(5, 0, 0))).toBe(true);
+    expect(isMinuteHandWrapping(at(5, 0, 1))).toBe(false);
+    expect(isMinuteHandWrapping(at(5, 59, 59))).toBe(false);
+
+    expect(isSecondHandWrapping(at(5, 10, 0))).toBe(true);
+    expect(isSecondHandWrapping(at(5, 10, 1))).toBe(false);
+    expect(isSecondHandWrapping(at(5, 10, 59))).toBe(false);
   });
 });

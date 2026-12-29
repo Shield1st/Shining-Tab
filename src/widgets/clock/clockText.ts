@@ -100,9 +100,45 @@ export function lunarText(date: Date): string | null {
 }
 
 
+export interface ClockFontMode {
+  hour24: boolean;
+  showSeconds: boolean;
+}
+
+/**
+ * Mode-aware container-query font size for 2×2 MinimalClock.
+ * Preserves min(34cqw, 40cqh) for 24-hour mode without seconds and steps down
+ * the cqw cap when meridiem (`上午`/`下午`) or seconds are shown so the single-line
+ * row never overflows the 2×2 cell across S = 44–160px.
+ */
+export function minimalClockTimeFontSize({ hour24, showSeconds }: ClockFontMode): string {
+  if (hour24 && !showSeconds) return 'min(34cqw, 40cqh)';
+  if (hour24 && showSeconds) return 'min(28cqw, 40cqh)';
+  if (!hour24 && !showSeconds) return 'min(26cqw, 40cqh)';
+  return 'min(23cqw, 40cqh)';
+}
+
+/**
+ * Mode-aware container-query font size for 4×2 WideClock (measured against the
+ * full widget container). Keeps the wide banner visibly larger than 2×2 MinimalClock
+ * while fitting cleanly inside the left 60% column without colliding with the right column.
+ */
+export function wideClockTimeFontSize({ hour24, showSeconds }: ClockFontMode): string {
+  if (hour24 && !showSeconds) return 'min(21cqw, 70cqh)';
+  if (hour24 && showSeconds) return 'min(18cqw, 70cqh)';
+  if (!hour24 && !showSeconds) return 'min(16.5cqw, 70cqh)';
+  return 'min(14.5cqw, 70cqh)';
+}
+
 export const hourAngle = (date: Date): number =>
   (date.getHours() % 12) * 30 + date.getMinutes() * 0.5;
 
 export const minuteAngle = (date: Date): number => date.getMinutes() * 6 + date.getSeconds() * 0.1;
 
 export const secondAngle = (date: Date): number => date.getSeconds() * 6;
+
+export const isHourHandWrapping = (date: Date): boolean => hourAngle(date) === 0;
+
+export const isMinuteHandWrapping = (date: Date): boolean => minuteAngle(date) === 0;
+
+export const isSecondHandWrapping = (date: Date): boolean => date.getSeconds() === 0;

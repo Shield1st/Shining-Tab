@@ -1,13 +1,21 @@
-import { hourAngle, minuteAngle, secondAngle, weekdayShort } from './clockText';
+import {
+  hourAngle,
+  isHourHandWrapping,
+  isMinuteHandWrapping,
+  isSecondHandWrapping,
+  minuteAngle,
+  secondAngle,
+  weekdayShort,
+} from './clockText';
 
 const TICKS = Array.from({ length: 60 }, (_, index) => index);
+const HAND_TRANSITION = 'transform .3s cubic-bezier(.4,2.08,.55,.44)';
 
 /**
  * DESIGN §10.3 表盘 2×2. The seconds hand always runs (clock convention);
- * orbiting 59 → 0 disables the transition so it does not spin backwards.
+ * wrapping any hand back to 0° disables its transition so it does not spin backwards.
  */
 export function AnalogClock({ now }: { now: Date }) {
-  const second = now.getSeconds();
   const day = now.getDate();
 
   return (
@@ -48,6 +56,7 @@ export function AnalogClock({ now }: { now: Date }) {
         </svg>
 
         <div
+          data-hand="hour"
           style={{
             position: 'absolute',
             left: '50%',
@@ -59,10 +68,11 @@ export function AnalogClock({ now }: { now: Date }) {
             background: 'var(--fg)',
             transformOrigin: '50% 100%',
             transform: `rotate(${hourAngle(now)}deg)`,
-            transition: 'transform .3s cubic-bezier(.4,2.08,.55,.44)',
+            transition: isHourHandWrapping(now) ? 'none' : HAND_TRANSITION,
           }}
         />
         <div
+          data-hand="minute"
           style={{
             position: 'absolute',
             left: '50%',
@@ -74,10 +84,11 @@ export function AnalogClock({ now }: { now: Date }) {
             background: 'var(--fg)',
             transformOrigin: '50% 100%',
             transform: `rotate(${minuteAngle(now)}deg)`,
-            transition: 'transform .3s cubic-bezier(.4,2.08,.55,.44)',
+            transition: isMinuteHandWrapping(now) ? 'none' : HAND_TRANSITION,
           }}
         />
         <div
+          data-hand="second"
           style={{
             position: 'absolute',
             left: '50%',
@@ -89,7 +100,7 @@ export function AnalogClock({ now }: { now: Date }) {
             background: '#f97316',
             transformOrigin: '50% 81.63%',
             transform: `rotate(${secondAngle(now)}deg)`,
-            transition: second === 0 ? 'none' : 'transform .3s cubic-bezier(.4,2.08,.55,.44)',
+            transition: isSecondHandWrapping(now) ? 'none' : HAND_TRANSITION,
           }}
         />
 

@@ -4,15 +4,33 @@ import storage from '../utils/storage';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
+  DEFAULT_POMODORO_SETTINGS,
+  DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
   PERSIST_VERSION,
   migrateLayoutState,
   type AppearanceSettings,
   type GeneralConfig,
+  type PomodoroPhase,
+  type PomodoroSettings,
+  type PomodoroState,
+  type ProductivityState,
+  type TodoItem,
   type WallpaperSettings,
   type WidgetSettings,
 } from './migrations';
+import {
+  completePomodoroPhase,
+  getPhaseDurationMs,
+  pausePomodoro,
+  reconcilePomodoro,
+  resetPomodoro,
+  startPomodoro,
+  switchPomodoroPhase as switchPomodoroPhaseState,
+  syncPomodoroAlarm,
+} from '../widgets/pomodoro/pomodoroTimer';
+import { toggleChecklistLine } from '../widgets/notes/markdownChecklist';
 import {
   findNearestFree,
   obstaclesFor,
@@ -25,10 +43,22 @@ import { toast } from './toastStore';
 export {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
+  DEFAULT_POMODORO_SETTINGS,
+  DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
 };
-export type { AppearanceSettings, GeneralConfig, WallpaperSettings, WidgetSettings };
+export type {
+  AppearanceSettings,
+  GeneralConfig,
+  PomodoroPhase,
+  PomodoroSettings,
+  PomodoroState,
+  ProductivityState,
+  TodoItem,
+  WallpaperSettings,
+  WidgetSettings,
+};
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'manual';
 
@@ -106,6 +136,7 @@ interface LayoutState {
 
   isEditMode: boolean;
   isSettingsOpen: boolean;
+  isProductivityOpen: boolean;
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
   isCommandPaletteOpen: boolean;
@@ -120,6 +151,7 @@ interface LayoutState {
   wallpaper: WallpaperSettings;
   appearance: AppearanceSettings;
   widgets: WidgetSettings;
+  productivity: ProductivityState;
 
   general: GeneralConfig;
 
@@ -127,6 +159,8 @@ interface LayoutState {
   setEditMode: (isEditMode: boolean) => void;
   toggleEditMode: () => void;
   toggleSettings: () => void;
+  toggleProductivity: () => void;
+  setProductivityOpen: (isOpen: boolean) => void;
   toggleAddShortcut: () => void;
   setCommandPaletteOpen: (isOpen: boolean) => void;
   toggleCommandPalette: () => void;
@@ -168,7 +202,24 @@ interface LayoutState {
     clock?: Partial<WidgetSettings['clock']>;
     weather?: Partial<WidgetSettings['weather']>;
     search?: Partial<WidgetSettings['search']>;
+    pomodoro?: Partial<WidgetSettings['pomodoro']>;
   }) => void;
+
+  setDailyFocus: (text: string) => void;
+  toggleDailyFocusCompleted: () => void;
+  addTodo: (text: string) => void;
+  toggleTodo: (id: string) => void;
+  removeTodo: (id: string) => void;
+  clearCompletedTodos: () => void;
+  setNotes: (notes: string) => void;
+  toggleNoteCheckbox: (lineIndex: number) => void;
+  startPomodoroTimer: (nowMs?: number) => void;
+  pausePomodoroTimer: (nowMs?: number) => void;
+  resetPomodoroTimer: (nowMs?: number) => void;
+  switchPomodoroPhase: (phase: PomodoroPhase, nowMs?: number) => void;
+  skipPomodoroPhase: (nowMs?: number) => PomodoroPhase;
+  setPomodoroFocusLabel: (label: string) => void;
+  reconcilePomodoroTimer: (nowMs?: number) => PomodoroPhase | null;
 
   hasHydrated: boolean;
   setHydrated: (state: boolean) => void;
@@ -278,6 +329,7 @@ export const useLayoutStore = create<LayoutState>()(
       currentPage: 0,
       isEditMode: false,
       isSettingsOpen: false,
+      isProductivityOpen: false,
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
@@ -295,6 +347,12 @@ export const useLayoutStore = create<LayoutState>()(
         clock: { ...DEFAULT_WIDGET_SETTINGS.clock },
         weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
+        pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
+      },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        todos: [],
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
       },
       hasHydrated: false,
 
@@ -337,7 +395,24 @@ export const useLayoutStore = create<LayoutState>()(
 
       setEditMode: (isEditMode) => set({ isEditMode }),
       toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
-      toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
+      toggleSettings: () =>
+        set((state) =>
+          state.isSettingsOpen
+            ? { isSettingsOpen: false }
+            : { isSettingsOpen: true, isProductivityOpen: false },
+        ),
+      toggleProductivity: () =>
+        set((state) =>
+          state.isProductivityOpen
+            ? { isProductivityOpen: false }
+            : { isProductivityOpen: true, isSettingsOpen: false },
+        ),
+      setProductivityOpen: (isOpen) =>
+        set(() =>
+          isOpen
+            ? { isProductivityOpen: true, isSettingsOpen: false }
+            : { isProductivityOpen: false },
+        ),
       toggleAddShortcut: () => set((state) => ({ isAddShortcutOpen: !state.isAddShortcutOpen })),
       setCommandPaletteOpen: (isOpen) =>
         set((state) =>
@@ -757,15 +832,179 @@ export const useLayoutStore = create<LayoutState>()(
         }),
       setAppearance: (config) => set((state) => ({ appearance: { ...state.appearance, ...config } })),
       setWidgetSettings: (config) =>
+        set((state) => {
+          const nextPomodoroSettings = config.pomodoro
+            ? { ...state.widgets.pomodoro, ...config.pomodoro }
+            : state.widgets.pomodoro;
+          const nextProductivity =
+            config.pomodoro && state.productivity.pomodoro.status === 'idle'
+              ? {
+                  ...state.productivity,
+                  pomodoro: {
+                    ...state.productivity.pomodoro,
+                    remainingMs: getPhaseDurationMs(
+                      state.productivity.pomodoro.phase,
+                      nextPomodoroSettings,
+                    ),
+                  },
+                }
+              : state.productivity;
+
+          return {
+            widgets: {
+              clock: config.clock ? { ...state.widgets.clock, ...config.clock } : state.widgets.clock,
+              weather: config.weather
+                ? { ...state.widgets.weather, ...config.weather }
+                : state.widgets.weather,
+              search: config.search
+                ? { ...state.widgets.search, ...config.search }
+                : state.widgets.search,
+              pomodoro: nextPomodoroSettings,
+            },
+            productivity: nextProductivity,
+          };
+        }),
+
+      setDailyFocus: (text) =>
         set((state) => ({
-          widgets: {
-            clock: config.clock ? { ...state.widgets.clock, ...config.clock } : state.widgets.clock,
-            weather: config.weather
-              ? { ...state.widgets.weather, ...config.weather }
-              : state.widgets.weather,
-            search: config.search ? { ...state.widgets.search, ...config.search } : state.widgets.search,
+          productivity: {
+            ...state.productivity,
+            dailyFocus: text,
+            dailyFocusCompleted: text.trim().length === 0 ? false : state.productivity.dailyFocusCompleted,
           },
         })),
+
+      toggleDailyFocusCompleted: () =>
+        set((state) => {
+          if (state.productivity.dailyFocus.trim().length === 0) return {};
+          return {
+            productivity: {
+              ...state.productivity,
+              dailyFocusCompleted: !state.productivity.dailyFocusCompleted,
+            },
+          };
+        }),
+
+      addTodo: (text) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        const id =
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? `todo-${crypto.randomUUID()}`
+            : `todo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            todos: [
+              ...state.productivity.todos,
+              { id, text: trimmed, completed: false, createdAt: Date.now() },
+            ],
+          },
+        }));
+      },
+
+      toggleTodo: (id) =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            todos: state.productivity.todos.map((item) =>
+              item.id === id ? { ...item, completed: !item.completed } : item,
+            ),
+          },
+        })),
+
+      removeTodo: (id) =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            todos: state.productivity.todos.filter((item) => item.id !== id),
+          },
+        })),
+
+      clearCompletedTodos: () =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            todos: state.productivity.todos.filter((item) => !item.completed),
+          },
+        })),
+
+      setNotes: (notes) =>
+        set((state) => ({
+          productivity: { ...state.productivity, notes },
+        })),
+
+      toggleNoteCheckbox: (lineIndex) =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            notes: toggleChecklistLine(state.productivity.notes, lineIndex),
+          },
+        })),
+
+      startPomodoroTimer: (nowMs = Date.now()) => {
+        const { productivity, widgets } = get();
+        const next = startPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        syncPomodoroAlarm(next.endAt);
+        set({ productivity: { ...productivity, pomodoro: next } });
+      },
+
+      pausePomodoroTimer: (nowMs = Date.now()) => {
+        const { productivity } = get();
+        const next = pausePomodoro(productivity.pomodoro, nowMs);
+        syncPomodoroAlarm(null);
+        set({ productivity: { ...productivity, pomodoro: next } });
+      },
+
+      resetPomodoroTimer: (nowMs = Date.now()) => {
+        const { productivity, widgets } = get();
+        const next = resetPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        syncPomodoroAlarm(null);
+        set({ productivity: { ...productivity, pomodoro: next } });
+      },
+
+      switchPomodoroPhase: (phase, nowMs = Date.now()) => {
+        const { productivity, widgets } = get();
+        const next = switchPomodoroPhaseState(productivity.pomodoro, phase, widgets.pomodoro, nowMs);
+        syncPomodoroAlarm(null);
+        set({ productivity: { ...productivity, pomodoro: next } });
+      },
+
+      skipPomodoroPhase: (nowMs = Date.now()) => {
+        const { productivity, widgets } = get();
+        const { next, completedPhase } = completePomodoroPhase(
+          productivity.pomodoro,
+          widgets.pomodoro,
+          nowMs,
+        );
+        syncPomodoroAlarm(null);
+        set({ productivity: { ...productivity, pomodoro: next } });
+        return completedPhase;
+      },
+
+      setPomodoroFocusLabel: (focusLabel) =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            pomodoro: { ...state.productivity.pomodoro, focusLabel },
+          },
+        })),
+
+      reconcilePomodoroTimer: (nowMs = Date.now()) => {
+        const { productivity, widgets } = get();
+        const { state: next, completedPhase } = reconcilePomodoro(
+          productivity.pomodoro,
+          widgets.pomodoro,
+          nowMs,
+        );
+        if (completedPhase !== null) {
+          syncPomodoroAlarm(null);
+          set({ productivity: { ...productivity, pomodoro: next } });
+        } else if (next !== productivity.pomodoro) {
+          set({ productivity: { ...productivity, pomodoro: next } });
+        }
+        return completedPhase;
+      },
 
       setHydrated: (hasHydrated) => set({ hasHydrated }),
       setGeneralConfig: (config) =>
@@ -780,6 +1019,7 @@ export const useLayoutStore = create<LayoutState>()(
         wallpaper: state.wallpaper,
         appearance: state.appearance,
         widgets: state.widgets,
+        productivity: state.productivity,
         general: state.general,
       }),
       onRehydrateStorage: () => (state) => {

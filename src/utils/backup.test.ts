@@ -302,4 +302,45 @@ describe('restoreBackup', () => {
 
     await expect(restoreBackup(backup)).rejects.toThrow('storage quota exceeded');
   });
+
+  it('round-trips productivity state (dailyFocus, todos, notes, pomodoro) through JSON v2 backup and restore', async () => {
+    engineMocks.exportForBackup.mockResolvedValueOnce({ local: [], favorites: [] });
+    const productivityState = {
+      dailyFocus: '上线效率面板',
+      dailyFocusCompleted: false,
+      todos: [{ id: 'todo-1', text: '补充测试', completed: true, createdAt: 1700000000000 }],
+      notes: '- [ ] 核对设置页间距\n- [x] 完成番茄钟逻辑',
+      pomodoro: {
+        phase: 'focus',
+        status: 'paused',
+        remainingMs: 900_000,
+        endAt: null,
+        focusLabel: '代码走查',
+        completedToday: 2,
+        completedDate: '2026-12-29',
+        cycleCount: 2,
+      },
+    };
+    const storedEnvelope = {
+      state: {
+        pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+        currentPage: 0,
+        productivity: productivityState,
+      },
+      version: 5,
+    };
+    storageMock.values.set(LAYOUT_STORAGE_KEY, JSON.stringify(storedEnvelope));
+
+    const exported = await createBackup(() => ({ state: {}, version: 5 }));
+    const serialized = JSON.stringify(exported);
+
+    storageMock.values.clear();
+    const parsed = parseBackup(serialized);
+    await restoreBackup(parsed);
+
+    const restoredRaw = storageMock.values.get(LAYOUT_STORAGE_KEY);
+    expect(restoredRaw).toBeTruthy();
+    const restored = JSON.parse(restoredRaw!);
+    expect(restored.state.productivity).toEqual(productivityState);
+  });
 });

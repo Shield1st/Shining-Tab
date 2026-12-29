@@ -142,4 +142,52 @@ describe('bingProvider', () => {
       expect(parsed.searchParams.get('mkt')).toBe('zh-CN');
     }
   });
+
+  it('aborts a hung fetch within the 15s provider timeout budget and clears its timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: AbortSignal[] = [];
+      const fetchMock = vi.fn(
+        (_input: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal) {
+              signals.push(signal);
+              signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+                once: true,
+              });
+            }
+          }),
+      );
+      const provider = createBingProvider({ fetch: fetchMock });
+
+      const pending = provider.listCandidates(context());
+      const assertion = expect(pending).rejects.toThrow('请求超时');
+
+      expect(signals).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await assertion;
+
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears timeout timers immediately when fetch succeeds', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(async () => jsonResponse({ images: [image('20261116')] }));
+      const provider = createBingProvider({ fetch: fetchMock });
+
+      const candidates = await provider.listCandidates(context());
+      expect(candidates).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

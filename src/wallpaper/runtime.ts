@@ -426,6 +426,8 @@ const refillSource = async () => {
       sourceKeyOf(engineConfigFrom(currentSettings())) === sourceKey
     ) {
       await loadFromSource(engineConfigFrom(currentSettings()));
+    } else if (result.status === 'busy' && result.message) {
+      toast(result.message);
     }
   } catch {
     // The failure is recorded by the engine and shown in the source status line.

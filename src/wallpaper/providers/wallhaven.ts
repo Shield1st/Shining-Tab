@@ -9,6 +9,12 @@
 import { providerState, type ProviderStateStore } from '../providerState';
 import type { ProviderContext, RemoteCandidate, WallpaperProvider } from '../types';
 import { createCandidateCache } from './candidateCache';
+import {
+  fetchWithTimeout,
+  FetchTimeoutError,
+  PROVIDER_FETCH_TIMEOUT_MS,
+  type FetchLike,
+} from './fetchWithTimeout';
 import { isRecord } from './record';
 
 export const WALLHAVEN_API = 'https://wallhaven.cc/api/v1/search';
@@ -39,12 +45,11 @@ interface Cursor {
   totalPages: number;
 }
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 export interface WallhavenProviderOptions {
   fetch?: FetchLike;
   state?: ProviderStateStore;
   now?: () => number;
+  timeoutMs?: number;
 }
 
 const parseQuery = (raw: string): { keyword: string; range: WallhavenRange } => {
@@ -58,6 +63,7 @@ const parseQuery = (raw: string): { keyword: string; range: WallhavenRange } => 
 export function createWallhavenProvider(options: WallhavenProviderOptions = {}): WallpaperProvider {
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
   const state = options.state ?? providerState;
+  const timeoutMs = options.timeoutMs ?? PROVIDER_FETCH_TIMEOUT_MS;
   const cache = createCandidateCache({ state, now: options.now ?? Date.now, prefix: CANDIDATES_PREFIX });
 
   const readCursor = async (sourceKey: string): Promise<Cursor> => {
@@ -98,8 +104,14 @@ export function createWallhavenProvider(options: WallhavenProviderOptions = {}):
     });
     let response: Response;
     try {
-      response = await fetchImpl(`${WALLHAVEN_API}?${params.toString()}`, { signal });
-    } catch {
+      response = await fetchWithTimeout(
+        fetchImpl,
+        `${WALLHAVEN_API}?${params.toString()}`,
+        { signal },
+        timeoutMs,
+      );
+    } catch (error) {
+      if (error instanceof FetchTimeoutError) throw new Error(error.message);
       throw new Error('网络不可用');
     }
     if (response.status === 429) throw new Error('Wallhaven 请求过于频繁');

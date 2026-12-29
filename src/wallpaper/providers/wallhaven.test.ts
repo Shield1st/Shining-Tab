@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMemoryProviderState } from '../providerState';
 import { createWallhavenProvider, WALLHAVEN_MAX_BYTES } from './wallhaven';
 
@@ -186,5 +186,39 @@ describe('wallhaven network failure copy', () => {
       },
     });
     await expect(provider.listCandidates(context())).rejects.toThrow('网络不可用');
+  });
+
+  it('aborts a hung fetch within the 15s provider timeout budget and clears its timer', async () => {
+    vi.useFakeTimers();
+    try {
+      let receivedSignal: AbortSignal | undefined;
+      const provider = createWallhavenProvider({
+        state: createMemoryProviderState(),
+        fetch: (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            receivedSignal = init?.signal ?? undefined;
+            receivedSignal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      });
+
+      const pending = provider.listCandidates(context());
+      const assertion = expect(pending).rejects.toThrow('请求超时');
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(receivedSignal).toBeDefined();
+      expect(vi.getTimerCount()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await assertion;
+
+      expect(receivedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

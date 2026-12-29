@@ -197,7 +197,11 @@ async function runScenario(name, options) {
         return next;
       },
       reload: async () => {
-        await page.reload({ waitUntil: 'load' });
+        if (page.url() === extensionUrl) {
+          await page.reload({ waitUntil: 'load' });
+        } else {
+          await page.goto(extensionUrl, { waitUntil: 'load' });
+        }
         await waitForApp(page);
       },
       evalExt: (fn, arg) => page.evaluate(fn, arg),
@@ -206,8 +210,9 @@ async function runScenario(name, options) {
           await chrome.storage.local.set(payload);
         }, data),
       clearAll: async () => {
-        // Let the debounced persist write of the just-loaded page land before wiping storage.
-        await page.waitForTimeout(350);
+        // Unload the app onto a script-free same-origin extension document first so no in-flight
+        // wallpaper refill, Web Lock, or debounced persist write can repopulate storage after wipe.
+        await page.goto(`chrome-extension://${extensionId}/manifest.json`, { waitUntil: 'load' });
         await page.evaluate(async () => {
           await chrome.storage.local.clear();
           try {

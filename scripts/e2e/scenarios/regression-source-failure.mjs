@@ -87,6 +87,10 @@ export default async function regressionSourceFailure(t) {
     (await t.page.getByTestId('wallpaper-info').innerText()).includes('保留的壁纸'),
     '换图库失败后页面控件仍应显示旧壁纸',
   );
+  await t.page
+    .getByTestId('source-status')
+    .getByText(/网络不可用/)
+    .waitFor({ timeout: 10_000 });
   t.assert(
     (await t.page.getByTestId('source-status').innerText()).includes('网络不可用'),
     '设置内状态行应显示失败原因',

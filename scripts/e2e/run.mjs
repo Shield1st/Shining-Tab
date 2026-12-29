@@ -206,45 +206,56 @@ async function runScenario(name, options) {
         // Let the debounced persist write of the just-loaded page land before wiping storage.
         await page.waitForTimeout(350);
         await page.evaluate(async () => {
-          await chrome.storage.local.clear();
-          try {
-            localStorage.clear();
-          } catch {
-            /* ignore */
-          }
+          const wipe = async () => {
+            await chrome.storage.local.clear();
+            try {
+              localStorage.clear();
+            } catch {
+              /* ignore */
+            }
 
-          const clearDatabase = async (dbName) => {
-            await new Promise((resolve) => {
-              const request = indexedDB.open(dbName);
-              request.onerror = () => resolve();
-              request.onblocked = () => resolve();
-              request.onsuccess = () => {
-                const db = request.result;
-                const stores = [...db.objectStoreNames];
-                if (stores.length === 0) {
-                  db.close();
-                  resolve();
-                  return;
-                }
-                const transaction = db.transaction(stores, 'readwrite');
-                for (const store of stores) transaction.objectStore(store).clear();
-                transaction.oncomplete = () => {
-                  db.close();
-                  resolve();
+            const clearDatabase = async (dbName) => {
+              await new Promise((resolve) => {
+                const request = indexedDB.open(dbName);
+                request.onerror = () => resolve();
+                request.onblocked = () => resolve();
+                request.onsuccess = () => {
+                  const db = request.result;
+                  const stores = [...db.objectStoreNames];
+                  if (stores.length === 0) {
+                    db.close();
+                    resolve();
+                    return;
+                  }
+                  const transaction = db.transaction(stores, 'readwrite');
+                  for (const store of stores) transaction.objectStore(store).clear();
+                  transaction.oncomplete = () => {
+                    db.close();
+                    resolve();
+                  };
+                  transaction.onerror = transaction.onabort = () => {
+                    db.close();
+                    resolve();
+                  };
                 };
-                transaction.onerror = transaction.onabort = () => {
-                  db.close();
-                  resolve();
-                };
-              };
-            });
+              });
+            };
 
+            if (typeof indexedDB.databases === 'function') {
+              for (const info of await indexedDB.databases()) {
+                if (info.name) await clearDatabase(info.name);
+              }
+            }
           };
 
-          if (typeof indexedDB.databases === 'function') {
-            for (const info of await indexedDB.databases()) {
-              if (info.name) await clearDatabase(info.name);
-            }
+          // Wait for any in-flight wallpaper refill / legacy migration to finish before wiping
+          // IndexedDB, otherwise a late write can survive clearAll() and corrupt the next reload.
+          if (typeof navigator !== 'undefined' && navigator.locks) {
+            await navigator.locks.request('shining-wallpaper-refill', async () => {
+              await navigator.locks.request('shining-legacy-wallpaper', wipe);
+            });
+          } else {
+            await wipe();
           }
         });
       },

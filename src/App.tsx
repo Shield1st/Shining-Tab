@@ -1,17 +1,12 @@
 import { Settings, Check, Edit2, Plus, X } from 'lucide-react'
-import { useState, useEffect, useRef, type DragEvent } from 'react'
+import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
 import { GridWrapper } from './layout/GridWrapper'
 import { useLayoutStore } from './store/layoutStore'
 import { resolveEngineQuery } from './store/migrations'
-import { SettingsPanel } from './components/SettingsPanel'
-import { AddWidgetMenu } from './components/AddWidgetMenu'
-import { ContextMenu } from './components/ContextMenu'
-import { AddShortcutModal } from './components/AddShortcutModal'
-import { ShortcutFolderPanel } from './components/ShortcutFolderPanel'
+import { ContextMenuHost } from './components/ContextMenuHost'
 import { PageIndicator } from './components/PageIndicator'
-import { DeletePageDialog } from './components/DeletePageDialog'
 import { ShortcutGlyph } from './components/ShortcutGlyph'
 import { WallpaperLayer } from './components/wallpaper/WallpaperLayer'
 import { WallpaperControls } from './components/wallpaper/WallpaperControls'
@@ -24,6 +19,24 @@ import {
   type GridCellRect,
 } from './utils/gridPosition'
 import { useGridMetrics } from './layout/gridMetrics'
+
+const SettingsPanel = lazy(() =>
+  import('./components/SettingsPanel').then((module) => ({ default: module.SettingsPanel })),
+)
+const AddWidgetMenu = lazy(() =>
+  import('./components/AddWidgetMenu').then((module) => ({ default: module.AddWidgetMenu })),
+)
+const AddShortcutModal = lazy(() =>
+  import('./components/AddShortcutModal').then((module) => ({ default: module.AddShortcutModal })),
+)
+const ShortcutFolderPanel = lazy(() =>
+  import('./components/ShortcutFolderPanel').then((module) => ({
+    default: module.ShortcutFolderPanel,
+  })),
+)
+const DeletePageDialog = lazy(() =>
+  import('./components/DeletePageDialog').then((module) => ({ default: module.DeletePageDialog })),
+)
 
 function isPointOverExistingWidget(clientX: number, clientY: number): boolean {
   const widgetElements = Array.from(
@@ -58,10 +71,14 @@ function App() {
   const {
     isEditMode,
     toggleEditMode,
+    isSettingsOpen,
     toggleSettings,
     hasHydrated,
+    isAddShortcutOpen,
     toggleAddShortcut,
     setPendingShortcutData,
+    openFolderId,
+    isDeletePageDialogOpen,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
@@ -69,10 +86,14 @@ function App() {
     useShallow((state) => ({
       isEditMode: state.isEditMode,
       toggleEditMode: state.toggleEditMode,
+      isSettingsOpen: state.isSettingsOpen,
       toggleSettings: state.toggleSettings,
       hasHydrated: state.hasHydrated,
+      isAddShortcutOpen: state.isAddShortcutOpen,
       toggleAddShortcut: state.toggleAddShortcut,
       setPendingShortcutData: state.setPendingShortcutData,
+      openFolderId: state.openFolderId,
+      isDeletePageDialogOpen: state.isDeletePageDialogOpen,
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
       extractShortcutFromFolder: state.extractShortcutFromFolder,
@@ -83,7 +104,16 @@ function App() {
   const initWallpaper = useWallpaperRuntime((state) => state.init)
   const onWallpaperSettingsChanged = useWallpaperRuntime((state) => state.onSettingsChanged)
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false)
+  const [hasOpenedFolder, setHasOpenedFolder] = useState(false)
+  const [hasOpenedDeleteDialog, setHasOpenedDeleteDialog] = useState(false)
   const [folderExtractPreview, setFolderExtractPreview] = useState<FolderExtractPreviewState>(null)
+
+  if (openFolderId && !hasOpenedFolder) {
+    setHasOpenedFolder(true)
+  }
+  if (isDeletePageDialogOpen && !hasOpenedDeleteDialog) {
+    setHasOpenedDeleteDialog(true)
+  }
   // null until the first post-hydration snapshot: the persisted settings are not a user change.
   const settingsRef = useRef<{ source: string; query: string } | null>(null)
   const gridMetrics = useGridMetrics()
@@ -280,12 +310,28 @@ function App() {
     <div className="relative min-h-screen overflow-x-hidden font-sans text-zinc-800 transition-colors duration-500 selection:bg-indigo-500/20">
       <WallpaperLayer />
 
-      <SettingsPanel />
-      <AddShortcutModal />
-      <ContextMenu />
-      <ShortcutFolderPanel />
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPanel />
+        </Suspense>
+      )}
+      {isAddShortcutOpen && (
+        <Suspense fallback={null}>
+          <AddShortcutModal />
+        </Suspense>
+      )}
+      <ContextMenuHost />
+      {(hasOpenedFolder || Boolean(openFolderId)) && (
+        <Suspense fallback={null}>
+          <ShortcutFolderPanel />
+        </Suspense>
+      )}
       <PageIndicator />
-      <DeletePageDialog />
+      {(hasOpenedDeleteDialog || isDeletePageDialogOpen) && (
+        <Suspense fallback={null}>
+          <DeletePageDialog />
+        </Suspense>
+      )}
       <WallpaperControls />
       <Toaster />
 
@@ -364,7 +410,11 @@ function App() {
                 <span className="text-sm font-semibold tracking-wide">添加</span>
               </button>
 
-              {isAddMenuOpen && <AddWidgetMenu onClose={() => setIsAddMenuOpen(false)} />}
+              {isAddMenuOpen && (
+                <Suspense fallback={null}>
+                  <AddWidgetMenu onClose={() => setIsAddMenuOpen(false)} />
+                </Suspense>
+              )}
             </>
           )}
 

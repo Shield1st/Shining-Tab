@@ -1,20 +1,30 @@
 import { Plus, Minus } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, MAX_PAGES } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 
 export function PageIndicator() {
     const {
-        pages,
+        totalPages,
         currentPage,
         setCurrentPage,
         addPage,
         isEditMode,
         toggleDeletePageDialog,
         hasNonPinnedItems
-    } = useLayoutStore();
+    } = useLayoutStore(
+        useShallow((state) => ({
+            totalPages: state.pages.length,
+            currentPage: state.currentPage,
+            setCurrentPage: state.setCurrentPage,
+            addPage: state.addPage,
+            isEditMode: state.isEditMode,
+            toggleDeletePageDialog: state.toggleDeletePageDialog,
+            hasNonPinnedItems: state.hasNonPinnedItems,
+        })),
+    );
 
-    const totalPages = pages.length;
     const canAddPage = totalPages < MAX_PAGES;
     const canRemovePage = totalPages > 1 && currentPage !== 0;
 
@@ -42,7 +52,7 @@ export function PageIndicator() {
                 {/* Page Dots - only show if more than 1 page */}
                 {totalPages > 1 && (
                     <div className="flex items-center gap-2">
-                        {pages.map((_, index) => (
+                        {Array.from({ length: totalPages }, (_, index) => (
                             <button
                                 key={index}
                                 onClick={() => setCurrentPage(index)}

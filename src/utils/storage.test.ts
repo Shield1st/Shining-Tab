@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import storage, { PERSIST_DEBOUNCE_MS } from './storage';
+import storage, { flushPending, PERSIST_DEBOUNCE_MS } from './storage';
 
 const flush = async () => {
   for (let index = 0; index < 6; index += 1) await Promise.resolve();
@@ -57,5 +57,23 @@ describe('debounced persist storage', () => {
   it('B8 reads back a pending value before the debounce fires', async () => {
     await storage.setItem('shining-layout-storage', 'pending-value');
     await expect(storage.getItem('shining-layout-storage')).resolves.toBe('pending-value');
+  });
+
+  it('propagates backend write errors from flushPending and allows subsequent writes', async () => {
+    await flushPending();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const protoSetItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+
+    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'fail-once' }));
+    await expect(flushPending()).rejects.toThrow('Quota exceeded');
+
+    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'fail-once' }));
+    await expect(flushPending()).resolves.toBeUndefined();
+    expect(JSON.parse(localStorage.getItem('shining-layout-storage')!).value).toBe('fail-once');
+
+    protoSetItemSpy.mockRestore();
+    warnSpy.mockRestore();
   });
 });

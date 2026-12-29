@@ -23,10 +23,12 @@ const storageMock = vi.hoisted(() => {
   };
 });
 
+const flushPendingMock = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => undefined));
+
 vi.mock('../wallpaper', () => ({ wallpaperEngine: engineMocks }));
 vi.mock('./storage', () => ({
   default: storageMock.storage,
-  flushPending: async () => undefined,
+  flushPending: flushPendingMock,
 }));
 vi.mock('./imageStorage', () => ({ deleteImage: vi.fn(), saveImage: vi.fn(), getImage: vi.fn() }));
 
@@ -90,6 +92,8 @@ const v2File = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  flushPendingMock.mockReset();
+  flushPendingMock.mockResolvedValue(undefined);
   storageMock.values.clear();
 });
 
@@ -140,6 +144,71 @@ describe('parseBackup', () => {
       '备份文件版本不受支持',
     );
   });
+
+  it('rejects missing or non-integer layoutStorage.version', () => {
+    const missing = v2File();
+    delete (missing.layoutStorage as { version?: number }).version;
+    expect(() => parseBackup(JSON.stringify(missing))).toThrow('备份文件缺少有效的布局版本');
+
+    const floatVersion = { ...v2File(), layoutStorage: { ...v2File().layoutStorage, version: 4.5 } };
+    expect(() => parseBackup(JSON.stringify(floatVersion))).toThrow('备份文件缺少有效的布局版本');
+
+    const negativeVersion = { ...v2File(), layoutStorage: { ...v2File().layoutStorage, version: -1 } };
+    expect(() => parseBackup(JSON.stringify(negativeVersion))).toThrow('备份文件缺少有效的布局版本');
+  });
+
+  it('rejects invalid dataUrl strings in v2 local entries and v1 localWallpaper', () => {
+    const badBase64 = v2File();
+    badBase64.wallpaperLibrary.local[0].dataUrl = 'data:image/png;base64,!!!invalid!!!';
+    expect(() => parseBackup(JSON.stringify(badBase64))).toThrow('备份文件中的图片数据无效');
+
+    const emptyPayload = v2File();
+    emptyPayload.wallpaperLibrary.local[0].dataUrl = 'data:image/png;base64,';
+    expect(() => parseBackup(JSON.stringify(emptyPayload))).toThrow('备份文件中的图片数据无效');
+
+    const nonDataUrl = v2File();
+    nonDataUrl.wallpaperLibrary.local[0].dataUrl = 'https://example.com/image.png';
+    expect(() => parseBackup(JSON.stringify(nonDataUrl))).toThrow('备份文件中的图片数据无效');
+
+    const badV1 = v1File();
+    badV1.localWallpaper.dataUrl = 'data:image/png;base64,%%%';
+    expect(() => parseBackup(JSON.stringify(badV1))).toThrow('备份文件中的图片数据无效');
+  });
+
+  it('rejects malformed WallpaperMeta entries and normalizes valid entries safely', () => {
+    const missingLastShownAt = v2File();
+    delete (missingLastShownAt.wallpaperLibrary.local[0].meta as Partial<WallpaperMeta>).lastShownAt;
+    expect(() => parseBackup(JSON.stringify(missingLastShownAt))).toThrow('备份文件中的壁纸元数据无效');
+
+    const badOrigin = v2File();
+    (badOrigin.wallpaperLibrary.favorites[0] as unknown as { origin: string }).origin = 'unknown';
+    expect(() => parseBackup(JSON.stringify(badOrigin))).toThrow('备份文件中的壁纸元数据无效');
+
+    const badBoolean = v2File();
+    (badBoolean.wallpaperLibrary.favorites[0] as unknown as { favorite: string }).favorite = 'yes';
+    expect(() => parseBackup(JSON.stringify(badBoolean))).toThrow('备份文件中的壁纸元数据无效');
+
+    const withExtraFields = v2File();
+    Object.assign(withExtraFields.wallpaperLibrary.local[0].meta, {
+      title: 'Valid Title',
+      width: 1920,
+      height: 'not-a-number',
+      unexpectedField: 'should-be-stripped',
+    });
+    const parsed = parseBackup(JSON.stringify(withExtraFields));
+    expect(parsed.wallpaperLibrary.local[0].meta).toEqual({
+      id: 'local:1',
+      origin: 'local',
+      sourceKey: 'local',
+      title: 'Valid Title',
+      width: 1920,
+      addedAt: 1,
+      lastShownAt: 0,
+      favorite: false,
+      banned: false,
+      hasBlob: true,
+    });
+  });
 });
 
 describe('summarizeBackup', () => {
@@ -177,16 +246,41 @@ describe('createBackup', () => {
 });
 
 describe('restoreBackup', () => {
-  it('W-22 imports a v1 local wallpaper into the library and clears the legacy key', async () => {
-    engineMocks.migrateLegacyLocalWallpaper.mockResolvedValue(meta('local:legacy'));
+  it('W-22 imports a v1 backup with localWallpaper via importFromBackup(replace) and clears the legacy key', async () => {
     const backup = parseBackup(JSON.stringify(v1File()));
 
     await restoreBackup(backup);
 
-    expect(engineMocks.migrateLegacyLocalWallpaper).toHaveBeenCalledTimes(1);
-    const blob = engineMocks.migrateLegacyLocalWallpaper.mock.calls[0][0] as Blob;
-    expect(blob.type).toBe('image/png');
-    expect(await blob.text()).toBe('ABC');
+    expect(engineMocks.migrateLegacyLocalWallpaper).not.toHaveBeenCalled();
+    expect(engineMocks.importFromBackup).toHaveBeenCalledTimes(1);
+    const [library, opts] = engineMocks.importFromBackup.mock.calls[0];
+    expect(opts).toEqual({ replace: true });
+    expect(library.favorites).toEqual([]);
+    expect(library.local).toHaveLength(1);
+    expect(library.local[0].dataUrl).toBe('data:image/png;base64,QUJD');
+    expect(library.local[0].meta).toMatchObject({
+      origin: 'local',
+      sourceKey: 'local',
+      mimeType: 'image/png',
+      lastShownAt: 0,
+      favorite: false,
+      banned: false,
+      hasBlob: true,
+    });
+    expect(library.local[0].meta.id).toMatch(/^local:/);
+    expect(deleteImage).toHaveBeenCalledWith('local-wallpaper');
+    expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toContain('"version":3');
+  });
+
+  it('replaces existing wallpapers and favorites when restoring a v1 backup without localWallpaper', async () => {
+    const backup = parseBackup(JSON.stringify({ ...v1File(), localWallpaper: null }));
+
+    await restoreBackup(backup);
+
+    expect(engineMocks.importFromBackup).toHaveBeenCalledWith(
+      { local: [], favorites: [] },
+      { replace: true },
+    );
     expect(deleteImage).toHaveBeenCalledWith('local-wallpaper');
     expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toContain('"version":3');
   });
@@ -200,5 +294,12 @@ describe('restoreBackup', () => {
     expect(engineMocks.migrateLegacyLocalWallpaper).not.toHaveBeenCalled();
     expect(deleteImage).toHaveBeenCalledWith('local-wallpaper');
     expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toContain('"version":4');
+  });
+
+  it('propagates storage flush errors during restore', async () => {
+    flushPendingMock.mockRejectedValueOnce(new Error('storage quota exceeded'));
+    const backup = parseBackup(JSON.stringify(v2File()));
+
+    await expect(restoreBackup(backup)).rejects.toThrow('storage quota exceeded');
   });
 });

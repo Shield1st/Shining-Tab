@@ -5,6 +5,7 @@ import {
   STORE_BLOBS,
   STORE_META,
   STORE_STATE,
+  STORE_THUMBS,
   type WallpaperDb,
 } from './db';
 import {
@@ -611,6 +612,171 @@ describe('wallpaper engine', () => {
     const locals = await h.engine.list({ origin: 'local' });
     expect(locals.map((meta) => meta.id).sort()).toEqual(['local:new', 'local:old']);
     expect((await h.engine.list({ favorite: true })).map((meta) => meta.id)).toEqual(['bing:fav-old']);
+  });
+
+  it('importFromBackup rejects invalid base64 without deleting existing local wallpapers or favorites', async () => {
+    const h = createHarness();
+    const oldBlob = imageBlob();
+    await putImage(h.db, 'local:old', { origin: 'local', sourceKey: 'local' }, oldBlob);
+    await putImage(h.db, 'bing:fav-old', { favorite: true });
+    await h.engine.show('local:old');
+
+    await expect(
+      h.engine.importFromBackup(
+        {
+          local: [
+            {
+              meta: {
+                id: 'local:good',
+                origin: 'local',
+                sourceKey: 'local',
+                addedAt: 1,
+                lastShownAt: 0,
+                favorite: false,
+                banned: false,
+                hasBlob: true,
+              },
+              dataUrl: 'data:image/png;base64,QUJD',
+            },
+            {
+              meta: {
+                id: 'local:bad',
+                origin: 'local',
+                sourceKey: 'local',
+                addedAt: 2,
+                lastShownAt: 0,
+                favorite: false,
+                banned: false,
+                hasBlob: true,
+              },
+              dataUrl: 'data:image/png;base64,!!!not-base64!!!',
+            },
+          ],
+          favorites: [],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('图片数据格式无效');
+
+    expect((await h.engine.list({ origin: 'local' })).map((meta) => meta.id)).toEqual(['local:old']);
+    expect(await h.engine.getBlob('local:old')).not.toBeNull();
+    expect(await h.engine.getBlob('local:good')).toBeNull();
+    expect((await h.engine.list({ favorite: true })).map((meta) => meta.id)).toEqual(['bing:fav-old']);
+    expect((await readState(h.db))?.currentId).toBe('local:old');
+  });
+
+  it('importFromBackup rolls back meta, blobs, thumbs, and state when IndexedDB write fails', async () => {
+    const h = createHarness();
+    const oldThumb = thumbBlob();
+    await putImage(h.db, 'local:old', { origin: 'local', sourceKey: 'local' });
+    await h.db.run([STORE_THUMBS], 'readwrite', (tx) => tx.put(STORE_THUMBS, oldThumb, 'local:old'));
+    await putImage(h.db, 'bing:fav-old', { favorite: true });
+    await h.engine.show('local:old');
+
+    const priorState = await readState(h.db);
+    let blobPuts = 0;
+    const failingDb: WallpaperDb = {
+      run: (stores, mode, fn) =>
+        h.db.run(stores, mode, (tx) =>
+          fn({
+            ...tx,
+            put: async (store, value, key) => {
+              if (store === STORE_BLOBS) {
+                blobPuts += 1;
+                if (blobPuts === 2) {
+                  throw new DOMException('Quota exceeded', 'QuotaExceededError');
+                }
+              }
+              return tx.put(store, value, key);
+            },
+          }),
+        ),
+    };
+
+    const failingEngine = createWallpaperEngine({
+      db: failingDb,
+      providers: {},
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: async (_name, _ifAvailable, fn) => fn(),
+      now: () => h.now.value,
+      random: () => 0,
+      broadcast: () => undefined,
+    });
+
+    await expect(
+      failingEngine.importFromBackup(
+        {
+          local: [
+            {
+              meta: {
+                id: 'local:new-1',
+                origin: 'local',
+                sourceKey: 'local',
+                addedAt: 10,
+                lastShownAt: 0,
+                favorite: false,
+                banned: false,
+                hasBlob: true,
+              },
+              dataUrl: 'data:image/png;base64,QUJD',
+            },
+            {
+              meta: {
+                id: 'local:new-2',
+                origin: 'local',
+                sourceKey: 'local',
+                addedAt: 11,
+                lastShownAt: 0,
+                favorite: false,
+                banned: false,
+                hasBlob: true,
+              },
+              dataUrl: 'data:image/png;base64,REVG',
+            },
+          ],
+          favorites: [
+            {
+              id: 'bing:fav-new',
+              origin: 'bing',
+              sourceKey: BING_KEY,
+              addedAt: 12,
+              lastShownAt: 0,
+              favorite: true,
+              banned: false,
+              hasBlob: false,
+            },
+          ],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('Quota exceeded');
+
+    const metas = await h.db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
+    expect(metas.map((meta) => meta.id).sort()).toEqual(['bing:fav-old', 'local:old']);
+    expect(metas.find((meta) => meta.id === 'bing:fav-old')?.favorite).toBe(true);
+    expect(await h.engine.getBlob('local:old')).not.toBeNull();
+    expect(await h.engine.getBlob('local:new-1')).toBeNull();
+    expect(await h.engine.getThumb('local:old')).not.toBeNull();
+    expect(await h.engine.getThumb('local:new-1')).toBeNull();
+    expect(await readState(h.db)).toEqual(priorState);
+  });
+
+  it('pickNext does not throw when stored records have missing or non-numeric lastShownAt', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:missing', {
+      lastShownAt: undefined as unknown as number,
+    });
+    await putImage(h.db, 'bing:nan', {
+      lastShownAt: Number.NaN,
+    });
+    await putImage(h.db, 'bing:valid', {
+      lastShownAt: 100,
+    });
+
+    const displayed = await h.engine.next(config());
+    expect(displayed).not.toBeNull();
+    expect(['bing:missing', 'bing:nan']).toContain(displayed?.meta.id);
   });
 
   it('K-05 paused maps to manual rotation and two loads keep the same image', async () => {

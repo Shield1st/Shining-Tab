@@ -48,6 +48,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let leadingUsed = false;
 /** Serializes flushes so a slow chrome.storage IPC cannot reorder writes. */
 let writeChain: Promise<void> = Promise.resolve();
+let lastFlushError: unknown = null;
 
 const flushWrites = () => {
   if (pending.size === 0 && removed.size === 0) return;
@@ -56,20 +57,28 @@ const flushWrites = () => {
   pending.clear();
   removed.clear();
 
-  writeChain = writeChain
-    .then(async () => {
+  writeChain = writeChain.then(async () => {
+    try {
       for (const [name, value] of writes) {
-        lastKnown.set(name, value);
         await backend.set(name, value);
+        lastKnown.set(name, value);
       }
       for (const name of deletes) {
-        lastKnown.set(name, null);
         await backend.remove(name);
+        lastKnown.set(name, null);
       }
-    })
-    .catch((error) => {
+      lastFlushError = null;
+    } catch (error) {
+      for (const [name, value] of writes) {
+        if (lastKnown.get(name) === value) lastKnown.delete(name);
+      }
+      for (const name of deletes) {
+        if (lastKnown.get(name) === null) lastKnown.delete(name);
+      }
+      lastFlushError = error;
       console.warn('[storage] flush failed', error);
-    });
+    }
+  });
 };
 
 const drain = () => {
@@ -94,6 +103,11 @@ const schedule = () => {
 export const flushPending = async (): Promise<void> => {
   drain();
   await writeChain;
+  if (lastFlushError !== null) {
+    const error = lastFlushError;
+    lastFlushError = null;
+    throw error;
+  }
 };
 
 if (typeof window !== 'undefined') {

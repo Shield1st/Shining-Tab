@@ -14,12 +14,13 @@ export function BannerWeather({ snapshot }: { snapshot: WeatherSnapshot }) {
   const { current } = snapshot;
   const info = weatherInfo(current.code);
   const today = snapshot.days[0];
+  const stale = oldDataSuffix(snapshot.fetchedAt);
 
   return (
     <WeatherCard testId="weather-banner">
-      <div className="flex h-full w-full items-center justify-center" style={{ padding: '0 6cqw', gap: '4cqw' }}>
-        <WeatherGlyph icon={weatherIcon(current.code, current.isDay)} size="min(34cqh, 16cqw)" />
-        <Temperature value={current.temperature} size="min(46cqh, 21cqw)" />
+      <div className="flex h-full w-full items-center justify-center" style={{ padding: '0 3cqw', gap: '2.5cqw' }}>
+        <WeatherGlyph icon={weatherIcon(current.code, current.isDay)} size="min(30cqh, 13cqw)" />
+        <Temperature value={current.temperature} size="min(38cqh, 17cqw)" />
         <span
           aria-hidden="true"
           style={{ width: 1, height: '42cqh', flex: 'none', background: LINE }}
@@ -28,18 +29,32 @@ export function BannerWeather({ snapshot }: { snapshot: WeatherSnapshot }) {
           className="flex min-w-0 flex-col"
           style={{ fontSize: 'min(15cqh, 7cqw)', lineHeight: 1.25, gap: '3cqh' }}
         >
-          <span className="truncate" style={{ fontWeight: 500 }}>
-            {info.label}
+          <div className="flex min-w-0 items-baseline" style={{ gap: '0.25em' }}>
+            <span className="truncate" style={{ fontWeight: 500 }}>
+              {info.label}
+            </span>
             {today && (
-              <span style={{ color: MUTED, fontWeight: 400, marginLeft: '0.4em', fontVariantNumeric: 'tabular-nums' }}>
+              <span
+                style={{
+                  color: MUTED,
+                  fontWeight: 400,
+                  fontVariantNumeric: 'tabular-nums',
+                  whiteSpace: 'nowrap',
+                  flex: 'none',
+                }}
+              >
                 {round(today.min)}~{round(today.max)}°
               </span>
             )}
-          </span>
-          <span className="truncate" style={{ color: MUTED }}>
-            {snapshot.locationName}
-            {oldDataSuffix(snapshot.fetchedAt)}
-          </span>
+          </div>
+          <div className="flex min-w-0 items-center" style={{ color: MUTED, gap: '0.2em' }}>
+            <span className="truncate">{snapshot.locationName}</span>
+            {stale && (
+              <span style={{ fontSize: '0.85em', whiteSpace: 'nowrap', flex: 'none' }}>
+                {stale}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </WeatherCard>

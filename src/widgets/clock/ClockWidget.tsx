@@ -5,11 +5,15 @@ import { AnalogClock } from './AnalogClock';
 import { MinimalClock } from './MinimalClock';
 import { WideClock } from './WideClock';
 
+const SECOND_MS = 1000;
+const MINUTE_MS = 60_000;
+
 /** DESIGN §10.3: variant dispatch for clock / analog / wide. */
 export function ClockWidget({ id }: { id?: string }) {
-  const now = useNow(1000);
   const settings = useLayoutStore((state) => state.widgets.clock);
   const variant = useWidgetVariant(id);
+  const tickMs = variant === 'analog' || settings.showSeconds ? SECOND_MS : MINUTE_MS;
+  const now = useNow(tickMs);
 
   if (variant === 'analog') return <AnalogClock now={now} />;
   if (variant === 'wide') return <WideClock now={now} settings={settings} />;

@@ -48,6 +48,8 @@ export function weekdayLong(date: Date): string {
 }
 
 let lunarFormatter: Intl.DateTimeFormat | null = null;
+let cachedLunarDayKey: string | null = null;
+let cachedLunarValue: string | null = null;
 
 const LUNAR_DAY_TENS = ['初', '十', '廿', '三'];
 const CHINESE_DIGITS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
@@ -67,6 +69,12 @@ export function lunarDayName(day: number): string {
  * converted to traditional form because Chromium emits Arabic digits (`十月9日`). `null` when unsupported.
  */
 export function lunarText(date: Date): string | null {
+  if (Number.isNaN(date.getTime())) return null;
+
+  const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  if (dayKey === cachedLunarDayKey) return cachedLunarValue;
+
+  let result: string | null = null;
   try {
     lunarFormatter ??= new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
       month: 'long',
@@ -75,14 +83,20 @@ export function lunarText(date: Date): string | null {
     const parts = lunarFormatter.formatToParts(date);
     const month = parts.find((part) => part.type === 'month')?.value.trim();
     const dayRaw = parts.find((part) => part.type === 'day')?.value.trim();
-    if (!month || !dayRaw) return null;
-    const dayNumber = Number.parseInt(dayRaw, 10);
-    const day = Number.isNaN(dayNumber) ? dayRaw.replace(/日$/, '') : lunarDayName(dayNumber);
-    if (!day) return null;
-    return `${month.endsWith('月') ? month : `${month}月`}${day}`;
+    if (month && dayRaw) {
+      const dayNumber = Number.parseInt(dayRaw, 10);
+      const day = Number.isNaN(dayNumber) ? dayRaw.replace(/日$/, '') : lunarDayName(dayNumber);
+      if (day) {
+        result = `${month.endsWith('月') ? month : `${month}月`}${day}`;
+      }
+    }
   } catch {
-    return null;
+    result = null;
   }
+
+  cachedLunarDayKey = dayKey;
+  cachedLunarValue = result;
+  return result;
 }
 
 

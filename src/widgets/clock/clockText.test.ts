@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatDate, formatTime, lunarDayName, lunarText, weekdayLong, weekdayShort } from './clockText';
 
 const at = (hour: number, minute = 0, second = 0) =>
@@ -42,5 +42,43 @@ describe('clockText', () => {
     expect(formatDate(at(9))).toBe('11月16日');
     expect(weekdayShort(at(9))).toBe('周一');
     expect(weekdayLong(at(9))).toBe('星期一');
+  });
+
+  it('caches lunar text within the same local day and recomputes after midnight', () => {
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      const morning = new Date(2026, 10, 18, 0, 0, 1);
+      const lateNight = new Date(2026, 10, 18, 23, 59, 59);
+      const nextDay = new Date(2026, 10, 19, 0, 0, 0);
+
+      expect(lunarText(morning)).toBe('十月初十');
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      expect(lunarText(lateNight)).toBe('十月初十');
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      expect(lunarText(nextDay)).toBe('十月十一');
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('returns null for invalid Date inputs without overwriting the cached day', () => {
+    const day = new Date(2026, 10, 20, 10, 0, 0);
+    const sameDayLater = new Date(2026, 10, 20, 18, 30, 0);
+
+    expect(lunarText(day)).toBe('十月十二');
+
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      expect(lunarText(new Date('invalid'))).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+
+      expect(lunarText(sameDayLater)).toBe('十月十二');
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

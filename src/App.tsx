@@ -6,6 +6,7 @@ import { GridWrapper } from './layout/GridWrapper'
 import { useLayoutStore } from './store/layoutStore'
 import { resolveEngineQuery } from './store/migrations'
 import { ContextMenuHost } from './components/ContextMenuHost'
+import { CommandPalette } from './components/CommandPalette'
 import { PageIndicator } from './components/PageIndicator'
 import { ShortcutGlyph } from './components/ShortcutGlyph'
 import { WallpaperLayer } from './components/wallpaper/WallpaperLayer'
@@ -79,6 +80,8 @@ function App() {
     setPendingShortcutData,
     openFolderId,
     isDeletePageDialogOpen,
+    isCommandPaletteOpen,
+    toggleCommandPalette,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
@@ -94,6 +97,8 @@ function App() {
       setPendingShortcutData: state.setPendingShortcutData,
       openFolderId: state.openFolderId,
       isDeletePageDialogOpen: state.isDeletePageDialogOpen,
+      isCommandPaletteOpen: state.isCommandPaletteOpen,
+      toggleCommandPalette: state.toggleCommandPalette,
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
       extractShortcutFromFolder: state.extractShortcutFromFolder,
@@ -157,7 +162,28 @@ function App() {
   }, [hasHydrated, initWallpaper])
 
   useEffect(() => {
-    const focusFirstSearch = (event: globalThis.KeyboardEvent) => {
+    const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
+
+      const isCommandK =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k'
+      const isCtrlSpace =
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.code === 'Space' || event.key === ' ')
+
+      if (isCommandK || isCtrlSpace) {
+        event.preventDefault()
+        setIsAddMenuOpen(false)
+        toggleCommandPalette()
+        return
+      }
+
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       if (useLayoutStore.getState().isEditMode) return
 
@@ -177,9 +203,9 @@ function App() {
       input.focus()
     }
 
-    window.addEventListener('keydown', focusFirstSearch)
-    return () => window.removeEventListener('keydown', focusFirstSearch)
-  }, [])
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [toggleCommandPalette])
 
   useEffect(() => {
     // Hydration itself must not look like "the user switched library": init() owns the first
@@ -334,6 +360,7 @@ function App() {
       )}
       <WallpaperControls />
       <Toaster />
+      {isCommandPaletteOpen && <CommandPalette />}
 
       {draggingShortcutData && activeFolderExtractPreview?.mode === 'valid' && (
         <div

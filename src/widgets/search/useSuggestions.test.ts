@@ -24,10 +24,17 @@ describe('suggestions', () => {
       'react',
       'redux',
     ]);
+    expect(
+      parseSuggestionPayload(
+        'duckduckgo',
+        '["天气",["天气预报","天气查询","天气雷达","天气穿衣指南","天气 15天"]]',
+      ),
+    ).toEqual(['天气预报', '天气查询', '天气雷达', '天气穿衣指南', '天气 15天']);
     expect(parseSuggestionPayload('duckduckgo', '[{"phrase":"react"},{"phrase":"redux"}]')).toEqual([
       'react',
       'redux',
     ]);
+    expect(parseSuggestionPayload('duckduckgo', '["empty",[]]')).toEqual([]);
   });
 
   it('SE-04 falls back to the JSONP s-array shape', () => {

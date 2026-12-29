@@ -123,7 +123,8 @@ const toStringList = (items: unknown): string[] =>
   Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string') : [];
 
 /**
- * Google/Baidu return `["query", ["s1", ...]]`, DuckDuckGo returns `[{ phrase }]`.
+ * Google/Baidu return `["query", ["s1", ...]]`; DuckDuckGo returns OpenSearch
+ * `["query", ["s1", ...]]` with `&type=list` and legacy `[{ phrase }]` without it.
  * Baidu occasionally wraps the payload in JSONP / an unquoted-key object, so the
  * `s:[...]` array is extracted as a fallback.
  */
@@ -134,15 +135,19 @@ export function parseSuggestionPayload(source: SuggestionSourceId, body: string)
   try {
     const payload: unknown = JSON.parse(text);
     if (source === 'duckduckgo') {
-      const phrases = Array.isArray(payload)
-        ? payload.map((item) =>
+      if (Array.isArray(payload)) {
+        const openSearchList = toStringList(payload[1]);
+        if (openSearchList.length > 0) return openSearchList;
+
+        const phrases = payload
+          .map((item) =>
             item && typeof item === 'object' && typeof (item as { phrase?: unknown }).phrase === 'string'
               ? (item as { phrase: string }).phrase
               : '',
           )
-        : [];
-      const list = phrases.filter(Boolean);
-      if (list.length > 0) return list;
+          .filter(Boolean);
+        if (phrases.length > 0) return phrases;
+      }
     } else if (Array.isArray(payload)) {
       const list = toStringList(payload[1]);
       if (list.length > 0) return list;

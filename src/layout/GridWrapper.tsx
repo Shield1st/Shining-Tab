@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, useEffect, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { createPortal } from 'react-dom'
 import GridLayout, { type Layout } from 'react-grid-layout'
@@ -249,6 +249,7 @@ export function GridWrapper() {
   const [visible, setVisible] = useState(false)
   const [animationsEnabled, setAnimationsEnabled] = useState(false)
   const [mergePreview, setMergePreview] = useState<MergePreviewState | null>(null)
+  const skipNextLayoutChangeRef = useRef(false)
   const pageChangeKey = currentPage
 
   useEffect(() => {
@@ -331,6 +332,10 @@ export function GridWrapper() {
 
   const handleLayoutChange = (currentLayout: Layout[]) => {
     if (!isEditMode) return
+    if (skipNextLayoutChangeRef.current) {
+      skipNextLayoutChangeRef.current = false
+      return
+    }
 
     const newLayout = currentLayout.map((item) => {
       const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i)
@@ -376,7 +381,11 @@ export function GridWrapper() {
           )
 
     if (targetId) {
+      skipNextLayoutChangeRef.current = true
       mergeItemsIntoFolder(draggedItem.i, targetId)
+      window.setTimeout(() => {
+        skipNextLayoutChangeRef.current = false
+      }, 0)
     }
 
     setMergePreview(null)

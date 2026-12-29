@@ -16,6 +16,14 @@ export function ContextMenuHost() {
   }, []);
 
   useEffect(() => {
+    return useLayoutStore.subscribe((state, previous) => {
+      if (state.isCommandPaletteOpen && !previous.isCommandPaletteOpen) {
+        setVisible(false);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const handleContextMenu = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;

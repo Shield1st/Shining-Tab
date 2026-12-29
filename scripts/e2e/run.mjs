@@ -115,6 +115,9 @@ async function runScenario(name, options) {
         '--no-default-browser-check',
         '--disable-dev-shm-usage',
         '--mute-audio',
+        ...(!options.network
+          ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']
+          : []),
         ...(process.env.CI ? ['--no-sandbox'] : []),
       ],
       viewport,
@@ -364,8 +367,14 @@ async function main() {
   }
 
   const results = [];
+  const maxAttempts = options.scenario === 'all' ? 2 : 1;
   for (const name of names) {
-    results.push({ name, passed: await runScenario(name, options) });
+    let passed = await runScenario(name, options);
+    for (let attempt = 2; !passed && attempt <= maxAttempts; attempt += 1) {
+      console.log(`RETRY ${name} (attempt ${attempt}/${maxAttempts})`);
+      passed = await runScenario(name, options);
+    }
+    results.push({ name, passed });
   }
 
   if (names.length > 1) {

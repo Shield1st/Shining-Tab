@@ -108,6 +108,7 @@ interface LayoutState {
   isSettingsOpen: boolean;
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
+  isCommandPaletteOpen: boolean;
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
@@ -127,6 +128,8 @@ interface LayoutState {
   toggleEditMode: () => void;
   toggleSettings: () => void;
   toggleAddShortcut: () => void;
+  setCommandPaletteOpen: (isOpen: boolean) => void;
+  toggleCommandPalette: () => void;
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
@@ -277,6 +280,7 @@ export const useLayoutStore = create<LayoutState>()(
       isSettingsOpen: false,
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
+      isCommandPaletteOpen: false,
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
@@ -335,6 +339,30 @@ export const useLayoutStore = create<LayoutState>()(
       toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
       toggleAddShortcut: () => set((state) => ({ isAddShortcutOpen: !state.isAddShortcutOpen })),
+      setCommandPaletteOpen: (isOpen) =>
+        set((state) =>
+          isOpen
+            ? {
+                isCommandPaletteOpen: true,
+                openFolderId: null,
+                contextMenuTarget: null,
+              }
+            : {
+                isCommandPaletteOpen: false,
+                openFolderId: state.openFolderId,
+                contextMenuTarget: state.contextMenuTarget,
+              },
+        ),
+      toggleCommandPalette: () =>
+        set((state) =>
+          state.isCommandPaletteOpen
+            ? { isCommandPaletteOpen: false }
+            : {
+                isCommandPaletteOpen: true,
+                openFolderId: null,
+                contextMenuTarget: null,
+              },
+        ),
       toggleDeletePageDialog: () => set((state) => ({ isDeletePageDialogOpen: !state.isDeletePageDialogOpen })),
       setContextMenuTarget: (target) => set({ contextMenuTarget: target }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),

@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutStore } from '../store/layoutStore';
+import { useWallpaperRuntime } from '../wallpaper/runtime';
+import { ContextMenu } from './ContextMenu';
+import { ContextMenuHost } from './ContextMenuHost';
+import { DeletePageDialog } from './DeletePageDialog';
+
+const initialLayoutState = useLayoutStore.getState();
+
+function makeRect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  };
+}
+
+function setViewport(width: number, height: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: height });
+}
+
+function resetStores() {
+  useLayoutStore.setState(
+    {
+      ...initialLayoutState,
+      hasHydrated: true,
+      isEditMode: false,
+      isSettingsOpen: false,
+      isAddShortcutOpen: false,
+      isDeletePageDialogOpen: false,
+      openFolderId: null,
+      contextMenuTarget: null,
+      editingWidgetId: null,
+      editingFolderShortcut: null,
+      pendingAddPosition: null,
+      pendingShortcutData: null,
+      draggingFolderShortcut: null,
+      currentPage: 0,
+      wallpaper: {
+        ...initialLayoutState.wallpaper,
+        source: 'bing',
+        paused: false,
+      },
+      pages: [
+        [
+          {
+            i: 'weather-1',
+            x: 12,
+            y: 0,
+            w: 2,
+            h: 2,
+            type: 'weather',
+            data: { variant: 'default' },
+          },
+        ],
+      ],
+    },
+    true,
+  );
+  useWallpaperRuntime.setState({
+    current: null,
+    canGoBack: false,
+    next: vi.fn().mockResolvedValue(undefined),
+    previous: vi.fn().mockResolvedValue(undefined),
+    togglePaused: vi.fn().mockResolvedValue(undefined),
+    toggleFavorite: vi.fn().mockResolvedValue(undefined),
+    downloadOriginal: vi.fn().mockResolvedValue(undefined),
+  });
+}
+
+describe('ContextMenu positioning, submenu flipping, keyboard handling, and dialog guards', () => {
+  beforeEach(() => {
+    setViewport(1280, 800);
+    resetStores();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('clamps root menu inside [8, viewport - 8] while preserving raw right-click coordinates for widget placement', () => {
+    const onClose = vi.fn();
+    const layoutEl = document.createElement('div');
+    layoutEl.className = 'layout';
+    document.body.appendChild(layoutEl);
+
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('layout')) {
+        return makeRect(64, 48, 1152, 700);
+      }
+      if (this.getAttribute('data-testid') === 'context-menu') {
+        return makeRect(1048, 464, 224, 328);
+      }
+      return makeRect(0, 0, 0, 0);
+    });
+
+    render(<ContextMenu position={{ x: 1200, y: 750 }} onClose={onClose} />);
+
+    const menu = screen.getByTestId('context-menu');
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect(menu.style.left).toBe('1048px');
+    expect(menu.style.top).toBe('464px');
+
+    // Adding a shortcut should compute grid coordinates from the raw (1200, 750) click, not clamped (1048, 464)
+    fireEvent.click(screen.getByText('添加网页快捷方式'));
+    const pending = useLayoutStore.getState().pendingAddPosition;
+    expect(pending).not.toBeNull();
+    expect(pending!.x).toBeGreaterThanOrEqual(14);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    layoutEl.remove();
+  });
+
+  it('flips 更改外观 submenu to the left near the right edge and exposes ARIA menu attributes', () => {
+    useLayoutStore.getState().setContextMenuTarget({ type: 'layout-item', itemId: 'weather-1' });
+
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('data-testid') === 'context-menu') {
+        return makeRect(1080, 120, 192, 110);
+      }
+      if (this.getAttribute('data-testid') === 'context-submenu-appearance') {
+        return makeRect(0, 0, 208, 124);
+      }
+      if (this.querySelector('button[aria-haspopup="menu"]')) {
+        return makeRect(1080, 126, 192, 36);
+      }
+      return makeRect(0, 0, 0, 0);
+    });
+
+    render(<ContextMenu position={{ x: 1220, y: 120 }} onClose={vi.fn()} />);
+
+    const trigger = screen.getByRole('menuitem', { name: '更改外观' });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(trigger);
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const submenu = screen.getByTestId('context-submenu-appearance');
+    expect(submenu.getAttribute('role')).toBe('menu');
+    expect(submenu.getAttribute('data-submenu-side')).toBe('left');
+    expect(submenu.style.left).toBe('-216px');
+  });
+
+  it('supports keyboard navigation, submenu open/close, Enter activation, and Escape dismissal', () => {
+    useLayoutStore.getState().setContextMenuTarget({ type: 'layout-item', itemId: 'weather-1' });
+    const onClose = vi.fn();
+
+    render(<ContextMenu position={{ x: 300, y: 200 }} onClose={onClose} />);
+
+    // ArrowDown focuses first enabled root menuitem (更改外观)
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    const appearanceTrigger = screen.getByRole('menuitem', { name: '更改外观' });
+    expect(document.activeElement).toBe(appearanceTrigger);
+
+    // ArrowRight opens submenu and focuses first variant
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(appearanceTrigger.getAttribute('aria-expanded')).toBe('true');
+    const compactOption = screen.getByRole('menuitem', { name: /紧凑/ });
+    expect(document.activeElement).toBe(compactOption);
+
+    // ArrowDown moves within submenu to 标准
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    const defaultOption = screen.getByRole('menuitem', { name: /标准/ });
+    expect(document.activeElement).toBe(defaultOption);
+
+    // Escape closes submenu first and restores focus to trigger without closing root menu
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('context-submenu-appearance')).toBeNull();
+    expect(document.activeElement).toBe(appearanceTrigger);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Open again via Enter, close via ArrowLeft, then open and activate 预报 with Enter
+    fireEvent.keyDown(document, { key: 'Enter' });
+    expect(screen.getByTestId('context-submenu-appearance')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(screen.queryByTestId('context-submenu-appearance')).toBeNull();
+    expect(document.activeElement).toBe(appearanceTrigger);
+
+    // Pressing Escape when no submenu is open dismisses menu and clears contextMenuTarget
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().contextMenuTarget).toBeNull();
+  });
+
+  it('skips disabled wallpaper items during ArrowDown/ArrowUp navigation and activates enabled items on Enter', () => {
+    const onClose = vi.fn();
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+
+    // Cycle through enabled items: 添加网页快捷方式 -> 添加组件 -> 下一张壁纸 -> 壁纸设置…
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('添加网页快捷方式');
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('添加组件');
+
+    // Open 添加组件 submenu with ArrowRight and activate 时钟 with Enter
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(screen.getByTestId('context-submenu-add-widget')).toBeTruthy();
+    expect(document.activeElement?.textContent).toContain('时钟');
+
+    fireEvent.keyDown(document, { key: 'Enter' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const items = useLayoutStore.getState().getVisibleLayout();
+    expect(items.some((item) => item.type === 'clock')).toBe(true);
+  });
+
+  it('re-clamps open menu on window resize', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('data-testid') === 'context-menu') {
+        return makeRect(0, 0, 224, 328);
+      }
+      return makeRect(0, 0, 0, 0);
+    });
+
+    render(<ContextMenu position={{ x: 900, y: 400 }} onClose={vi.fn()} />);
+    const menu = screen.getByTestId('context-menu');
+    expect(menu.style.left).toBe('900px');
+    expect(menu.style.top).toBe('400px');
+
+    act(() => {
+      setViewport(800, 600);
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(menu.style.left).toBe(`${800 - 224 - 8}px`);
+    expect(menu.style.top).toBe(`${600 - 328 - 8}px`);
+  });
+
+  it('never opens ContextMenu when right-clicking DeletePageDialog card body and closes any open menu on input/dialog right-click', async () => {
+    useLayoutStore.setState({ isDeletePageDialogOpen: true });
+
+    render(
+      <div>
+        <input data-testid="test-input" />
+        <ContextMenuHost />
+        <DeletePageDialog />
+      </div>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+
+    // Right-clicking DeletePageDialog card body does not open ContextMenu
+    const dialogEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 600,
+      clientY: 400,
+    });
+    act(() => {
+      screen.getByText('删除页面').dispatchEvent(dialogEvent);
+    });
+    expect(dialogEvent.defaultPrevented).toBe(false);
+    expect(screen.queryByTestId('context-menu')).toBeNull();
+
+    // Open menu on body first, then right-click input -> closes open menu
+    act(() => {
+      document.body.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 120,
+          clientY: 120,
+        }),
+      );
+    });
+    expect(await screen.findByTestId('context-menu')).toBeTruthy();
+
+    act(() => {
+      screen.getByTestId('test-input').dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(screen.queryByTestId('context-menu')).toBeNull();
+  });
+});

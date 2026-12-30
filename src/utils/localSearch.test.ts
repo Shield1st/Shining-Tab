@@ -4,6 +4,7 @@ import {
   extractHostname,
   getWorkspaceCommands,
   indexLayoutItems,
+  parseQuickCapture,
   searchLocalItems,
 } from './localSearch';
 
@@ -206,5 +207,149 @@ describe('localSearch', () => {
       wallpaperSource: 'color',
     });
     expect(editQuery.commands.map((cmd) => cmd.commandId)).toEqual(['toggle-edit-mode']);
+  });
+
+  it('includes productivity tab commands and state-aware Pomodoro commands', () => {
+    const idleCommands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      pomodoroStatus: 'idle',
+      pomodoroPhase: 'focus',
+    });
+    expect(idleCommands.find((cmd) => cmd.commandId === 'open-productivity-todo')?.productivityTab).toBe(
+      'todo',
+    );
+    expect(idleCommands.find((cmd) => cmd.commandId === 'open-productivity-notes')?.productivityTab).toBe(
+      'notes',
+    );
+    expect(
+      idleCommands.find((cmd) => cmd.commandId === 'open-productivity-pomodoro')?.productivityTab,
+    ).toBe('pomodoro');
+    expect(idleCommands.find((cmd) => cmd.commandId === 'pomodoro-toggle')?.title).toBe('开始番茄钟');
+    expect(idleCommands.some((cmd) => cmd.commandId === 'pomodoro-reset')).toBe(true);
+    expect(idleCommands.some((cmd) => cmd.commandId === 'pomodoro-skip')).toBe(true);
+
+    const runningCommands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      pomodoroStatus: 'running',
+      pomodoroPhase: 'focus',
+    });
+    expect(runningCommands.find((cmd) => cmd.commandId === 'pomodoro-toggle')?.title).toBe(
+      '暂停番茄钟',
+    );
+
+    const pausedCommands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      pomodoroStatus: 'paused',
+      pomodoroPhase: 'shortBreak',
+    });
+    expect(pausedCommands.find((cmd) => cmd.commandId === 'pomodoro-toggle')?.title).toBe(
+      '继续番茄钟',
+    );
+  });
+
+  it('generates dynamic page switch commands and respects the 5-page limit for add-page', () => {
+    const threePageCommands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'color',
+      pageCount: 3,
+      currentPage: 1,
+    });
+    expect(threePageCommands.filter((cmd) => cmd.commandId.startsWith('switch-page:')).map((cmd) => cmd.commandId)).toEqual([
+      'switch-page:0',
+      'switch-page:2',
+    ]);
+    expect(threePageCommands.some((cmd) => cmd.commandId === 'add-page')).toBe(true);
+
+    const fivePageCommands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'color',
+      pageCount: 5,
+      currentPage: 0,
+    });
+    expect(fivePageCommands.filter((cmd) => cmd.commandId.startsWith('switch-page:'))).toHaveLength(4);
+    expect(fivePageCommands.some((cmd) => cmd.commandId === 'add-page')).toBe(false);
+  });
+
+  it('includes state-aware wallpaper lock and favorite commands only when a non-color wallpaper is active', () => {
+    const noCurrent = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      hasCurrentWallpaper: false,
+    });
+    expect(noCurrent.some((cmd) => cmd.commandId === 'wallpaper-toggle-pause')).toBe(false);
+    expect(noCurrent.some((cmd) => cmd.commandId === 'wallpaper-toggle-favorite')).toBe(false);
+
+    const activeUnlocked = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      hasCurrentWallpaper: true,
+      wallpaperPaused: false,
+      wallpaperFavorite: false,
+    });
+    expect(activeUnlocked.find((cmd) => cmd.commandId === 'wallpaper-toggle-pause')?.title).toBe(
+      '固定当前壁纸',
+    );
+    expect(activeUnlocked.find((cmd) => cmd.commandId === 'wallpaper-toggle-favorite')?.title).toBe(
+      '收藏当前壁纸',
+    );
+
+    const activeLockedFavorited = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'unsplash',
+      hasCurrentWallpaper: true,
+      wallpaperPaused: true,
+      wallpaperFavorite: true,
+    });
+    expect(
+      activeLockedFavorited.find((cmd) => cmd.commandId === 'wallpaper-toggle-pause')?.title,
+    ).toBe('取消固定壁纸');
+    expect(
+      activeLockedFavorited.find((cmd) => cmd.commandId === 'wallpaper-toggle-favorite')?.title,
+    ).toBe('取消收藏壁纸');
+
+    const colorMode = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'color',
+      hasCurrentWallpaper: true,
+    });
+    expect(colorMode.some((cmd) => cmd.commandId === 'wallpaper-toggle-pause')).toBe(false);
+    expect(colorMode.some((cmd) => cmd.commandId === 'wallpaper-toggle-favorite')).toBe(false);
+  });
+
+  it('parses todo and focus quick-capture prefixes in Chinese and English', () => {
+    expect(parseQuickCapture('todo 整理周报')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:todo',
+      captureType: 'todo',
+      text: '整理周报',
+    });
+    expect(parseQuickCapture('待办   买牛奶')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:todo',
+      captureType: 'todo',
+      text: '买牛奶',
+    });
+    expect(parseQuickCapture('FOCUS 完成发布')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:focus',
+      captureType: 'focus',
+      text: '完成发布',
+    });
+    expect(parseQuickCapture('专注 完成评审')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:focus',
+      captureType: 'focus',
+      text: '完成评审',
+    });
+
+    // Empty payload or missing separator should not trigger quick capture
+    expect(parseQuickCapture('todo')).toBeNull();
+    expect(parseQuickCapture('todo   ')).toBeNull();
+    expect(parseQuickCapture('待办')).toBeNull();
+    expect(parseQuickCapture('focus ')).toBeNull();
+    expect(parseQuickCapture('todoist')).toBeNull();
   });
 });

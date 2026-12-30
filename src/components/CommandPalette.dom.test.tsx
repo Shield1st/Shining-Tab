@@ -2,8 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { SETTINGS_TAB_KEY } from './settings/navigation';
+import { PRODUCTIVITY_TAB_KEY } from './productivityNavigation';
 import App from '../App';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -327,5 +329,131 @@ describe('CommandPalette', () => {
     );
     fireEvent.keyDown(input2, { key: 'Enter', metaKey: true });
     expect(openSpy).toHaveBeenCalledWith('https://example.org/docs', '_blank');
+  });
+
+  it('supports prefix quick-capture for todo and daily focus with toast confirmation', () => {
+    useToastStore.setState({ toasts: [] });
+    render(<App />);
+
+    // Chinese todo prefix
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '待办 买牛奶' } });
+    expect(screen.getByTestId('palette-item-quick-capture:todo').textContent).toContain('添加待办「买牛奶」');
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    expect(useLayoutStore.getState().productivity.todos.some((t) => t.text === '买牛奶')).toBe(true);
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已添加待办：买牛奶');
+
+    // English focus prefix
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input2 = screen.getByTestId('command-palette-input');
+    fireEvent.change(input2, { target: { value: 'focus 完成评审' } });
+    expect(screen.getByTestId('palette-item-quick-capture:focus').textContent).toContain(
+      '设为今日专注「完成评审」',
+    );
+    fireEvent.keyDown(input2, { key: 'Enter' });
+
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    expect(useLayoutStore.getState().productivity.dailyFocus).toBe('完成评审');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已更新今日专注：完成评审');
+  });
+
+  it('evaluates inline math expressions, copies result on Enter, and rejects unsafe or plain numeric input', async () => {
+    useToastStore.setState({ toasts: [] });
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextSpy },
+    });
+
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByTestId('command-palette-input');
+
+    // Plain number and invalid math do not trigger calculator
+    fireEvent.change(input, { target: { value: '2026' } });
+    expect(screen.queryByTestId('palette-item-calculator')).toBeNull();
+    fireEvent.change(input, { target: { value: '1/0' } });
+    expect(screen.queryByTestId('palette-item-calculator')).toBeNull();
+    fireEvent.change(input, { target: { value: 'alert(1)' } });
+    expect(screen.queryByTestId('palette-item-calculator')).toBeNull();
+
+    // Valid math expression shows at the top and copies on Enter
+    fireEvent.change(input, { target: { value: '= 128 * 24' } });
+    const options = screen.getAllByRole('option');
+    expect(options[0].getAttribute('data-testid')).toBe('palette-item-calculator');
+    expect(options[0].textContent).toContain('3072');
+
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await Promise.resolve();
+    });
+
+    expect(writeTextSpy).toHaveBeenCalledWith('3072');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已复制计算结果：3072');
+  });
+
+  it('executes productivity tab, Pomodoro, dynamic page, and wallpaper lock/favorite commands', () => {
+    const togglePausedSpy = vi.fn().mockResolvedValue(undefined);
+    const toggleFavoriteSpy = vi.fn().mockResolvedValue(undefined);
+    useWallpaperRuntime.setState({
+      current: {
+        id: 'bing-1',
+        origin: 'bing',
+        sourceKey: 'bing:zh-CN',
+        addedAt: Date.now(),
+        lastShownAt: Date.now(),
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+      },
+      togglePaused: togglePausedSpy,
+      toggleFavorite: toggleFavoriteSpy,
+    });
+
+    render(<App />);
+
+    // 1. Open Notes tab in productivity drawer
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '便签' } });
+    fireEvent.click(screen.getByTestId('palette-item-command:open-productivity-notes'));
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(localStorage.getItem(PRODUCTIVITY_TAB_KEY)).toBe('notes');
+
+    // 2. Start & pause Pomodoro
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '开始番茄钟' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '暂停番茄钟' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('paused');
+
+    // 3. Switch page and add page
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '切换到第 2 页' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '新建空白页' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(useLayoutStore.getState().pages).toHaveLength(3);
+    expect(useLayoutStore.getState().currentPage).toBe(2);
+
+    // 4. Lock & favorite current wallpaper
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '固定当前壁纸' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(togglePausedSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '收藏当前壁纸' } });
+    fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
+    expect(toggleFavoriteSpy).toHaveBeenCalledWith('bing-1', true);
   });
 });

@@ -8,24 +8,42 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
+  Calculator,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Database,
   Edit2,
+  FilePlus2,
   FolderOpen,
   Globe,
+  Heart,
   Image,
+  Layers,
   LayoutGrid,
+  Lock,
+  LockOpen,
   Palette,
+  Pause,
+  Play,
   Plus,
+  RotateCcw,
   Search,
+  SkipForward,
+  StickyNote,
+  Target,
+  Timer,
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import clsx from 'clsx';
 import { useLayoutStore } from '../store/layoutStore';
+import type { PomodoroStatus } from '../store/migrations';
+import { toast } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { openSettingsTab } from './settings/navigation';
+import { openProductivityTab } from './productivityNavigation';
 import { ShortcutIcon } from './ShortcutIcon';
 import {
   buildSearchUrl,
@@ -34,13 +52,25 @@ import {
   normalizeUrl,
 } from '../utils/searchEngine';
 import {
+  parseQuickCapture,
   searchLocalItems,
   type CommandSearchItem,
   type FolderSearchItem,
+  type QuickCaptureItem,
   type ShortcutSearchItem,
   type WorkspaceCommandId,
 } from '../utils/localSearch';
+import { evaluateSafeMath } from '../utils/safeMath';
 import { useOverlayEscape } from '../utils/overlayGuard';
+
+interface CalculatorItem {
+  kind: 'calculator';
+  id: 'calculator';
+  expression: string;
+  result: string;
+  title: string;
+  subtitle: string;
+}
 
 interface WebFallbackItem {
   kind: 'web-fallback';
@@ -51,7 +81,13 @@ interface WebFallbackItem {
   url: string;
 }
 
-type PaletteEntry = ShortcutSearchItem | FolderSearchItem | CommandSearchItem | WebFallbackItem;
+type PaletteEntry =
+  | QuickCaptureItem
+  | CalculatorItem
+  | ShortcutSearchItem
+  | FolderSearchItem
+  | CommandSearchItem
+  | WebFallbackItem;
 
 interface PaletteGroup {
   key: string;
@@ -59,8 +95,62 @@ interface PaletteGroup {
   items: PaletteEntry[];
 }
 
-function CommandGlyph({ commandId }: { commandId: WorkspaceCommandId }) {
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy textarea copy.
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function CommandGlyph({
+  commandId,
+  pomodoroStatus,
+  wallpaperPaused,
+  wallpaperFavorite,
+}: {
+  commandId: WorkspaceCommandId;
+  pomodoroStatus: PomodoroStatus;
+  wallpaperPaused: boolean;
+  wallpaperFavorite: boolean;
+}) {
+  if (commandId.startsWith('switch-page:')) {
+    return <Layers size={16} />;
+  }
+
   switch (commandId) {
+    case 'open-productivity-todo':
+      return <CheckSquare size={16} />;
+    case 'open-productivity-notes':
+      return <StickyNote size={16} />;
+    case 'open-productivity-pomodoro':
+      return <Timer size={16} />;
+    case 'pomodoro-toggle':
+      return pomodoroStatus === 'running' ? <Pause size={16} /> : <Play size={16} />;
+    case 'pomodoro-reset':
+      return <RotateCcw size={16} />;
+    case 'pomodoro-skip':
+      return <SkipForward size={16} />;
+    case 'add-page':
+      return <FilePlus2 size={16} />;
     case 'toggle-edit-mode':
       return <Edit2 size={16} />;
     case 'add-shortcut':
@@ -79,17 +169,28 @@ function CommandGlyph({ commandId }: { commandId: WorkspaceCommandId }) {
       return <ChevronRight size={16} />;
     case 'wallpaper-previous':
       return <ChevronLeft size={16} />;
+    case 'wallpaper-toggle-pause':
+      return wallpaperPaused ? <LockOpen size={16} /> : <Lock size={16} />;
+    case 'wallpaper-toggle-favorite':
+      return <Heart size={16} fill={wallpaperFavorite ? 'currentColor' : 'none'} />;
+    default:
+      return <Search size={16} />;
   }
 }
 
 export function CommandPalette() {
   const {
     pages,
+    currentPage,
     isEditMode,
     wallpaperSource,
+    wallpaperPaused,
+    pomodoroStatus,
+    pomodoroPhase,
     general,
     setCommandPaletteOpen,
     setCurrentPage,
+    addPage,
     setOpenFolderId,
     toggleEditMode,
     toggleAddShortcut,
@@ -97,14 +198,25 @@ export function CommandPalette() {
     setEditingFolderShortcut,
     setPendingAddPosition,
     setPendingShortcutData,
+    addTodo,
+    setDailyFocus,
+    startPomodoroTimer,
+    pausePomodoroTimer,
+    resetPomodoroTimer,
+    skipPomodoroPhase,
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
+      currentPage: state.currentPage,
       isEditMode: state.isEditMode,
       wallpaperSource: state.wallpaper.source,
+      wallpaperPaused: state.wallpaper.paused,
+      pomodoroStatus: state.productivity.pomodoro.status,
+      pomodoroPhase: state.productivity.pomodoro.phase,
       general: state.general,
       setCommandPaletteOpen: state.setCommandPaletteOpen,
       setCurrentPage: state.setCurrentPage,
+      addPage: state.addPage,
       setOpenFolderId: state.setOpenFolderId,
       toggleEditMode: state.toggleEditMode,
       toggleAddShortcut: state.toggleAddShortcut,
@@ -112,8 +224,18 @@ export function CommandPalette() {
       setEditingFolderShortcut: state.setEditingFolderShortcut,
       setPendingAddPosition: state.setPendingAddPosition,
       setPendingShortcutData: state.setPendingShortcutData,
+      addTodo: state.addTodo,
+      setDailyFocus: state.setDailyFocus,
+      startPomodoroTimer: state.startPomodoroTimer,
+      pausePomodoroTimer: state.pausePomodoroTimer,
+      resetPomodoroTimer: state.resetPomodoroTimer,
+      skipPomodoroPhase: state.skipPomodoroPhase,
     })),
   );
+
+  const currentWallpaper = useWallpaperRuntime((state) => state.current);
+  const hasCurrentWallpaper = Boolean(currentWallpaper);
+  const wallpaperFavorite = Boolean(currentWallpaper?.favorite);
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -149,9 +271,50 @@ export function CommandPalette() {
 
   const trimmedQuery = query.trim();
 
+  const quickCapture = useMemo<QuickCaptureItem | null>(
+    () => parseQuickCapture(query),
+    [query],
+  );
+
+  const calculatorEntry = useMemo<CalculatorItem | null>(() => {
+    if (quickCapture || !trimmedQuery || isLikelyUrl(trimmedQuery)) return null;
+    const computed = evaluateSafeMath(trimmedQuery);
+    if (!computed) return null;
+    return {
+      kind: 'calculator',
+      id: 'calculator',
+      expression: computed.expression,
+      result: computed.formatted,
+      title: computed.formatted,
+      subtitle: `${computed.expression} = ${computed.formatted}`,
+    };
+  }, [quickCapture, trimmedQuery]);
+
   const localResults = useMemo(
-    () => searchLocalItems(query, { pages, isEditMode, wallpaperSource }),
-    [query, pages, isEditMode, wallpaperSource],
+    () =>
+      searchLocalItems(query, {
+        pages,
+        currentPage,
+        isEditMode,
+        wallpaperSource,
+        pomodoroStatus,
+        pomodoroPhase,
+        wallpaperPaused,
+        wallpaperFavorite,
+        hasCurrentWallpaper,
+      }),
+    [
+      query,
+      pages,
+      currentPage,
+      isEditMode,
+      wallpaperSource,
+      pomodoroStatus,
+      pomodoroPhase,
+      wallpaperPaused,
+      wallpaperFavorite,
+      hasCurrentWallpaper,
+    ],
   );
 
   const webFallback = useMemo<WebFallbackItem | null>(() => {
@@ -185,6 +348,12 @@ export function CommandPalette() {
 
   const groups = useMemo<PaletteGroup[]>(() => {
     const result: PaletteGroup[] = [];
+    if (quickCapture) {
+      result.push({ key: 'quick-capture', label: '快速记录', items: [quickCapture] });
+    }
+    if (calculatorEntry) {
+      result.push({ key: 'calculator', label: '计算结果', items: [calculatorEntry] });
+    }
     if (localResults.shortcuts.length > 0) {
       result.push({ key: 'shortcuts', label: '快捷方式', items: localResults.shortcuts });
     }
@@ -202,7 +371,7 @@ export function CommandPalette() {
       });
     }
     return result;
-  }, [localResults, webFallback]);
+  }, [quickCapture, calculatorEntry, localResults, webFallback]);
 
   const flatItems = useMemo<PaletteEntry[]>(
     () => groups.flatMap((group) => group.items),
@@ -234,6 +403,28 @@ export function CommandPalette() {
   const executeEntry = useCallback(
     (entry: PaletteEntry, forceNewTab = false) => {
       switch (entry.kind) {
+        case 'quick-capture': {
+          setCommandPaletteOpen(false);
+          if (entry.captureType === 'todo') {
+            addTodo(entry.text);
+            toast(`已添加待办：${entry.text}`);
+          } else {
+            setDailyFocus(entry.text);
+            toast(`已更新今日专注：${entry.text}`);
+          }
+          return;
+        }
+        case 'calculator': {
+          setCommandPaletteOpen(false);
+          void copyTextToClipboard(entry.result).then((copied) => {
+            if (copied) {
+              toast(`已复制计算结果：${entry.result}`);
+            } else {
+              toast(`计算结果：${entry.result}（复制失败）`, { tone: 'error' });
+            }
+          });
+          return;
+        }
         case 'shortcut': {
           setCommandPaletteOpen(false);
           if (entry.url) {
@@ -258,7 +449,38 @@ export function CommandPalette() {
             openSettingsTab(entry.settingsTab);
             return;
           }
+          if (entry.productivityTab) {
+            openProductivityTab(entry.productivityTab);
+            return;
+          }
+          if (entry.commandId.startsWith('switch-page:') && typeof entry.pageIndex === 'number') {
+            setCurrentPage(entry.pageIndex);
+            return;
+          }
           switch (entry.commandId) {
+            case 'add-page':
+              addPage();
+              return;
+            case 'pomodoro-toggle': {
+              const isRunning =
+                useLayoutStore.getState().productivity.pomodoro.status === 'running';
+              if (isRunning) {
+                pausePomodoroTimer();
+                toast('已暂停番茄钟');
+              } else {
+                startPomodoroTimer();
+                toast('已开始番茄钟');
+              }
+              return;
+            }
+            case 'pomodoro-reset':
+              resetPomodoroTimer();
+              toast('已重置番茄钟');
+              return;
+            case 'pomodoro-skip':
+              skipPomodoroPhase();
+              toast('已跳过当前番茄阶段');
+              return;
             case 'toggle-edit-mode':
               toggleEditMode();
               return;
@@ -277,14 +499,27 @@ export function CommandPalette() {
             case 'wallpaper-previous':
               void useWallpaperRuntime.getState().previous();
               return;
+            case 'wallpaper-toggle-pause':
+              void useWallpaperRuntime.getState().togglePaused();
+              return;
+            case 'wallpaper-toggle-favorite': {
+              const current = useWallpaperRuntime.getState().current;
+              if (current) {
+                void useWallpaperRuntime.getState().toggleFavorite(current.id, !current.favorite);
+              }
+              return;
+            }
           }
         }
       }
     },
     [
       setCommandPaletteOpen,
+      addTodo,
+      setDailyFocus,
       openUrl,
       setCurrentPage,
+      addPage,
       setOpenFolderId,
       toggleEditMode,
       toggleAddShortcut,
@@ -292,6 +527,10 @@ export function CommandPalette() {
       setEditingFolderShortcut,
       setPendingAddPosition,
       setPendingShortcutData,
+      startPomodoroTimer,
+      pausePomodoroTimer,
+      resetPomodoroTimer,
+      skipPomodoroPhase,
     ],
   );
 
@@ -363,7 +602,7 @@ export function CommandPalette() {
             aria-controls={listboxId}
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             value={query}
-            placeholder="搜索快捷方式、文件夹或命令…"
+            placeholder="搜索快捷方式、命令，或输入 todo / focus / 算式…"
             autoComplete="off"
             spellCheck={false}
             onCompositionStart={() => {
@@ -442,6 +681,47 @@ export function CommandPalette() {
                             : 'text-zinc-800 hover:bg-black/[0.04] dark:text-zinc-100 dark:hover:bg-white/[0.08]',
                         )}
                       >
+                        {item.kind === 'quick-capture' && (
+                          <>
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300">
+                              {item.captureType === 'todo' ? (
+                                <CheckSquare size={16} />
+                              ) : (
+                                <Target size={16} />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-medium">{item.title}</div>
+                              <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                {item.subtitle}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-md bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+                              {item.captureType === 'todo' ? '添加待办' : '今日专注'}
+                            </span>
+                          </>
+                        )}
+
+                        {item.kind === 'calculator' && (
+                          <>
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
+                              <Calculator size={16} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-base font-semibold tabular-nums">
+                                = {item.title}
+                              </div>
+                              <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                {item.subtitle}
+                              </div>
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
+                              <Copy size={11} />
+                              复制
+                            </span>
+                          </>
+                        )}
+
                         {item.kind === 'shortcut' && (
                           <>
                             <ShortcutIcon
@@ -488,7 +768,12 @@ export function CommandPalette() {
                         {item.kind === 'command' && (
                           <>
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05] text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
-                              <CommandGlyph commandId={item.commandId} />
+                              <CommandGlyph
+                                commandId={item.commandId}
+                                pomodoroStatus={pomodoroStatus}
+                                wallpaperPaused={wallpaperPaused}
+                                wallpaperFavorite={wallpaperFavorite}
+                              />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-sm font-medium">{item.title}</div>

@@ -192,9 +192,10 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     expect(removeButton.disabled).toBe(true);
     expect(addButton.disabled).toBe(false);
 
-    // Clicking add until MAX_PAGES disables the add button
+    // Clicking add opens WorkspaceTemplatePopover; selecting blank until MAX_PAGES disables the add button
     while (useLayoutStore.getState().pages.length < MAX_PAGES) {
       fireEvent.click(addButton);
+      fireEvent.click(screen.getByTestId('workspace-template-blank'));
     }
 
     expect(useLayoutStore.getState().pages).toHaveLength(MAX_PAGES);
@@ -304,6 +305,147 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isEditMode).toBe(false);
+  });
+
+  it('opens WorkspaceTemplatePopover on + click, supports Escape and outside-click dismissal, and creates templated workspaces', () => {
+    resetStore({
+      isEditMode: true,
+      pages: [[PINNED_CLOCK]],
+      pageMeta: [{ name: '' }],
+      currentPage: 0,
+    });
+
+    render(<Harness />);
+
+    const addButton = screen.getByTestId('add-workspace-page');
+    fireEvent.click(addButton);
+
+    const popover = screen.getByTestId('workspace-template-popover');
+    expect(popover).toBeTruthy();
+    expect(popover.parentElement).toBe(document.body);
+    expect(popover.getAttribute('data-overlay-layer')).toBe('workspace-template-popover');
+    expect(popover.style.zIndex).toBe(String(Z_INDEX.workspaceMetaPopover));
+    expect(screen.getByTestId('workspace-template-blank').textContent).toContain('空白页');
+    expect(screen.getByTestId('workspace-template-ai').textContent).toContain('AI 灵感');
+    expect(screen.getByTestId('workspace-template-dev').textContent).toContain('研发工作台');
+    expect(screen.getByTestId('workspace-template-study').textContent).toContain('专注学习');
+
+    // Escape closes template popover without leaving edit mode
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('workspace-template-popover')).toBeNull();
+    expect(useLayoutStore.getState().isEditMode).toBe(true);
+
+    // Outside click closes template popover
+    fireEvent.click(addButton);
+    expect(screen.getByTestId('workspace-template-popover')).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('workspace-template-popover')).toBeNull();
+
+    // Selecting AI 灵感 creates populated page with preset metadata and switches to it
+    fireEvent.click(addButton);
+    fireEvent.click(screen.getByTestId('workspace-template-ai'));
+    expect(screen.queryByTestId('workspace-template-popover')).toBeNull();
+
+    const state = useLayoutStore.getState();
+    expect(state.pages).toHaveLength(2);
+    expect(state.currentPage).toBe(1);
+    expect(state.pageMeta[1]).toEqual({
+      name: 'AI 灵感',
+      icon: { type: 'lucide', name: 'sparkles' },
+    });
+    expect(state.pages[1].length).toBeGreaterThan(0);
+  });
+
+  it('shows inline left/right move buttons in edit mode when totalPages > 1 and disables at boundaries', () => {
+    resetStore({
+      isEditMode: true,
+      pages: [[PINNED_CLOCK]],
+      pageMeta: [{ name: '主页' }],
+      currentPage: 0,
+    });
+
+    const { rerender } = render(<PageIndicator />);
+    expect(screen.queryByTestId('move-page-left')).toBeNull();
+    expect(screen.queryByTestId('move-page-right')).toBeNull();
+
+    resetStore({
+      isEditMode: true,
+      pages: [
+        [PINNED_CLOCK, makeShortcut('sc-0', 'Home')],
+        [makeShortcut('sc-1', 'Work')],
+        [makeShortcut('sc-2', 'Dev')],
+      ],
+      pageMeta: [{ name: '主页' }, { name: '工作' }, { name: '开发' }],
+      currentPage: 0,
+    });
+    rerender(<PageIndicator />);
+
+    const leftBtn = screen.getByTestId('move-page-left') as HTMLButtonElement;
+    const rightBtn = screen.getByTestId('move-page-right') as HTMLButtonElement;
+    expect(leftBtn.disabled).toBe(true);
+    expect(rightBtn.disabled).toBe(false);
+
+    // Move page 0 right -> becomes index 1; pinned clock stays on pages[0]
+    fireEvent.click(rightBtn);
+    let state = useLayoutStore.getState();
+    expect(state.currentPage).toBe(1);
+    expect(state.pageMeta.map((m) => m.name)).toEqual(['工作', '主页', '开发']);
+    expect(state.pages[0].some((item) => item.i === 'clock-1' && item.pinned)).toBe(true);
+    expect((screen.getByTestId('move-page-left') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId('move-page-right') as HTMLButtonElement).disabled).toBe(false);
+
+    // Move right again -> reaches end boundary
+    fireEvent.click(screen.getByTestId('move-page-right'));
+    state = useLayoutStore.getState();
+    expect(state.currentPage).toBe(2);
+    expect(state.pageMeta.map((m) => m.name)).toEqual(['工作', '开发', '主页']);
+    expect((screen.getByTestId('move-page-right') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows 页面顺序 row in WorkspaceMetaPopover when totalPages > 1 and tracks the moved page index', () => {
+    resetStore({
+      isEditMode: true,
+      pages: [[PINNED_CLOCK]],
+      pageMeta: [{ name: '主页' }],
+      currentPage: 0,
+    });
+
+    const { rerender } = render(<PageIndicator />);
+    fireEvent.click(screen.getByTestId('edit-workspace-meta'));
+    expect(screen.queryByTestId('workspace-meta-move-left')).toBeNull();
+    expect(screen.queryByTestId('workspace-meta-move-right')).toBeNull();
+
+    resetStore({
+      isEditMode: true,
+      pages: [
+        [PINNED_CLOCK, makeShortcut('sc-0', 'Home')],
+        [makeShortcut('sc-1', 'Work')],
+      ],
+      pageMeta: [{ name: '主页' }, { name: '工作' }],
+      currentPage: 1,
+    });
+    rerender(<PageIndicator />);
+
+    fireEvent.click(screen.getByTestId('edit-workspace-meta'));
+    const moveLeft = screen.getByTestId('workspace-meta-move-left') as HTMLButtonElement;
+    const moveRight = screen.getByTestId('workspace-meta-move-right') as HTMLButtonElement;
+    expect(moveLeft.disabled).toBe(false);
+    expect(moveRight.disabled).toBe(true);
+
+    // Move page 1 left to index 0; popover stays open and tracks index 0
+    fireEvent.click(moveLeft);
+    const state = useLayoutStore.getState();
+    expect(state.currentPage).toBe(0);
+    expect(state.pageMeta.map((m) => m.name)).toEqual(['工作', '主页']);
+    expect(state.pages[0].some((item) => item.i === 'clock-1' && item.pinned)).toBe(true);
+    expect(screen.getByTestId('workspace-meta-popover')).toBeTruthy();
+    expect((screen.getByTestId('workspace-meta-move-left') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('workspace-meta-move-right') as HTMLButtonElement).disabled).toBe(false);
+
+    // Editing name after moving still updates the moved page (now index 0)
+    fireEvent.change(screen.getByTestId('workspace-name-input'), { target: { value: '主工作台' } });
+    expect(useLayoutStore.getState().pageMeta[0].name).toBe('主工作台');
+    expect(useLayoutStore.getState().pageMeta[1].name).toBe('主页');
   });
 
   it('keeps WorkspaceMetaPopover mounted when clearing single-page metadata outside edit mode, and hides on close if still empty', () => {

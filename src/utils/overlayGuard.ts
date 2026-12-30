@@ -7,6 +7,7 @@ export type OverlayLayer =
   | 'context-menu'
   | 'add-widget-menu'
   | 'workspace-meta-popover'
+  | 'workspace-template-popover'
   | 'widget-appearance-popover'
   | 'search-engine-menu'
   | 'search-suggestions'
@@ -24,6 +25,7 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'context-menu': 80,
   'add-widget-menu': 70,
   'workspace-meta-popover': 65,
+  'workspace-template-popover': 65,
   'widget-appearance-popover': 60,
   'search-engine-menu': 60,
   'search-suggestions': 60,
@@ -73,6 +75,7 @@ export const OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {
   'search-suggestions': Z_INDEX.popover,
   'wallpaper-controls-menu': Z_INDEX.popover,
   'workspace-meta-popover': Z_INDEX.workspaceMetaPopover,
+  'workspace-template-popover': Z_INDEX.workspaceMetaPopover,
   'add-widget-menu': Z_INDEX.addWidgetMenu,
   'context-menu': Z_INDEX.contextMenu,
   'command-palette': Z_INDEX.commandPalette,
@@ -90,6 +93,7 @@ const DOM_OVERLAY_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',
   '[role="menu"]',
   '[data-testid="workspace-meta-popover"]',
+  '[data-testid="workspace-template-popover"]',
   '[data-testid="widget-appearance-menu"]',
   '[data-testid="add-widget-menu"]',
   '[data-testid="settings-drawer"]',

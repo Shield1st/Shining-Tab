@@ -207,6 +207,7 @@ export default async function qaLayoutMatrix(t) {
 
   // 新页面后可以添加
   await t.page.locator('button[title="添加新页面"]').click();
+  await t.page.getByTestId('workspace-template-blank').click();
   await t.page.waitForTimeout(400);
   await t.page.mouse.click(20, 1200, { button: 'right' });
   await t.page.getByTestId('context-menu').getByText('添加组件', { exact: true }).click();

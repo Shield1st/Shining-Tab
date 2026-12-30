@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from 'react';
-import { Eraser, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eraser, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useLayoutStore, type PageIcon } from '../store/layoutStore';
 import { MAX_PAGE_NAME_LENGTH, sanitizePageIcon } from '../store/migrations';
@@ -18,6 +18,7 @@ interface WorkspaceMetaPopoverProps {
   pageIndex: number;
   position: 'bottom' | 'top';
   anchorRef?: RefObject<HTMLElement | null>;
+  onPageIndexChange?: (nextIndex: number) => void;
   onClose: () => void;
 }
 
@@ -25,10 +26,13 @@ export function WorkspaceMetaPopover({
   pageIndex,
   position,
   anchorRef,
+  onPageIndexChange,
   onClose,
 }: WorkspaceMetaPopoverProps) {
   const pageMeta = useLayoutStore((state) => state.pageMeta[pageIndex]);
+  const totalPages = useLayoutStore((state) => state.pages.length);
   const updatePageMeta = useLayoutStore((state) => state.updatePageMeta);
+  const reorderPage = useLayoutStore((state) => state.reorderPage);
 
   const [draftName, setDraftName] = useState(pageMeta?.name ?? '');
   const [customEmoji, setCustomEmoji] = useState(
@@ -43,7 +47,7 @@ export function WorkspaceMetaPopover({
   useEffect(() => {
     nameInputRef.current?.focus();
     nameInputRef.current?.select();
-  }, [pageIndex]);
+  }, []);
 
   const currentIcon = pageMeta?.icon;
   const charCount = Array.from(draftName).length;
@@ -84,6 +88,16 @@ export function WorkspaceMetaPopover({
   const handleClearIcon = () => {
     setCustomEmoji('');
     updatePageMeta(pageIndex, { icon: null });
+  };
+
+  const canMoveLeft = pageIndex > 0;
+  const canMoveRight = pageIndex < totalPages - 1;
+
+  const handleMovePage = (delta: -1 | 1) => {
+    const targetIndex = pageIndex + delta;
+    if (reorderPage(pageIndex, targetIndex)) {
+      onPageIndexChange?.(targetIndex);
+    }
   };
 
   return (
@@ -248,6 +262,51 @@ export function WorkspaceMetaPopover({
           })}
         </div>
       </div>
+
+      {totalPages > 1 && (
+        <div className="mb-3.5 flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-black/[0.03] px-3 py-2 dark:border-white/10 dark:bg-white/[0.05]">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">页面顺序</span>
+            <span className="text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
+              {pageIndex + 1} / {totalPages}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="workspace-meta-move-left"
+              aria-label="左移页面"
+              disabled={!canMoveLeft}
+              onClick={() => handleMovePage(-1)}
+              className={clsx(
+                'inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors',
+                canMoveLeft
+                  ? 'bg-white/80 text-zinc-700 shadow-sm hover:bg-white hover:text-zinc-900 active:scale-95 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/20 dark:hover:text-white'
+                  : 'cursor-not-allowed bg-black/[0.03] text-zinc-400/70 dark:bg-white/[0.04] dark:text-zinc-600',
+              )}
+            >
+              <ChevronLeft size={13} aria-hidden="true" />
+              <span>左移</span>
+            </button>
+            <button
+              type="button"
+              data-testid="workspace-meta-move-right"
+              aria-label="右移页面"
+              disabled={!canMoveRight}
+              onClick={() => handleMovePage(1)}
+              className={clsx(
+                'inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors',
+                canMoveRight
+                  ? 'bg-white/80 text-zinc-700 shadow-sm hover:bg-white hover:text-zinc-900 active:scale-95 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/20 dark:hover:text-white'
+                  : 'cursor-not-allowed bg-black/[0.03] text-zinc-400/70 dark:bg-white/[0.04] dark:text-zinc-600',
+              )}
+            >
+              <span>右移</span>
+              <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex justify-end">
         <button

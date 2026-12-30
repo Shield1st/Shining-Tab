@@ -176,7 +176,7 @@ describe('AddShortcutModal', () => {
     fireEvent.change(screen.getByPlaceholderText('网站标题'), {
       target: { value: '持续集成' },
     });
-    fireEvent.change(screen.getByLabelText('添加到'), {
+    fireEvent.change(screen.getByLabelText('保存到'), {
       target: { value: 'folder:folder-work' },
     });
     fireEvent.click(screen.getByRole('tab', { name: '文字徽标' }));
@@ -655,7 +655,7 @@ describe('AddShortcutModal', () => {
     expect(container.querySelector('[data-curated-site-id="github"]')).not.toBeNull();
   });
 
-  it('supports one-click multi-add, keeps modal open, consumes pendingAddPosition once, and deduplicates across pages and folders', () => {
+  it('supports one-click multi-add, keeps modal open, consumes pendingAddPosition once, and scopes deduplication & footer copy to the selected destination', () => {
     useLayoutStore.setState({
       isAddShortcutOpen: true,
       currentPage: 0,
@@ -692,13 +692,38 @@ describe('AddShortcutModal', () => {
     const { container } = render(<AddShortcutModal />);
     fireEvent.click(screen.getByRole('tab', { name: '常用网站' }));
 
-    // Existing sites on page 2 and inside folder show 已添加 and are disabled
+    const destinationSelect = screen.getByLabelText('保存到') as HTMLSelectElement;
+    expect(destinationSelect.value).toBe('page:0');
+    expect(screen.getByText('点击“添加”可连续加入当前页')).toBeTruthy();
+
+    // On page 1, GitHub (page 2) and Figma (inside folder) are NOT marked 已添加
     const githubCard = container.querySelector('[data-curated-site-id="github"]') as HTMLElement;
     const figmaCard = container.querySelector('[data-curated-site-id="figma"]') as HTMLElement;
-    expect((within(githubCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(figmaCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(githubCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(figmaCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(false);
 
-    // Click ChatGPT (first add consumes pendingAddPosition { x: 5, y: 3 })
+    // Switching destination to page 2 marks GitHub as 已添加 and updates footer copy
+    fireEvent.change(destinationSelect, { target: { value: 'page:1' } });
+    expect(screen.getByText('点击“添加”可连续加入第 2 页')).toBeTruthy();
+    expect((within(githubCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(figmaCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Adding DeepSeek to page 2 does not consume pendingAddPosition meant for current page
+    const deepseekCard = container.querySelector('[data-curated-site-id="deepseek"]') as HTMLElement;
+    fireEvent.click(within(deepseekCard).getByRole('button', { name: '添加' }));
+    expect(useLayoutStore.getState().pages[1].some((item) => item.data?.url === 'https://chat.deepseek.com')).toBe(true);
+    expect(useLayoutStore.getState().pages[0].some((item) => item.data?.url === 'https://chat.deepseek.com')).toBe(false);
+    expect(useLayoutStore.getState().pendingAddPosition).toEqual({ x: 5, y: 3 });
+
+    // Switching destination to folder-1 marks Figma as 已添加 and updates footer copy
+    fireEvent.change(destinationSelect, { target: { value: 'folder:folder-1' } });
+    expect(screen.getByText('点击“添加”可连续加入「设计」')).toBeTruthy();
+    expect((within(figmaCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(githubCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Switch back to page 1 and click ChatGPT (first add on currentPage consumes pendingAddPosition { x: 5, y: 3 })
+    fireEvent.change(destinationSelect, { target: { value: 'page:0' } });
+    expect(screen.getByText('点击“添加”可连续加入当前页')).toBeTruthy();
     const chatgptCard = container.querySelector('[data-curated-site-id="chatgpt"]') as HTMLElement;
     fireEvent.click(within(chatgptCard).getByRole('button', { name: '添加' }));
 
@@ -719,6 +744,65 @@ describe('AddShortcutModal', () => {
     state = useLayoutStore.getState();
     expect(state.isAddShortcutOpen).toBe(true);
     expect(state.pages[0].some((item) => item.data?.url === 'https://claude.ai')).toBe(true);
+    expect((within(claudeCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('defaults destination to pendingShortcutFolderId on both tabs and adds curated sites directly into that folder', async () => {
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      currentPage: 0,
+      pendingShortcutFolderId: 'folder-work',
+      pendingAddPosition: { x: 4, y: 2 },
+      pages: [
+        [
+          {
+            i: 'folder-work',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '研发工具',
+              items: [{ id: 'w-gh', title: 'GitHub', url: 'https://github.com/' }],
+            },
+          },
+        ],
+      ],
+    });
+
+    const { container } = render(<AddShortcutModal />);
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('保存到') as HTMLSelectElement).value).toBe('folder:folder-work');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: '常用网站' }));
+
+    expect((screen.getByLabelText('保存到') as HTMLSelectElement).value).toBe('folder:folder-work');
+    expect(screen.getByText('点击“添加”可连续加入「研发工具」')).toBeTruthy();
+
+    const githubCard = container.querySelector('[data-curated-site-id="github"]') as HTMLElement;
+    expect((within(githubCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const chatgptCard = container.querySelector('[data-curated-site-id="chatgpt"]') as HTMLElement;
+    const claudeCard = container.querySelector('[data-curated-site-id="claude"]') as HTMLElement;
+    fireEvent.click(within(chatgptCard).getByRole('button', { name: '添加' }));
+    fireEvent.click(within(claudeCard).getByRole('button', { name: '添加' }));
+
+    const state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(true);
+    expect(state.pendingAddPosition).toEqual({ x: 4, y: 2 });
+    // Background page grid still has only the folder, zero top-level shortcuts
+    expect(state.pages[0].filter((item) => item.type === 'shortcut')).toHaveLength(0);
+    const folderItems = state.pages[0][0].data?.items ?? [];
+    expect(folderItems).toHaveLength(3);
+    expect(folderItems.map((item) => item.url)).toEqual([
+      'https://github.com/',
+      'https://chatgpt.com',
+      'https://claude.ai',
+    ]);
+    expect((within(chatgptCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(claudeCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -920,7 +1004,7 @@ describe('AddShortcutModal', () => {
 
     render(<AddShortcutModal />);
 
-    const select = screen.getByLabelText('添加到') as HTMLSelectElement;
+    const select = screen.getByLabelText('保存到') as HTMLSelectElement;
     const optionTexts = Array.from(select.querySelectorAll('option')).map((opt) =>
       opt.textContent?.trim(),
     );

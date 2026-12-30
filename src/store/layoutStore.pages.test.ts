@@ -6,6 +6,7 @@ import {
   type LayoutItem,
   type WallpaperSettings,
 } from './layoutStore';
+import { fitsInGrid, overlaps } from '../layout/placement';
 import { useToastStore } from './toastStore';
 
 function createMemoryStorage(): Storage {
@@ -407,6 +408,149 @@ describe('layoutStore setWallpaperSettings GALLERY_KEYS pause reset', () => {
       useLayoutStore.getState().updatePageMeta(-1, { name: '无效' });
       useLayoutStore.getState().updatePageMeta(5, { name: '无效' });
       expect(useLayoutStore.getState().pageMeta).toHaveLength(2);
+    });
+  });
+
+  describe('addPageFromTemplate', () => {
+    it('creates a blank page with empty metadata when templateId is blank', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('clock', 2, 0, { type: 'clock', w: 2, h: 2, pinned: true })]],
+        pageMeta: [{ name: '主页' }],
+        currentPage: 0,
+      });
+
+      const ok = useLayoutStore.getState().addPageFromTemplate('blank');
+      const state = useLayoutStore.getState();
+
+      expect(ok).toBe(true);
+      expect(state.pages).toHaveLength(2);
+      expect(state.pages[1]).toEqual([]);
+      expect(state.pageMeta[1]).toEqual({ name: '' });
+      expect(state.currentPage).toBe(1);
+    });
+
+    it('creates named, iconed pages for ai, dev, and study templates without overlapping pinned items or exiting the 16x8 grid', () => {
+      const pinnedObstacles: LayoutItem[] = [
+        makeItem('pin-clock', 5, 2, { type: 'clock', w: 2, h: 2, pinned: true }),
+        makeItem('pin-search', 4, 4, { type: 'search', w: 8, h: 1, pinned: true }),
+      ];
+
+      useLayoutStore.setState({
+        pages: [pinnedObstacles],
+        pageMeta: [{ name: '主页' }],
+        currentPage: 0,
+      });
+
+      const expectedNames = {
+        ai: 'AI 灵感',
+        dev: '研发工作台',
+        study: '专注学习',
+      } as const;
+
+      for (const templateId of ['ai', 'dev', 'study'] as const) {
+        const ok = useLayoutStore.getState().addPageFromTemplate(templateId);
+        expect(ok).toBe(true);
+
+        const state = useLayoutStore.getState();
+        const pageIndex = state.pages.length - 1;
+        expect(state.currentPage).toBe(pageIndex);
+        expect(state.pageMeta[pageIndex].name).toBe(expectedNames[templateId]);
+        expect(state.pageMeta[pageIndex].icon?.type).toBe('lucide');
+
+        const visible = state.getVisibleLayout();
+        expect(state.pages[pageIndex].length).toBeGreaterThan(0);
+
+        for (let i = 0; i < visible.length; i += 1) {
+          expect(fitsInGrid(visible[i])).toBe(true);
+          for (let j = i + 1; j < visible.length; j += 1) {
+            expect(overlaps(visible[i], visible[j])).toBe(false);
+          }
+        }
+      }
+    });
+
+    it('enforces MAX_PAGES and generates unique item IDs when adding the same template twice', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('p0', 0, 0)]],
+        pageMeta: [{ name: '主页' }],
+        currentPage: 0,
+      });
+
+      expect(useLayoutStore.getState().addPageFromTemplate('ai')).toBe(true);
+      expect(useLayoutStore.getState().addPageFromTemplate('ai')).toBe(true);
+
+      const page1Ids = new Set(useLayoutStore.getState().pages[1].map((item) => item.i));
+      const page2Ids = new Set(useLayoutStore.getState().pages[2].map((item) => item.i));
+      for (const id of page1Ids) {
+        expect(page2Ids.has(id)).toBe(false);
+      }
+
+      while (useLayoutStore.getState().pages.length < MAX_PAGES) {
+        expect(useLayoutStore.getState().addPageFromTemplate('blank')).toBe(true);
+      }
+
+      const beforeLength = useLayoutStore.getState().pages.length;
+      expect(useLayoutStore.getState().addPageFromTemplate('dev')).toBe(false);
+      expect(useLayoutStore.getState().pages).toHaveLength(beforeLength);
+    });
+  });
+
+  describe('reorderPage', () => {
+    it('keeps pinned items anchored in pages[0], reorders non-pinned pages and pageMeta together, and tracks currentPage', () => {
+      const pinnedClock = makeItem('clock-pin', 2, 0, { type: 'clock', w: 2, h: 2, pinned: true });
+      const p0Item = makeItem('sc-0', 2, 2);
+      const p1Item = makeItem('sc-1', 3, 2);
+      const p2Item = makeItem('sc-2', 4, 2);
+
+      useLayoutStore.setState({
+        pages: [[pinnedClock, p0Item], [p1Item], [p2Item]],
+        pageMeta: [
+          { name: '主页', icon: { type: 'lucide', name: 'home' } },
+          { name: '工作', icon: { type: 'lucide', name: 'briefcase' } },
+          { name: '开发', icon: { type: 'lucide', name: 'code' } },
+        ],
+        currentPage: 0,
+      });
+
+      // Move page 0 -> 1
+      expect(useLayoutStore.getState().reorderPage(0, 1)).toBe(true);
+      let state = useLayoutStore.getState();
+      expect(state.currentPage).toBe(1);
+      expect(state.pageMeta.map((m) => m.name)).toEqual(['工作', '主页', '开发']);
+      expect(state.pages[0].map((item) => item.i)).toEqual(['clock-pin', 'sc-1']);
+      expect(state.pages[1].map((item) => item.i)).toEqual(['sc-0']);
+      expect(state.pages[2].map((item) => item.i)).toEqual(['sc-2']);
+
+      // Visible layout on every page still includes the pinned clock
+      for (let p = 0; p < state.pages.length; p += 1) {
+        useLayoutStore.getState().setCurrentPage(p);
+        expect(useLayoutStore.getState().getVisibleLayout().some((item) => item.i === 'clock-pin')).toBe(true);
+      }
+
+      // Viewing page 0 ('工作'), move page 2 ('开发') -> 0; currentPage shifts to 1 (still '工作')
+      useLayoutStore.getState().setCurrentPage(0);
+      expect(useLayoutStore.getState().reorderPage(2, 0)).toBe(true);
+      state = useLayoutStore.getState();
+      expect(state.currentPage).toBe(1);
+      expect(state.pageMeta.map((m) => m.name)).toEqual(['开发', '工作', '主页']);
+      expect(state.pages[0].map((item) => item.i)).toEqual(['clock-pin', 'sc-2']);
+      expect(state.pages[1].map((item) => item.i)).toEqual(['sc-1']);
+      expect(state.pages[2].map((item) => item.i)).toEqual(['sc-0']);
+    });
+
+    it('returns false and leaves state untouched for invalid or no-op indices', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('p0', 0, 0)], [makeItem('p1', 1, 0)]],
+        pageMeta: [{ name: 'A' }, { name: 'B' }],
+        currentPage: 1,
+      });
+
+      expect(useLayoutStore.getState().reorderPage(0, 0)).toBe(false);
+      expect(useLayoutStore.getState().reorderPage(-1, 1)).toBe(false);
+      expect(useLayoutStore.getState().reorderPage(0, 2)).toBe(false);
+      expect(useLayoutStore.getState().reorderPage(0.5, 1)).toBe(false);
+      expect(useLayoutStore.getState().pageMeta.map((m) => m.name)).toEqual(['A', 'B']);
+      expect(useLayoutStore.getState().currentPage).toBe(1);
     });
   });
 });

@@ -18,9 +18,7 @@ import {
 } from './weatherCache';
 
 /** DESIGN §10.4.1: one shared cache per coordinate; the page prefers it over the network. */
-export { WEATHER_REFRESH_INTERVAL_MS } from './weatherCache';
-export type { WeatherCurrent, WeatherDay, WeatherSnapshot } from './weatherCache';
-export { fetchWeather, isWeatherCacheFresh, readWeatherCache, writeWeatherCache } from './weatherCache';
+export type { WeatherSnapshot } from './weatherCache';
 
 /**
  * `pending` = cache lookup in flight (renders nothing, so a cached snapshot never flashes the

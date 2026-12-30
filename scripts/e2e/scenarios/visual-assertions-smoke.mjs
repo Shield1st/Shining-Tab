@@ -73,9 +73,7 @@ async function expectChineseRejection(fn, expectedSubstring, label) {
 }
 
 export default async function visualAssertionsSmoke(t) {
-  // Unload the initial default-Bing bootstrap page opened by run.mjs before
-  // observing page requests so its idle wallpaper refill cannot leak cn.bing.com
-  // requests into this color-wallpaper offline isolation check.
+  // 先卸载初始默认 Bing 壁纸启动页，再挂载外部请求监听，避免首屏后台预取干扰离线自检。
   await t.clearAll();
 
   const externalRequests = [];

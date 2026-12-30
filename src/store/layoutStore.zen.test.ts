@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LAYOUT_STORAGE_KEY, useLayoutStore } from './layoutStore';
+import { LAYOUT_STORAGE_KEY } from '../utils/storage';
+import { useLayoutStore } from './layoutStore';
 import { PERSIST_VERSION } from './migrations';
 
 const initialLayoutState = useLayoutStore.getState();

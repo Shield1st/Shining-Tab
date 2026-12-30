@@ -31,11 +31,15 @@ const storageMock = vi.hoisted(() => {
 const flushPendingMock = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => undefined));
 
 vi.mock('../wallpaper', () => ({ wallpaperEngine: engineMocks }));
-vi.mock('./storage', () => ({
-  default: storageMock.storage,
-  flushPending: flushPendingMock,
-}));
-vi.mock('./imageStorage', () => ({ deleteImage: vi.fn(), saveImage: vi.fn(), getImage: vi.fn() }));
+vi.mock('./storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./storage')>();
+  return {
+    ...actual,
+    default: storageMock.storage,
+    flushPending: flushPendingMock,
+  };
+});
+vi.mock('./imageStorage', () => ({ deleteImage: vi.fn() }));
 
 import {
   clearRollbackSnapshot,
@@ -44,7 +48,6 @@ import {
   getLastBackupAt,
   getRollbackSnapshot,
   LAST_BACKUP_AT_KEY,
-  LAYOUT_STORAGE_KEY,
   MAX_BACKUP_FILE_BYTES,
   mergeShortcutPages,
   normalizeShortcutUrl,
@@ -55,6 +58,7 @@ import {
   summarizeBackup,
 } from './backup';
 import { deleteImage } from './imageStorage';
+import { LAYOUT_STORAGE_KEY } from './storage';
 
 const meta = (id: string, overrides: Partial<WallpaperMeta> = {}): WallpaperMeta => ({
   id,

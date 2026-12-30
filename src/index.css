@@ -65,33 +65,9 @@
 }
 
 @layer utilities {
-  /* Glassmorphism Utility */
-  .glass-panel {
-    @apply border shadow-xl;
-    border-color: var(--glass-border);
-    background-color: var(--glass-bg);
-    backdrop-filter: blur(var(--glass-blur));
-  }
-  
-  .glass-panel-hover {
-    @apply hover:bg-zinc-800/50 hover:border-white/20 hover:shadow-2xl hover:-translate-y-0.5 transition-all duration-300 ease-out;
-  }
-
   /* Disable RGL transitions during initial load */
   .disable-transitions .react-grid-item {
     transition: none !important;
-  }
-
-  /* Delayed Transition Activation for Widgets */
-  /* Transitions are ONLY enabled when the parent has .app-loaded class */
-  .app-loaded .widget-transition-all {
-    transition: all 0.2s ease-out;
-  }
-  
-  .app-loaded .widget-transition-colors {
-    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
-    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-    transition-duration: 300ms;
   }
 }
 

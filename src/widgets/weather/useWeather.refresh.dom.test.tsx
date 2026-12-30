@@ -5,11 +5,13 @@
  * "后台定时器" (ensureAlarms).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { useLayoutStore } from '../../store/layoutStore';
 import { WeatherWidget } from './WeatherWidget';
 import {
+  WEATHER_TICK_MS,
   WeatherRequestError,
+  oldDataSuffix,
   requestWeather,
   weatherCacheKey,
   type WeatherSnapshot,
@@ -147,6 +149,7 @@ describe('useWeather refresh / push', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -292,6 +295,43 @@ describe('useWeather refresh / push', () => {
     await advance(HOUR);
 
     expect(view.getByTestId('weather-current').textContent).toContain('12小时前');
+    view.unmount();
+  });
+
+  it('R3b 隐藏标签页期间多个 60 秒 tick 不触发额外渲染，恢复可见后更新相对时间并刷新过期缓存', async () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(snapshot(NOW - 11 * HOUR)));
+    script.push(rejectNetwork);
+
+    let renders = 0;
+    function Probe() {
+      renders += 1;
+      const { snapshot: current } = useWeather();
+      return <div data-testid="probe-age">{current ? oldDataSuffix(current.fetchedAt) : ''}</div>;
+    }
+
+    const view = render(<Probe />);
+    await settle();
+    expect(view.getByTestId('probe-age').textContent).toBe(' · 11小时前');
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    visibility = 'hidden';
+    const rendersWhileVisible = renders;
+
+    // Advance by 60 ticks (1 hour) while hidden: zero extra renders and no extra fetches.
+    await advance(60 * WEATHER_TICK_MS);
+    expect(renders).toBe(rendersWhileVisible);
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    // Returning to visible increments tick (updates relative age) and triggers opportunisticRefresh.
+    visibility = 'visible';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+
+    expect(renders).toBeGreaterThan(rendersWhileVisible);
+    expect(view.getByTestId('probe-age').textContent).toBe(' · 12小时前');
+    expect(requestMock).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 

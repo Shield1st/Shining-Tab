@@ -41,6 +41,8 @@ export const WEATHER_CACHE_PREFIX = 'weather_cache:';
 export const LEGACY_WEATHER_CACHE_PREFIX = 'shining_weather_v2:';
 /** Even older single-slot key, deleted without migration. */
 export const LEGACY_WEATHER_CACHE_KEY = 'shining_weather';
+/** One-time marker written after legacy weather cache keys are migrated and cleaned up. */
+export const LEGACY_WEATHER_MIGRATED_KEY = 'weather_cache_migrated';
 export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 /** Page refreshes a cached snapshot this much older in the background. */
@@ -74,6 +76,10 @@ const isFiniteNumber = (value: unknown): value is number =>
 
 export function weatherCacheKey(latitude: number, longitude: number): string {
   return `${WEATHER_CACHE_PREFIX}${latitude.toFixed(2)},${longitude.toFixed(2)}`;
+}
+
+export function legacyWeatherCacheKey(latitude: number, longitude: number): string {
+  return `${LEGACY_WEATHER_CACHE_PREFIX}${latitude.toFixed(2)},${longitude.toFixed(2)}`;
 }
 
 /** True when a snapshot is younger than the 60-minute background-refresh threshold. */
@@ -136,7 +142,12 @@ export function createBrowserWeatherStorage(): WeatherCacheStorage {
       localStorage.removeItem(key);
     },
     async keys() {
-      if (hasChromeStorage()) return Object.keys(await chrome.storage.local.get(null));
+      if (hasChromeStorage()) {
+        if (typeof chrome.storage.local.getKeys === 'function') {
+          return chrome.storage.local.getKeys();
+        }
+        return Object.keys(await chrome.storage.local.get(null));
+      }
       if (hasLocalStorage()) return Object.keys(localStorage);
       return [];
     },
@@ -244,15 +255,28 @@ export async function writeWeatherCache(
   }
 }
 
+export async function hasLegacyWeatherMigrated(
+  storage: WeatherCacheStorage = createBrowserWeatherStorage(),
+): Promise<boolean> {
+  try {
+    return Boolean(await storage.get(LEGACY_WEATHER_MIGRATED_KEY));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Copies `shining_weather_v2:<coord>` into `weather_cache:<coord>` (never overwriting a newer
- * entry) and deletes the old keys plus the pre-v0.3 single-slot `shining_weather` key.
+ * entry), deletes the old keys plus the pre-v0.3 single-slot `shining_weather` key, and writes
+ * a one-time completion marker when every legacy key is handled without error.
  */
 export async function migrateLegacyWeatherCache(
   storage: WeatherCacheStorage = createBrowserWeatherStorage(),
 ): Promise<void> {
   try {
+    if (await storage.get(LEGACY_WEATHER_MIGRATED_KEY)) return;
     const keys = await storage.keys();
+    let hadError = false;
     for (const key of keys) {
       if (!key.startsWith(LEGACY_WEATHER_CACHE_PREFIX)) continue;
       try {
@@ -261,12 +285,22 @@ export async function migrateLegacyWeatherCache(
         if (value !== null && existing === null) await storage.set(nextKey, value);
         await storage.remove(key);
       } catch {
+        hadError = true;
         // Leave this key for the next attempt.
       }
     }
-    if (keys.includes(LEGACY_WEATHER_CACHE_KEY)) await storage.remove(LEGACY_WEATHER_CACHE_KEY);
+    if (keys.includes(LEGACY_WEATHER_CACHE_KEY)) {
+      try {
+        await storage.remove(LEGACY_WEATHER_CACHE_KEY);
+      } catch {
+        hadError = true;
+      }
+    }
+    if (!hadError) {
+      await storage.set(LEGACY_WEATHER_MIGRATED_KEY, '1');
+    }
   } catch {
-    // Migration is best effort.
+    // Migration is best effort; leave completion marker unset so the next load retries.
   }
 }
 

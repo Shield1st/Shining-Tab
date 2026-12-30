@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
 import { AddShortcutModal, SHORTCUT_HTML_MAX_BYTES, SHORTCUT_HTML_TIMEOUT_MS } from './AddShortcutModal';
@@ -569,5 +569,185 @@ describe('AddShortcutModal', () => {
     });
 
     expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Hung');
+  });
+
+  it('shows 自定义网址 and 常用网站 tabs for new shortcuts, and hides them in edit or pendingShortcutData modes', () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+    const { rerender } = render(<AddShortcutModal />);
+
+    expect(screen.getByRole('tab', { name: '自定义网址' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '常用网站' }).getAttribute('aria-selected')).toBe('false');
+
+    // Edit widget mode hides mode tabs
+    act(() => {
+      useLayoutStore.setState({
+        editingWidgetId: 'sc-1',
+        pages: [
+          [
+            {
+              i: 'sc-1',
+              x: 0,
+              y: 0,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              data: { title: 'Test', url: 'https://test.example.com' },
+            },
+          ],
+        ],
+      });
+    });
+    rerender(<AddShortcutModal />);
+    expect(screen.queryByRole('tab', { name: '常用网站' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '自定义网址' })).toBeNull();
+
+    // Edit folder shortcut mode hides mode tabs
+    act(() => {
+      useLayoutStore.setState({
+        editingWidgetId: null,
+        editingFolderShortcut: { folderId: 'f-1', shortcutId: 'sub-1' },
+      });
+    });
+    rerender(<AddShortcutModal />);
+    expect(screen.queryByRole('tab', { name: '常用网站' })).toBeNull();
+
+    // pendingShortcutData mode hides mode tabs
+    act(() => {
+      useLayoutStore.setState({
+        editingFolderShortcut: null,
+        pendingShortcutData: { url: 'https://prefill.example.com', title: 'Prefill' },
+      });
+    });
+    rerender(<AddShortcutModal />);
+    expect(screen.queryByRole('tab', { name: '常用网站' })).toBeNull();
+  });
+
+  it('filters curated sites by category pills and instant search query', () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+    const { container } = render(<AddShortcutModal />);
+
+    fireEvent.click(screen.getByRole('tab', { name: '常用网站' }));
+
+    expect(screen.getByPlaceholderText('搜索常用网站')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '全部' }).getAttribute('aria-pressed')).toBe('true');
+
+    // Filter by AI
+    fireEvent.click(screen.getByRole('button', { name: 'AI' }));
+    expect(container.querySelector('[data-curated-site-id="chatgpt"]')).not.toBeNull();
+    expect(container.querySelector('[data-curated-site-id="github"]')).toBeNull();
+
+    // Filter by 开发
+    fireEvent.click(screen.getByRole('button', { name: '开发' }));
+    expect(container.querySelector('[data-curated-site-id="github"]')).not.toBeNull();
+    expect(container.querySelector('[data-curated-site-id="figma"]')).toBeNull();
+
+    // Filter by 全部 and search by Chinese keyword
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    const searchInput = screen.getByPlaceholderText('搜索常用网站');
+    fireEvent.change(searchInput, { target: { value: '白板' } });
+    expect(container.querySelector('[data-curated-site-id="excalidraw"]')).not.toBeNull();
+    expect(container.querySelector('[data-curated-site-id="github"]')).toBeNull();
+
+    // Empty search state with reset button
+    fireEvent.change(searchInput, { target: { value: 'no-such-site-xyz' } });
+    expect(screen.getByText('未找到匹配的常用网站')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
+    expect(container.querySelector('[data-curated-site-id="github"]')).not.toBeNull();
+  });
+
+  it('supports one-click multi-add, keeps modal open, consumes pendingAddPosition once, and deduplicates across pages and folders', () => {
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      currentPage: 0,
+      pendingAddPosition: { x: 5, y: 3 },
+      pages: [
+        [
+          {
+            i: 'folder-1',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '设计',
+              items: [{ id: 'f1', title: 'Figma', url: 'https://www.figma.com/' }],
+            },
+          },
+        ],
+        [
+          {
+            i: 'sc-gh',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: 'GitHub', url: 'http://github.com///' },
+          },
+        ],
+      ],
+    });
+
+    const { container } = render(<AddShortcutModal />);
+    fireEvent.click(screen.getByRole('tab', { name: '常用网站' }));
+
+    // Existing sites on page 2 and inside folder show 已添加 and are disabled
+    const githubCard = container.querySelector('[data-curated-site-id="github"]') as HTMLElement;
+    const figmaCard = container.querySelector('[data-curated-site-id="figma"]') as HTMLElement;
+    expect((within(githubCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(figmaCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Click ChatGPT (first add consumes pendingAddPosition { x: 5, y: 3 })
+    const chatgptCard = container.querySelector('[data-curated-site-id="chatgpt"]') as HTMLElement;
+    fireEvent.click(within(chatgptCard).getByRole('button', { name: '添加' }));
+
+    let state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(true);
+    expect(state.pendingAddPosition).toBeNull();
+    const addedChatgpt = state.pages[0].find((item) => item.data?.url === 'https://chatgpt.com');
+    expect(addedChatgpt).toBeTruthy();
+    expect(addedChatgpt?.x).toBe(5);
+    expect(addedChatgpt?.y).toBe(3);
+    expect(addedChatgpt?.data?.iconMode).toBe('auto');
+    expect((within(chatgptCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Click Claude (second add in same session without closing modal)
+    const claudeCard = container.querySelector('[data-curated-site-id="claude"]') as HTMLElement;
+    fireEvent.click(within(claudeCard).getByRole('button', { name: '添加' }));
+
+    state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(true);
+    expect(state.pages[0].some((item) => item.data?.url === 'https://claude.ai')).toBe(true);
+    expect((within(claudeCard).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('surfaces error toast and does not mark curated site as added when current page is full', () => {
+    const fullPage = Array.from({ length: 16 * 8 }, (_, index) => ({
+      i: `cell-${index}`,
+      x: index % 16,
+      y: Math.floor(index / 16),
+      w: 1,
+      h: 1,
+      type: 'shortcut',
+      data: { title: `Site ${index}`, url: `https://site${index}.example.com` },
+    }));
+
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      pages: [fullPage],
+    });
+
+    const { container } = render(<AddShortcutModal />);
+    fireEvent.click(screen.getByRole('tab', { name: '常用网站' }));
+
+    const chatgptCard = container.querySelector('[data-curated-site-id="chatgpt"]') as HTMLElement;
+    const addBtn = within(chatgptCard).getByRole('button', { name: '添加' }) as HTMLButtonElement;
+    fireEvent.click(addBtn);
+
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
+    expect(useLayoutStore.getState().pages[0]).toHaveLength(16 * 8);
+    expect(useToastStore.getState().toasts.some((t) => t.tone === 'error')).toBe(true);
+    expect((within(chatgptCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ const makeState = (pages, pageMeta) => ({
   ...(pageMeta ? { pageMeta } : {}),
   general: {
     searchEngine: 'google',
-    customSearchTemplate: 'https://www.google.com/search?q=%s',
+    activeCustomEngineId: null,
     customSearchEngines: [],
     openInNewTab: true,
   },
@@ -99,7 +99,7 @@ export default async function workspacePages(t) {
   // 1. Calm single-page default: unnamed single page outside edit mode hides switcher
   await t.clearAll();
   await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0]), version: 5 }),
+    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0]), version: 6 }),
   });
   await t.reload();
   await t.page.locator('[data-widget-id="sc-home"]').waitFor({ state: 'visible' });
@@ -137,8 +137,9 @@ export default async function workspacePages(t) {
     },
   ];
 
+  await t.clearAll();
   await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0, page1, page2]), version: 5 }),
+    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0, page1, page2]), version: 6 }),
   });
   await t.reload();
 
@@ -284,8 +285,9 @@ export default async function workspacePages(t) {
   );
 
   // Overwrite storage with unnamed single page, then restore from backup file
+  await t.clearAll();
   await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0]), version: 5 }),
+    [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0]), version: 6 }),
   });
   await t.reload();
   await t.page.locator('button[title="Settings"]').click();

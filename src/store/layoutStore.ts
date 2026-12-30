@@ -24,6 +24,7 @@ import {
   type PageMeta,
   type PomodoroPhase,
   type ProductivityState,
+  type TodoItem,
   type WallpaperSettings,
   type WidgetSettings,
 } from './migrations';

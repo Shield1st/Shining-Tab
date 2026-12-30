@@ -275,7 +275,7 @@ export default async function keyboardAndEditMode(t) {
   // 5. Edit mode: pin / unpin toggles cross-page visibility, delete removes widget
   // =========================================================================
   const pageIndicator = t.page.locator('.fixed.bottom-8');
-  const pageDots = pageIndicator.locator('button:not([title])');
+  const pageDots = pageIndicator.locator('[data-workspace-tab]');
 
   // Verify clock-pin is initially visible on page 2 (index 1) because pinned=true
   await pageDots.nth(1).click();

@@ -40,13 +40,14 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import clsx from 'clsx';
-import { useLayoutStore } from '../store/layoutStore';
+import { useLayoutStore, type PageIcon } from '../store/layoutStore';
 import type { PomodoroStatus } from '../store/migrations';
 import { toast } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { openSettingsTab } from './settings/navigation';
 import { openProductivityTab } from './productivityNavigation';
 import { ShortcutIcon } from './ShortcutIcon';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import {
   buildSearchUrl,
   getSearchEngineLabel,
@@ -131,19 +132,21 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function CommandGlyph({
   commandId,
+  pageIcon,
   isZenMode,
   pomodoroStatus,
   wallpaperPaused,
   wallpaperFavorite,
 }: {
   commandId: WorkspaceCommandId;
+  pageIcon?: PageIcon;
   isZenMode: boolean;
   pomodoroStatus: PomodoroStatus;
   wallpaperPaused: boolean;
   wallpaperFavorite: boolean;
 }) {
   if (commandId.startsWith('switch-page:')) {
-    return <Layers size={16} />;
+    return pageIcon ? <WorkspaceIcon icon={pageIcon} size={16} /> : <Layers size={16} />;
   }
 
   switch (commandId) {
@@ -193,6 +196,7 @@ function CommandGlyph({
 export function CommandPalette() {
   const {
     pages,
+    pageMeta,
     currentPage,
     isEditMode,
     isZenMode,
@@ -221,6 +225,7 @@ export function CommandPalette() {
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
+      pageMeta: state.pageMeta,
       currentPage: state.currentPage,
       isEditMode: state.isEditMode,
       isZenMode: state.isZenMode,
@@ -310,6 +315,7 @@ export function CommandPalette() {
     () =>
       searchLocalItems(query, {
         pages,
+        pageMeta,
         currentPage,
         isEditMode,
         isZenMode,
@@ -323,6 +329,7 @@ export function CommandPalette() {
     [
       query,
       pages,
+      pageMeta,
       currentPage,
       isEditMode,
       isZenMode,
@@ -793,8 +800,8 @@ export function CommandPalette() {
                             </div>
                             <span className="shrink-0 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
                               {item.folderTitle
-                                ? `第 ${item.pageNumber} 页 · ${item.folderTitle}`
-                                : `第 ${item.pageNumber} 页`}
+                                ? `${item.pageName} · ${item.folderTitle}`
+                                : item.pageName}
                             </span>
                           </>
                         )}
@@ -811,7 +818,7 @@ export function CommandPalette() {
                               </div>
                             </div>
                             <span className="shrink-0 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
-                              第 {item.pageNumber} 页
+                              {item.pageName}
                             </span>
                           </>
                         )}
@@ -821,6 +828,7 @@ export function CommandPalette() {
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05] text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
                               <CommandGlyph
                                 commandId={item.commandId}
+                                pageIcon={item.pageIcon}
                                 isZenMode={isZenMode}
                                 pomodoroStatus={pomodoroStatus}
                                 wallpaperPaused={wallpaperPaused}

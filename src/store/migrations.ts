@@ -84,11 +84,43 @@ export interface WallpaperSettings {
 
 export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
+export type PageSwitcherPosition = 'bottom' | 'top';
+
+export const WORKSPACE_ICON_IDS = [
+  'home',
+  'briefcase',
+  'code',
+  'book',
+  'compass',
+  'sparkles',
+  'terminal',
+  'music',
+  'gamepad',
+  'bookmark',
+  'coffee',
+  'layers',
+  'globe',
+  'palette',
+] as const;
+
+export type WorkspaceIconId = (typeof WORKSPACE_ICON_IDS)[number];
+
+export type PageIcon =
+  | { type: 'lucide'; name: WorkspaceIconId }
+  | { type: 'emoji'; value: string };
+
+export interface PageMeta {
+  name: string;
+  icon?: PageIcon;
+}
+
+export const MAX_PAGE_NAME_LENGTH = 16;
 
 export interface AppearanceSettings {
   labelStyle: LabelStyle;
   showLabels: boolean;
   iconSize: IconSize;
+  pageSwitcherPosition: PageSwitcherPosition;
 }
 
 export interface GeneralConfig {
@@ -219,6 +251,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   labelStyle: 'auto',
   showLabels: true,
   iconSize: 'md',
+  pageSwitcherPosition: 'bottom',
 };
 
 export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
@@ -287,6 +320,7 @@ const ROTATIONS: RotationMode[] = ['tab', 'session', 'hourly', 'daily', 'manual'
 const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorites', 'local', 'color'];
 const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
+export const PAGE_SWITCHER_POSITIONS: readonly PageSwitcherPosition[] = ['bottom', 'top'];
 
 const clampNumber = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
@@ -429,7 +463,66 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
     iconSize: pick(appearance.iconSize, ICON_SIZES, DEFAULT_APPEARANCE.iconSize),
+    pageSwitcherPosition: pick(
+      appearance.pageSwitcherPosition,
+      PAGE_SWITCHER_POSITIONS,
+      DEFAULT_APPEARANCE.pageSwitcherPosition,
+    ),
   };
+};
+
+export const sanitizePageName = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  return Array.from(raw.trim()).slice(0, MAX_PAGE_NAME_LENGTH).join('');
+};
+
+export const sanitizePageIcon = (raw: unknown): PageIcon | undefined => {
+  if (!isRecord(raw)) return undefined;
+  if (raw.type === 'lucide') {
+    if (
+      typeof raw.name === 'string' &&
+      (WORKSPACE_ICON_IDS as readonly string[]).includes(raw.name)
+    ) {
+      return { type: 'lucide', name: raw.name as WorkspaceIconId };
+    }
+    return undefined;
+  }
+  if (raw.type === 'emoji') {
+    if (typeof raw.value !== 'string') return undefined;
+    const trimmed = raw.value.trim();
+    if (!trimmed) return undefined;
+    if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+      const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' });
+      const first = segmenter.segment(trimmed)[Symbol.iterator]().next().value;
+      const grapheme = first?.segment?.trim();
+      if (grapheme && grapheme.length <= 16) {
+        return { type: 'emoji', value: grapheme };
+      }
+      return undefined;
+    }
+    const fallback = Array.from(trimmed).slice(0, 4).join('').trim();
+    return fallback ? { type: 'emoji', value: fallback } : undefined;
+  }
+  return undefined;
+};
+
+export const normalizePageMeta = (raw: unknown, pageCount: number): PageMeta[] => {
+  const count = Math.max(0, Math.floor(Number.isFinite(pageCount) ? pageCount : 0));
+  const list = Array.isArray(raw) ? raw : [];
+  const result: PageMeta[] = [];
+
+  for (let index = 0; index < count; index += 1) {
+    const entry = list[index];
+    if (!isRecord(entry)) {
+      result.push({ name: '' });
+      continue;
+    }
+    const name = sanitizePageName(entry.name);
+    const icon = sanitizePageIcon(entry.icon);
+    result.push(icon ? { name, icon } : { name });
+  }
+
+  return result;
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -643,8 +736,11 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
     const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;
     const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [];
     result.pages = normalized;
+    result.pageMeta = normalizePageMeta(state.pageMeta, normalized.length);
     const currentPage = typeof state.currentPage === 'number' ? state.currentPage : 0;
     result.currentPage = Math.min(Math.max(0, currentPage), Math.max(0, normalized.length - 1));
+  } else {
+    delete result.pageMeta;
   }
   return result;
 };

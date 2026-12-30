@@ -10,6 +10,7 @@ import {
   migrateProductivity,
   migrateWallpaper,
   migrateWidgets,
+  normalizePageMeta,
   resolveEngineQuery,
 } from './migrations';
 
@@ -335,5 +336,64 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ isZenMode: 'yes' }, 5).isZenMode).toBe(false);
     expect(migrateLayoutState({ isZenMode: true }, 5).isZenMode).toBe(true);
     expect(migrateLayoutState({ isZenMode: false }, 4).isZenMode).toBe(false);
+  });
+
+  it('normalizes pageMeta entries, truncates names to 16 chars, strips invalid icons, and matches pageCount', () => {
+    expect(normalizePageMeta(undefined, 3)).toEqual([{ name: '' }, { name: '' }, { name: '' }]);
+
+    expect(
+      normalizePageMeta(
+        [
+          { name: '  工作区  ', icon: { type: 'lucide', name: 'briefcase' } },
+          { name: '12345678901234567890', icon: { type: 'lucide', name: 'not-a-valid-icon' } },
+          { name: '设计', icon: { type: 'emoji', value: ' 🎨 ' } },
+          { name: '多余页' },
+        ],
+        3,
+      ),
+    ).toEqual([
+      { name: '工作区', icon: { type: 'lucide', name: 'briefcase' } },
+      { name: '1234567890123456' },
+      { name: '设计', icon: { type: 'emoji', value: '🎨' } },
+    ]);
+
+    expect(normalizePageMeta([null, 42, { name: 123, icon: { type: 'emoji', value: '   ' } }], 3)).toEqual([
+      { name: '' },
+      { name: '' },
+      { name: '' },
+    ]);
+  });
+
+  it('migrates legacy v5 state without pageMeta and preserves valid pageMeta and pageSwitcherPosition', () => {
+    const legacy = migrateLayoutState(
+      {
+        pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }], []],
+        appearance: { labelStyle: 'dark', showLabels: false, iconSize: 'lg' },
+      },
+      5,
+    );
+    expect(legacy.pageMeta).toEqual([{ name: '' }, { name: '' }]);
+    expect(legacy.appearance).toEqual({
+      labelStyle: 'dark',
+      showLabels: false,
+      iconSize: 'lg',
+      pageSwitcherPosition: 'bottom',
+    });
+
+    const withMeta = migrateLayoutState(
+      {
+        pages: [[], []],
+        pageMeta: [{ name: '主页', icon: { type: 'lucide', name: 'home' } }, { name: '开发', icon: { type: 'emoji', value: '💻' } }],
+        appearance: { pageSwitcherPosition: 'top' },
+      },
+      5,
+    );
+    expect(withMeta.pageMeta).toEqual([
+      { name: '主页', icon: { type: 'lucide', name: 'home' } },
+      { name: '开发', icon: { type: 'emoji', value: '💻' } },
+    ]);
+    expect(withMeta.appearance).toMatchObject({ pageSwitcherPosition: 'top' });
+
+    expect(migrateAppearance({ pageSwitcherPosition: 'left' }).pageSwitcherPosition).toBe('bottom');
   });
 });

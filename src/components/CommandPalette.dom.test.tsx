@@ -506,4 +506,33 @@ describe('CommandPalette', () => {
     expect(openSpy).toHaveBeenCalledWith('https://duckduckgo.com/?q=privacy', '_self');
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
   });
+
+  it('surfaces named workspace switch commands with icons and replaces 第 N 页 badges with workspace names', () => {
+    useLayoutStore.setState({
+      currentPage: 0,
+      pageMeta: [
+        { name: '主页', icon: { type: 'lucide', name: 'home' } },
+        { name: '开发', icon: { type: 'lucide', name: 'code' } },
+      ],
+    });
+
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '开发' } });
+
+    const switchCmd = screen.getByTestId('palette-item-command:switch-page:1');
+    expect(switchCmd.textContent).toContain('切换到「开发」');
+    expect(switchCmd.querySelector('[data-workspace-icon="lucide:code"]')).toBeTruthy();
+
+    // Folder and nested shortcut on page 1 display workspace name badge instead of 第 2 页
+    const linearItem = screen.getByTestId('palette-item-folder-shortcut:folder-work:child-linear');
+    expect(linearItem.textContent).toContain('开发 · 工作区');
+    expect(linearItem.textContent).not.toContain('第 2 页');
+
+    fireEvent.click(switchCmd);
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+  });
 });

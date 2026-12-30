@@ -155,7 +155,7 @@ export default async function multipageAndMenus(t) {
   await t.page.locator('[data-widget-id="sc-p1"]').waitFor({ state: 'visible' });
 
   const pageIndicator = t.page.locator('.fixed.bottom-8');
-  const pageDots = pageIndicator.locator('button:not([title])');
+  const pageDots = pageIndicator.locator('[data-workspace-tab]');
   const addPageBtn = pageIndicator.locator('button[title="添加新页面"]');
   const removePageBtn = pageIndicator.locator('button[title="删除当前页"]');
   const deleteDialog = t.page.getByRole('dialog', { name: '删除页面' });

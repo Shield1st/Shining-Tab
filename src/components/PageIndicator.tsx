@@ -1,126 +1,206 @@
-import { Plus, Minus } from 'lucide-react';
+import { useState } from 'react';
+import { Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { useLayoutStore, MAX_PAGES } from '../store/layoutStore';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
+import { MAX_PAGES, useLayoutStore } from '../store/layoutStore';
+import { getPageDisplayName, hasCustomPageMeta } from '../utils/workspacePages';
+import { WorkspaceIcon } from './WorkspaceIcon';
+import { WorkspaceMetaPopover } from './WorkspaceMetaPopover';
 
 export function PageIndicator() {
-    const {
-        totalPages,
-        currentPage,
-        setCurrentPage,
-        addPage,
-        isEditMode,
-        isZenMode,
-        toggleDeletePageDialog,
-        hasNonPinnedItems
-    } = useLayoutStore(
-        useShallow((state) => ({
-            totalPages: state.pages.length,
-            currentPage: state.currentPage,
-            setCurrentPage: state.setCurrentPage,
-            addPage: state.addPage,
-            isEditMode: state.isEditMode,
-            isZenMode: state.isZenMode,
-            toggleDeletePageDialog: state.toggleDeletePageDialog,
-            hasNonPinnedItems: state.hasNonPinnedItems,
-        })),
-    );
+  const {
+    totalPages,
+    pageMeta,
+    currentPage,
+    setCurrentPage,
+    addPage,
+    isEditMode,
+    isZenMode,
+    toggleDeletePageDialog,
+    hasNonPinnedItems,
+    pageSwitcherPosition,
+  } = useLayoutStore(
+    useShallow((state) => ({
+      totalPages: state.pages.length,
+      pageMeta: state.pageMeta,
+      currentPage: state.currentPage,
+      setCurrentPage: state.setCurrentPage,
+      addPage: state.addPage,
+      isEditMode: state.isEditMode,
+      isZenMode: state.isZenMode,
+      toggleDeletePageDialog: state.toggleDeletePageDialog,
+      hasNonPinnedItems: state.hasNonPinnedItems,
+      pageSwitcherPosition: state.appearance.pageSwitcherPosition,
+    })),
+  );
 
-    const canAddPage = totalPages < MAX_PAGES;
-    const canRemovePage = totalPages > 1 && currentPage !== 0;
+  const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
 
-    const handleRemovePage = () => {
-        if (hasNonPinnedItems(currentPage)) {
-            toggleDeletePageDialog();
-        } else {
-            const { removePage } = useLayoutStore.getState();
-            removePage(currentPage);
-        }
-    };
+  const canAddPage = totalPages < MAX_PAGES;
+  const canRemovePage = totalPages > 1 && currentPage !== 0;
+  const position = pageSwitcherPosition === 'top' ? 'top' : 'bottom';
+  const singlePageCustomized = hasCustomPageMeta(pageMeta[0]);
 
-    // Don't show anything in Zen mode, or if only 1 page and not in edit mode
-    if (isZenMode || (totalPages === 1 && !isEditMode)) {
-        return null;
+  const activeEditPageIndex =
+    !isZenMode && editingPageIndex !== null && editingPageIndex < totalPages
+      ? editingPageIndex
+      : null;
+
+  const handleRemovePage = () => {
+    setEditingPageIndex(null);
+    if (hasNonPinnedItems(currentPage)) {
+      toggleDeletePageDialog();
+    } else {
+      const { removePage } = useLayoutStore.getState();
+      removePage(currentPage);
     }
+  };
 
-    return (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
-            <motion.div
-                initial={{ y: 20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/60 dark:bg-black/40 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-lg"
-            >
-                {/* Page Dots - only show if more than 1 page */}
-                {totalPages > 1 && (
-                    <div className="flex items-center gap-2">
-                        {Array.from({ length: totalPages }, (_, index) => (
-                            <button
-                                key={index}
-                                onClick={() => setCurrentPage(index)}
-                                className={clsx(
-                                    "w-2.5 h-2.5 rounded-full transition-all duration-300",
-                                    currentPage === index
-                                        ? "bg-indigo-500 scale-125 shadow-md"
-                                        : "bg-zinc-400/50 dark:bg-white/30 hover:bg-zinc-500 dark:hover:bg-white/50"
-                                )}
-                            />
-                        ))}
-                    </div>
-                )}
+  // Preserve calm single-page defaults: hide in Zen mode, or on an unnamed single page outside edit mode.
+  if (isZenMode || (totalPages === 1 && !singlePageCustomized && !isEditMode)) {
+    return null;
+  }
 
-                {/* Edit Mode: Add/Remove Page Buttons with + - icons */}
-                <AnimatePresence>
-                    {isEditMode && (
-                        <motion.div
-                            initial={{ width: 0, opacity: 0 }}
-                            animate={{ width: 'auto', opacity: 1 }}
-                            exit={{ width: 0, opacity: 0 }}
-                            className={clsx(
-                                "flex items-center gap-1 overflow-hidden",
-                                totalPages > 1 && "ml-2 pl-2 border-l border-zinc-300/50 dark:border-white/20"
-                            )}
-                        >
-                            {/* Remove Page Button */}
-                            <button
-                                onClick={handleRemovePage}
-                                disabled={!canRemovePage}
-                                className={clsx(
-                                    "p-1.5 rounded-full transition-all",
-                                    !canRemovePage
-                                        ? "cursor-not-allowed text-zinc-400/70 dark:text-white/25"
-                                        : "hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 active:scale-90"
-                                )}
-                                title="删除当前页"
-                            >
-                                <Minus size={16} />
-                            </button>
+  return (
+    <div
+      data-testid="workspace-switcher"
+      data-position={position}
+      className={clsx(
+        'fixed left-1/2 z-50 -translate-x-1/2',
+        position === 'top' ? 'top-6' : 'bottom-8',
+      )}
+    >
+      <div className="relative">
+        {activeEditPageIndex !== null && (
+          <WorkspaceMetaPopover
+            key={activeEditPageIndex}
+            pageIndex={activeEditPageIndex}
+            position={position}
+            onClose={() => setEditingPageIndex(null)}
+          />
+        )}
 
-                            {/* Add Page Button */}
-                            <button
-                                onClick={addPage}
-                                disabled={!canAddPage}
-                                className={clsx(
-                                    "p-1.5 rounded-full transition-all",
-                                    !canAddPage
-                                        ? "cursor-not-allowed text-zinc-400/70 dark:text-white/25"
-                                        : "hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-500 active:scale-90"
-                                )}
-                                title="添加新页面"
-                            >
-                                <Plus size={16} />
-                            </button>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-            </motion.div>
+        <motion.nav
+          aria-label="工作区切换"
+          initial={{ y: position === 'top' ? -12 : 16, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-2 py-1.5 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-black/40"
+        >
+          <div className="flex items-center gap-1">
+            {Array.from({ length: totalPages }, (_, index) => {
+              const meta = pageMeta[index];
+              const label = getPageDisplayName(index, pageMeta);
+              const isActive = currentPage === index;
+              const shortcutHint = `Alt+${index + 1}`;
 
-            {/* Page Number Text - only show if more than 1 page */}
-            {totalPages > 1 && (
-                <div className="text-center mt-2 text-xs font-medium text-zinc-500 dark:text-white/50">
-                    {currentPage + 1} / {totalPages}
-                </div>
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  data-testid={`workspace-tab-${index}`}
+                  data-workspace-tab={index}
+                  aria-label={`切换到 ${label} (${shortcutHint})`}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={`${label} (${shortcutHint})`}
+                  onClick={() => setCurrentPage(index)}
+                  onDoubleClick={() => {
+                    setCurrentPage(index);
+                    setEditingPageIndex(index);
+                  }}
+                  className={clsx(
+                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 active:scale-95',
+                    isActive
+                      ? 'bg-white text-indigo-600 shadow-sm dark:bg-white/20 dark:text-white'
+                      : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-white/70 dark:hover:bg-white/10 dark:hover:text-white',
+                  )}
+                >
+                  {meta?.icon && <WorkspaceIcon icon={meta.icon} size={13} />}
+                  <span className="max-w-[96px] truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Edit Mode: Rename + Add/Remove Page Buttons */}
+          <AnimatePresence>
+            {isEditMode && (
+              <motion.div
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 'auto', opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                className="ml-1 flex items-center gap-1 overflow-hidden border-l border-zinc-300/50 pl-2 dark:border-white/20"
+              >
+                <button
+                  type="button"
+                  data-testid="edit-workspace-meta"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={() =>
+                    setEditingPageIndex((prev) => (prev === currentPage ? null : currentPage))
+                  }
+                  className={clsx(
+                    'rounded-full p-1.5 transition-all active:scale-90',
+                    activeEditPageIndex === currentPage
+                      ? 'bg-indigo-500/15 text-indigo-600 dark:bg-indigo-400/25 dark:text-indigo-200'
+                      : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white',
+                  )}
+                  title="重命名页面"
+                  aria-label="重命名页面"
+                >
+                  <Pencil size={14} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRemovePage}
+                  disabled={!canRemovePage}
+                  className={clsx(
+                    'rounded-full p-1.5 transition-all',
+                    !canRemovePage
+                      ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
+                      : 'text-red-500 hover:bg-red-100 active:scale-90 dark:hover:bg-red-500/20',
+                  )}
+                  title="删除当前页"
+                  aria-label="删除当前页"
+                >
+                  <Minus size={15} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPageIndex(null);
+                    addPage();
+                  }}
+                  disabled={!canAddPage}
+                  className={clsx(
+                    'rounded-full p-1.5 transition-all',
+                    !canAddPage
+                      ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
+                      : 'text-indigo-500 hover:bg-indigo-100 active:scale-90 dark:hover:bg-indigo-500/20',
+                  )}
+                  title="添加新页面"
+                  aria-label="添加新页面"
+                >
+                  <Plus size={15} />
+                </button>
+              </motion.div>
             )}
-        </div>
-    );
+          </AnimatePresence>
+        </motion.nav>
+
+        {/* Subtle Page Counter - only show if more than 1 page */}
+        {totalPages > 1 && (
+          <div
+            className={clsx(
+              'text-center text-xs font-medium text-zinc-500 dark:text-white/50',
+              position === 'top' ? 'mt-1' : 'mt-1.5',
+            )}
+          >
+            {currentPage + 1} / {totalPages}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

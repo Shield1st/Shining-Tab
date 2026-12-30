@@ -166,7 +166,6 @@ export default async function popoverIntegrity(t) {
 
   const addMenu = t.page.getByTestId('add-widget-menu');
   await addMenu.waitFor({ state: 'visible' });
-  await t.page.waitForTimeout(250);
 
   const alignment = await t.page.evaluate(() => {
     const trigger = document.querySelector('[data-testid="add-widget-button"]');

@@ -73,7 +73,7 @@ describe('Wallpaper settings dark hover styles and CurrentWallpaperCard popover 
 
     const activeSource = screen.getByTestId('wallpaper-source-bing');
     const unselectedSource = screen.getByTestId('wallpaper-source-wallhaven');
-    expect(activeSource.className).toContain('bg-indigo-500');
+    expect(activeSource.className).toContain('bg-[var(--accent)]');
     expect(unselectedSource.className).toContain('dark:hover:bg-white/15');
 
     for (const label of ['收藏', '固定', '下一张']) {

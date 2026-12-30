@@ -21,6 +21,9 @@ import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { CalendarWidget } from '../widgets/calendar/CalendarWidget'
+import { TodoWidget } from '../widgets/todo/TodoWidget'
+import { NoteWidget } from '../widgets/notes/NoteWidget'
+import { PomodoroWidget } from '../widgets/pomodoro/PomodoroWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
 import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
 import {
@@ -268,17 +271,22 @@ export function GridWrapper() {
         return
       }
 
-      const newLayout = currentLayout.map((item) => {
+      const newLayout: LayoutItem[] = currentLayout.map((item) => {
         const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i)
 
-        return {
-          ...item,
-          type: original?.type || 'unknown',
-          data: original?.data,
-          pinned: original?.pinned,
+        const next: LayoutItem = {
+          i: item.i,
+          x: item.x,
+          y: item.y,
           w: item.w,
           h: item.h,
+          type: original?.type || 'unknown',
         }
+        if (typeof original?.minW === 'number') next.minW = original.minW
+        if (typeof original?.minH === 'number') next.minH = original.minH
+        if (typeof original?.pinned === 'boolean') next.pinned = original.pinned
+        if (original?.data !== undefined) next.data = original.data
+        return next
       })
 
       updateLayout(newLayout)
@@ -447,6 +455,12 @@ export function GridWrapper() {
         return <WeatherWidget id={item.i} />
       case 'calendar':
         return <CalendarWidget id={item.i} />
+      case 'todo':
+        return <TodoWidget id={item.i} />
+      case 'note':
+        return <NoteWidget id={item.i} />
+      case 'pomodoro':
+        return <PomodoroWidget id={item.i} />
       default:
         return (
           <div className="flex h-full items-center justify-center text-zinc-500">

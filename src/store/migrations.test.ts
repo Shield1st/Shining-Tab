@@ -107,12 +107,13 @@ describe('migrateLayoutState', () => {
       iconSize: 'lg',
       pageSwitcherPosition: 'bottom',
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 24,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
 
-    // Valid custom theme fields are preserved.
+    // Valid curated preset infers matching basePreset even when omitted in legacy backups.
     expect(
       migrateAppearance({
         themePreset: 'jade',
@@ -122,9 +123,37 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'jade',
+      basePreset: 'jade',
       glassBlur: 18,
       widgetRadius: 'sharp',
       accentColor: 'emerald',
+    });
+
+    // Custom preset preserves valid basePreset and falls back to aurora when missing/invalid.
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'warm-paper',
+        glassBlur: 20,
+        widgetRadius: 'rounded',
+        accentColor: 'amber',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'warm-paper',
+      glassBlur: 20,
+      widgetRadius: 'rounded',
+      accentColor: 'amber',
+    });
+
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'custom',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'aurora',
     });
 
     // Out-of-range blur is clamped and invalid enums fall back to defaults.
@@ -137,6 +166,7 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 32,
       widgetRadius: 'pill',
       accentColor: 'indigo',
@@ -499,6 +529,7 @@ describe('migrateLayoutState', () => {
       iconSize: 'lg',
       pageSwitcherPosition: 'bottom',
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 24,
       widgetRadius: 'pill',
       accentColor: 'indigo',
@@ -565,5 +596,205 @@ describe('migrateLayoutState', () => {
     const migratedV4 = migrateLayoutState({ pages: [], currentPage: 1 }, 4);
     expect(migratedV4.pages).toEqual([[]]);
     expect(migratedV4.currentPage).toBe(0);
+  });
+
+  it('defaults clock greeting and quote fields to off and sanitizes string values in migrateWidgets', () => {
+    const legacy = migrateWidgets({
+      clock: { hour24: false, showSeconds: true, showLunar: false },
+    });
+    expect(legacy.clock).toEqual({
+      hour24: false,
+      showSeconds: true,
+      showLunar: false,
+      showGreeting: false,
+      greetingName: '',
+      showQuote: false,
+      customMotto: '',
+    });
+
+    const sanitized = migrateWidgets({
+      clock: {
+        showGreeting: true,
+        greetingName: `  林\n深\t${'测'.repeat(40)}  `,
+        showQuote: true,
+        customMotto: `  专注\r\n当下${'字'.repeat(100)}  `,
+      },
+    });
+    expect(sanitized.clock.showGreeting).toBe(true);
+    expect(sanitized.clock.greetingName.length).toBe(24);
+    expect(sanitized.clock.greetingName).not.toContain('\n');
+    expect(sanitized.clock.greetingName).not.toContain('\t');
+    expect(sanitized.clock.showQuote).toBe(true);
+    expect(sanitized.clock.customMotto.length).toBe(80);
+    expect(sanitized.clock.customMotto).not.toContain('\n');
+
+    const invalidTypes = migrateWidgets({
+      clock: {
+        showGreeting: 'yes',
+        greetingName: 123,
+        showQuote: 1,
+        customMotto: null,
+      },
+    });
+    expect(invalidTypes.clock.showGreeting).toBe(false);
+    expect(invalidTypes.clock.greetingName).toBe('');
+    expect(invalidTypes.clock.showQuote).toBe(false);
+    expect(invalidTypes.clock.customMotto).toBe('');
+  });
+
+  it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {
+    const migrated = migrateLayoutState(
+      {
+        pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+        currentPage: 0,
+        getVisibleLayout: 'overwritten',
+        addItem: 'overwritten',
+        setHydrated: 'overwritten',
+        removeItem: null,
+        arbitraryExtraKey: 123,
+      },
+      5,
+    );
+
+    expect(Object.keys(migrated).sort()).toEqual([
+      'appearance',
+      'currentPage',
+      'general',
+      'isZenMode',
+      'pageMeta',
+      'pages',
+      'productivity',
+      'wallpaper',
+      'widgets',
+    ]);
+    expect(migrated).not.toHaveProperty('getVisibleLayout');
+    expect(migrated).not.toHaveProperty('addItem');
+    expect(migrated).not.toHaveProperty('setHydrated');
+    expect(migrated).not.toHaveProperty('arbitraryExtraKey');
+  });
+
+  it('sanitizes layout items by allowlisting types, fields, http(s) URLs, raster icons, and nested folder items', () => {
+    const validPng = 'data:image/png;base64,QUJD';
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'unknown-widget',
+              x: 0,
+              y: 0,
+              w: 2,
+              h: 2,
+              type: 'evil-widget',
+              data: { html: '<script>alert(1)</script>' },
+            },
+            {
+              i: 'sc-unsafe',
+              x: 2,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              injectedProp: 'strip-me',
+              data: {
+                title: 'Unsafe',
+                url: 'javascript:alert(1)',
+                iconUrl: 'data:text/html,<script>alert(1)</script>',
+                base64Icon: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+                iconMode: 'invalid-mode',
+                extraDataField: 'strip-me',
+              },
+            },
+            {
+              i: 'sc-safe',
+              x: 3,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              data: {
+                title: 'Safe',
+                url: 'https://example.com/docs',
+                iconUrl: 'https://example.com/favicon.png',
+                base64Icon: validPng,
+                iconMode: 'manual',
+                iconText: 'SF',
+                iconBgColor: 'indigo',
+                iconEmoji: '🚀',
+                unexpected: true,
+              },
+            },
+            {
+              i: 'folder-1',
+              x: 4,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'folder',
+              data: {
+                title: 'Dev',
+                extraFolderField: 'strip-me',
+                items: [
+                  {
+                    id: 'child-unsafe',
+                    title: 'Bad Child',
+                    url: 'file:///etc/passwd',
+                    iconUrl: 'javascript:alert(2)',
+                    base64Icon: 'data:text/html;base64,PHNjcmlwdD4=',
+                    extraChildField: 'strip-me',
+                  },
+                  {
+                    id: 'child-safe',
+                    title: 'Good Child',
+                    url: 'http://localhost:3000',
+                    iconUrl: 'https://example.com/icon.png',
+                    base64Icon: validPng,
+                    iconMode: 'auto',
+                  },
+                  { id: '', title: 'Missing ID' },
+                ],
+              },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      5,
+    );
+
+    const page = (migrated.pages as Record<string, unknown>[][])[0];
+    expect(page.map((item) => item.i)).toEqual(['sc-unsafe', 'sc-safe', 'folder-1']);
+
+    const unsafeShortcut = page[0];
+    expect(unsafeShortcut).not.toHaveProperty('injectedProp');
+    expect(unsafeShortcut.data).toEqual({ title: 'Unsafe' });
+
+    const safeShortcut = page[1];
+    expect(safeShortcut.data).toEqual({
+      title: 'Safe',
+      url: 'https://example.com/docs',
+      iconUrl: 'https://example.com/favicon.png',
+      base64Icon: validPng,
+      iconMode: 'manual',
+      iconText: 'SF',
+      iconBgColor: 'indigo',
+      iconEmoji: '🚀',
+    });
+
+    const folder = page[2];
+    expect(folder.data).toEqual({
+      title: 'Dev',
+      items: [
+        { id: 'child-unsafe', title: 'Bad Child' },
+        {
+          id: 'child-safe',
+          title: 'Good Child',
+          url: 'http://localhost:3000',
+          iconUrl: 'https://example.com/icon.png',
+          base64Icon: validPng,
+          iconMode: 'auto',
+        },
+      ],
+    });
   });
 });

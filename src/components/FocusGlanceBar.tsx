@@ -43,7 +43,7 @@ export function FocusGlanceBar() {
         data-empty="true"
         onClick={() => openProductivityTab('todo')}
         title="点击设置今日专注或添加待办"
-        className="flex max-w-[min(460px,55vw)] items-center gap-1.5 rounded-full border border-white/30 bg-white/45 px-3 py-1.5 text-sm text-zinc-600 shadow-sm backdrop-blur-xl transition-colors hover:bg-white/70 hover:text-zinc-800 active:scale-95 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45 dark:hover:text-zinc-100"
+        className="flex min-w-0 max-w-[min(100%,460px,55vw)] items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3 py-1.5 text-sm text-zinc-600 shadow-sm backdrop-blur-[length:var(--glass-blur)] transition-colors hover:brightness-105 hover:text-zinc-800 active:scale-95 dark:text-zinc-300 dark:hover:text-zinc-100"
       >
         <PenLine size={13} className="shrink-0 opacity-75" />
         <span data-testid="focus-glance-empty-cta">写下今日焦点</span>
@@ -54,7 +54,7 @@ export function FocusGlanceBar() {
   return (
     <div
       data-testid="focus-glance-bar"
-      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-full border border-white/40 bg-white/60 px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-colors dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+      className="flex min-w-0 max-w-[min(100%,460px,55vw)] items-center gap-2 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-colors dark:text-zinc-100"
     >
       {trimmedFocus.length > 0 && (
         <>

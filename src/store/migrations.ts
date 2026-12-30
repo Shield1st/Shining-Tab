@@ -15,6 +15,7 @@ import {
   type SearchEngineId,
 } from '../utils/searchEngine';
 import { isValidTimeZone } from '../widgets/clock/clockText';
+import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 
 export type { CustomSearchEngine };
 
@@ -87,6 +88,7 @@ export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
 export type PageSwitcherPosition = 'bottom' | 'top';
 export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
+export type CuratedThemePresetId = Exclude<ThemePresetId, 'custom'>;
 export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
 export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
 
@@ -126,6 +128,7 @@ export interface AppearanceSettings {
   iconSize: IconSize;
   pageSwitcherPosition: PageSwitcherPosition;
   themePreset: ThemePresetId;
+  basePreset: CuratedThemePresetId;
   glassBlur: number;
   widgetRadius: WidgetRadiusId;
   accentColor: AccentColorId;
@@ -250,8 +253,19 @@ export const DEFAULT_WORLD_CLOCK_SETTINGS: WorldClockSettings = {
   cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
 };
 
+export const MAX_CLOCK_GREETING_NAME_LENGTH = 24;
+export const MAX_CLOCK_CUSTOM_MOTTO_LENGTH = 80;
+
 export interface WidgetSettings {
-  clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  clock: {
+    hour24: boolean;
+    showSeconds: boolean;
+    showLunar: boolean;
+    showGreeting: boolean;
+    greetingName: string;
+    showQuote: boolean;
+    customMotto: string;
+  };
   worldClock: WorldClockSettings;
   /**
    * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
@@ -267,7 +281,15 @@ export interface WidgetSettings {
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
-  clock: { hour24: true, showSeconds: false, showLunar: true },
+  clock: {
+    hour24: true,
+    showSeconds: false,
+    showLunar: true,
+    showGreeting: false,
+    greetingName: '',
+    showQuote: false,
+    customMotto: '',
+  },
   worldClock: {
     cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
   },
@@ -285,6 +307,9 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  todo: { w: 2, h: 2 },
+  note: { w: 2, h: 2 },
+  pomodoro: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -313,6 +338,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   iconSize: 'md',
   pageSwitcherPosition: 'bottom',
   themePreset: 'aurora',
+  basePreset: 'aurora',
   glassBlur: 24,
   widgetRadius: 'pill',
   accentColor: 'indigo',
@@ -362,23 +388,85 @@ export const resolveEngineQuery = (settings: WallpaperSettings): string => {
 type Rec = Record<string, unknown>;
 const isRecord = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const TRANSIENT_KEYS = [
-  'isEditMode',
-  'isSettingsOpen',
-  'isProductivityOpen',
-  'isAddShortcutOpen',
-  'isDeletePageDialogOpen',
-  'contextMenuTarget',
-  'editingWidgetId',
-  'editingFolderShortcut',
-  'pendingAddPosition',
-  'pendingShortcutData',
-  'openFolderId',
-  'draggingFolderShortcut',
-  'hasHydrated',
-];
+const VALID_ITEM_TYPES = new Set([
+  'clock',
+  'world-clock',
+  'weather',
+  'search',
+  'calendar',
+  'todo',
+  'note',
+  'pomodoro',
+  'shortcut',
+  'folder',
+]);
 
-const REMOVED_KEYS = ['bingCache', 'unsplashCache', 'unsplashHistory', 'layout'];
+const VALID_SHORTCUT_ICON_MODES = new Set(['auto', 'letter', 'text', 'emoji', 'manual']);
+
+const isPositiveFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+const sanitizeShortcutFields = (raw: Rec): Rec => {
+  const sanitized: Rec = {};
+  if (typeof raw.title === 'string') sanitized.title = raw.title;
+  if (typeof raw.url === 'string') {
+    const safeUrl = sanitizeHttpUrl(raw.url);
+    if (safeUrl) sanitized.url = safeUrl;
+  }
+  if (typeof raw.iconUrl === 'string') {
+    const safeIconUrl = sanitizeHttpUrl(raw.iconUrl);
+    if (safeIconUrl) sanitized.iconUrl = safeIconUrl;
+  }
+  if (typeof raw.base64Icon === 'string') {
+    const safeBase64 = sanitizeRasterIconDataUrl(raw.base64Icon);
+    if (safeBase64) sanitized.base64Icon = safeBase64;
+  }
+  if (typeof raw.iconMode === 'string' && VALID_SHORTCUT_ICON_MODES.has(raw.iconMode)) {
+    sanitized.iconMode = raw.iconMode;
+  }
+  if (typeof raw.iconText === 'string') sanitized.iconText = raw.iconText;
+  if (typeof raw.iconBgColor === 'string') sanitized.iconBgColor = raw.iconBgColor;
+  if (typeof raw.iconEmoji === 'string') sanitized.iconEmoji = raw.iconEmoji;
+  return sanitized;
+};
+
+const sanitizeFolderItem = (raw: unknown): Rec | null => {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return null;
+  return {
+    id: raw.id,
+    ...sanitizeShortcutFields(raw),
+  };
+};
+
+const sanitizeItemData = (type: string, rawData: unknown): Rec | undefined => {
+  if (!isRecord(rawData)) return undefined;
+
+  if (type === 'shortcut') {
+    const sanitized = sanitizeShortcutFields(rawData);
+    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+  }
+
+  if (type === 'folder') {
+    const sanitized: Rec = {};
+    if (typeof rawData.title === 'string') sanitized.title = rawData.title;
+    if (Array.isArray(rawData.items)) {
+      const items: Rec[] = [];
+      for (const child of rawData.items) {
+        const sanitizedChild = sanitizeFolderItem(child);
+        if (sanitizedChild) items.push(sanitizedChild);
+      }
+      sanitized.items = items;
+    }
+    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+  }
+
+  if (typeof rawData.variant === 'string') {
+    return { variant: rawData.variant };
+  }
+
+  return undefined;
+};
 
 const ROTATIONS: RotationMode[] = ['tab', 'session', 'hourly', 'daily', 'manual'];
 const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorites', 'local', 'color'];
@@ -386,6 +474,7 @@ const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
 export const PAGE_SWITCHER_POSITIONS: readonly PageSwitcherPosition[] = ['bottom', 'top'];
 const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
+const CURATED_THEME_PRESETS: CuratedThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper'];
 const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
 const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
 
@@ -526,6 +615,11 @@ export const migrateWallpaper = (raw: unknown): WallpaperSettings => {
 
 export const migrateAppearance = (raw: unknown): AppearanceSettings => {
   const appearance = isRecord(raw) ? raw : {};
+  const themePreset = pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset);
+  const basePreset: CuratedThemePresetId =
+    themePreset !== 'custom'
+      ? themePreset
+      : pick(appearance.basePreset, CURATED_THEME_PRESETS, DEFAULT_APPEARANCE.basePreset);
   return {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
@@ -535,7 +629,8 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
       PAGE_SWITCHER_POSITIONS,
       DEFAULT_APPEARANCE.pageSwitcherPosition,
     ),
-    themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
+    themePreset,
+    basePreset,
     glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
     widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
     accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),
@@ -630,6 +725,11 @@ const migrateWorldClockCities = (rawWorldClock: unknown): WorldClockCity[] => {
   return cities;
 };
 
+const sanitizeClockText = (value: unknown, maxLength: number): string => {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLength);
+};
+
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
@@ -656,6 +756,10 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
       showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
       showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+      showGreeting: bool(clock.showGreeting, DEFAULT_WIDGET_SETTINGS.clock.showGreeting),
+      greetingName: sanitizeClockText(clock.greetingName, MAX_CLOCK_GREETING_NAME_LENGTH),
+      showQuote: bool(clock.showQuote, DEFAULT_WIDGET_SETTINGS.clock.showQuote),
+      customMotto: sanitizeClockText(clock.customMotto, MAX_CLOCK_CUSTOM_MOTTO_LENGTH),
     },
     worldClock: {
       cities: migrateWorldClockCities(widgets.worldClock),
@@ -787,26 +891,46 @@ export const migrateProductivity = (
   };
 };
 
-/** Fills missing sizes from DEFAULT_ITEM_SIZES and repairs overlaps / out-of-grid items. */
+/** Fills missing sizes from DEFAULT_ITEM_SIZES, sanitizes items by allowlist, and repairs overlaps / out-of-grid items. */
 export const normalizePages = (pages: unknown[]): unknown[][] => {
-  const typed = pages.map((page) =>
-    (Array.isArray(page) ? page : []).filter(isRecord).map((item) => {
-      const defaults = DEFAULT_ITEM_SIZES[String(item.type)] ?? { w: 2, h: 2 };
+  const typed = pages.map((page) => {
+    const items: (PlacedItem & Rec)[] = [];
+    for (const rawItem of Array.isArray(page) ? page : []) {
+      if (!isRecord(rawItem)) continue;
+      const type = typeof rawItem.type === 'string' ? rawItem.type : '';
+      if (!VALID_ITEM_TYPES.has(type)) continue;
+      if (typeof rawItem.i !== 'string' || rawItem.i.trim().length === 0) continue;
+
+      const defaults = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
+      const data = sanitizeItemData(type, rawItem.data);
+      const x = typeof rawItem.x === 'number' && Number.isFinite(rawItem.x) ? rawItem.x : 0;
+      const y = typeof rawItem.y === 'number' && Number.isFinite(rawItem.y) ? rawItem.y : 0;
+      let w = isPositiveFiniteNumber(rawItem.w) ? rawItem.w : defaults.w;
+      let h = isPositiveFiniteNumber(rawItem.h) ? rawItem.h : defaults.h;
+
       // v0.2 weather "forecast" was 3×2; v0.3 forecast is 4×2 (repairPages moves it if it now collides).
-      const data = isRecord(item.data) ? item.data : null;
-      if (item.type === 'weather' && data?.variant === 'forecast' && item.w === 3 && item.h === 2) {
-        return { ...item, i: String(item.i), x: typeof item.x === 'number' ? item.x : 0, y: typeof item.y === 'number' ? item.y : 0, w: 4, h: 2 } as PlacedItem & Rec;
+      if (type === 'weather' && data?.variant === 'forecast' && w === 3 && h === 2) {
+        w = 4;
+        h = 2;
       }
-      return {
-        ...item,
-        i: String(item.i),
-        x: typeof item.x === 'number' ? item.x : 0,
-        y: typeof item.y === 'number' ? item.y : 0,
-        w: typeof item.w === 'number' && item.w > 0 ? item.w : defaults.w,
-        h: typeof item.h === 'number' && item.h > 0 ? item.h : defaults.h,
-      } as PlacedItem & Rec;
-    }),
-  );
+
+      const sanitized: PlacedItem & Rec = {
+        i: rawItem.i,
+        x,
+        y,
+        w,
+        h,
+        type,
+      };
+      if (isPositiveFiniteNumber(rawItem.minW)) sanitized.minW = rawItem.minW;
+      if (isPositiveFiniteNumber(rawItem.minH)) sanitized.minH = rawItem.minH;
+      if (typeof rawItem.pinned === 'boolean') sanitized.pinned = rawItem.pinned;
+      if (data) sanitized.data = data;
+
+      items.push(sanitized);
+    }
+    return items;
+  });
   return repairPages(typed);
 };
 
@@ -837,23 +961,22 @@ const upgradeToV5Pages = (pages: unknown[]): unknown[] =>
  * Pages are preserved item-for-item (v1 `layout` is converted to a single page).
  */
 export const migrateLayoutState = (persisted: unknown, version: number): Rec => {
-  const state: Rec = isRecord(persisted) ? { ...persisted } : {};
+  const state: Rec = isRecord(persisted) ? persisted : {};
 
   let pages = state.pages;
   if (!Array.isArray(pages) && Array.isArray(state.layout)) {
     pages = [
-      (state.layout as Rec[]).map((item) => ({
-        ...item,
-        pinned: ['clock', 'search', 'weather'].includes(String(item.type)),
-      })),
+      (state.layout as unknown[])
+        .filter(isRecord)
+        .map((item) => ({
+          ...item,
+          pinned: ['clock', 'search', 'weather'].includes(String(item.type)),
+        })),
     ];
   }
 
-  for (const key of [...TRANSIENT_KEYS, ...REMOVED_KEYS]) delete state[key];
-
   const widgets = migrateWidgets(state.widgets);
   const result: Rec = {
-    ...state,
     isZenMode: bool(state.isZenMode, false),
     general: migrateGeneral(state.general),
     wallpaper: migrateWallpaper(state.wallpaper),
@@ -866,10 +989,11 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
     const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [[]];
     result.pages = normalized;
     result.pageMeta = normalizePageMeta(state.pageMeta, normalized.length);
-    const currentPage = typeof state.currentPage === 'number' ? state.currentPage : 0;
+    const currentPage =
+      typeof state.currentPage === 'number' && Number.isFinite(state.currentPage)
+        ? Math.floor(state.currentPage)
+        : 0;
     result.currentPage = Math.min(Math.max(0, currentPage), Math.max(0, normalized.length - 1));
-  } else {
-    delete result.pageMeta;
   }
   return result;
 };

@@ -642,7 +642,7 @@ export function CommandPalette() {
         aria-modal="true"
         aria-label="命令面板"
         data-testid="command-palette"
-        className="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/60 bg-white/85 shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-[length:var(--glass-blur)] dark:border-white/15 dark:bg-zinc-900/85"
+        className="w-full max-w-[580px] overflow-hidden rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-[length:var(--glass-blur)]"
       >
         <div className="flex items-center gap-3 border-b border-black/[0.06] px-4 py-3.5 dark:border-white/10">
           <Search
@@ -661,7 +661,7 @@ export function CommandPalette() {
             aria-controls={listboxId}
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             value={query}
-            placeholder="搜索快捷方式、命令，或输入 todo / focus / 算式…"
+            placeholder="搜索快捷方式、命令，或输入 待办 / 专注 / 算式…"
             autoComplete="off"
             spellCheck={false}
             onCompositionStart={() => {
@@ -706,8 +706,11 @@ export function CommandPalette() {
           className="max-h-[min(60vh,440px)] overflow-y-auto px-2 py-2"
         >
           {flatItems.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
-              没有匹配的结果
+            <div
+              data-testid="command-palette-empty"
+              className="px-4 py-8 text-center text-sm text-zinc-500 dark:text-zinc-400"
+            >
+              没有匹配的结果，可输入「待办 事项」「专注 目标」或算式
             </div>
           ) : (
             groups.map((group) => (

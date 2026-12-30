@@ -8,7 +8,7 @@ export interface ChipOption<T extends string> {
 /**
  * DESIGN §7.0 「胶囊组」: for more than four wrapping options (markets, topics, themes).
  * 32px tall, 10px radius, 12px horizontal padding, 8px gaps; unselected is white with a
- * zinc-200 border (dark: `rgba(255,255,255,.06)`), selected is indigo-500 with white text.
+ * zinc-200 border (dark: `rgba(255,255,255,.06)`), selected is `var(--accent)` with white text.
  */
 export function ChipGroup<T extends string>({
   value,

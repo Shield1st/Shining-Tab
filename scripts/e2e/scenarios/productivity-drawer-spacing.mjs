@@ -117,11 +117,30 @@ const CASES = [
     },
   },
   {
+    id: 'notes-empty',
+    tab: 'notes',
+    title: '便签 · 空态',
+    productivity: {
+      notes: '',
+    },
+    prepare: async (t) => {
+      await t.page.getByTestId('notes-textarea').waitFor({ state: 'visible', timeout: 10_000 });
+      t.assert(
+        (await t.page.getByTestId('notes-checklist-section').count()) === 0,
+        '便签 · 空态不应显示清单快捷勾选节',
+      );
+      t.assert(
+        (await t.page.getByTestId('notes-insert-checkbox').count()) === 0,
+        '便签 · 空态不应显示插入清单项按钮',
+      );
+    },
+  },
+  {
     id: 'notes-plain',
     tab: 'notes',
     title: '便签 · 纯文本',
     productivity: {
-      notes: '记录今天的灵感与设计走查要点。\n保持 24px 边距与统一字号层级。',
+      notes: '记录今天的灵感与设计走查要点。\n- [x] 检查待办与番茄钟布局\n- [ ] 检查浅色与深色主题对比度',
     },
     prepare: async (t) => {
       await t.page.getByTestId('notes-textarea').waitFor({ state: 'visible', timeout: 10_000 });
@@ -129,18 +148,10 @@ const CASES = [
         (await t.page.getByTestId('notes-checklist-section').count()) === 0,
         '便签 · 纯文本态不应显示清单快捷勾选节',
       );
-    },
-  },
-  {
-    id: 'notes-checklist',
-    tab: 'notes',
-    title: '便签 · 含清单快捷勾选',
-    productivity: {
-      notes: '走查清单\n- [x] 检查待办与番茄钟布局\n- [ ] 检查浅色与深色主题对比度',
-    },
-    prepare: async (t) => {
-      await t.page.getByTestId('notes-checklist-section').waitFor({ state: 'visible', timeout: 10_000 });
-      await t.page.getByTestId('notes-textarea').waitFor({ state: 'visible', timeout: 10_000 });
+      t.assert(
+        (await t.page.getByTestId('notes-insert-checkbox').count()) === 0,
+        '便签 · 纯文本态不应显示插入清单项按钮',
+      );
     },
   },
   {

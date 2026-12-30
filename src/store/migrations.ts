@@ -149,11 +149,16 @@ export interface WeatherCity {
   country?: string;
 }
 
+export type PomodoroAmbientSound = 'off' | 'white' | 'rain' | 'warm';
+
 export interface PomodoroSettings {
   focusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
   calmMode: boolean;
+  soundEnabled: boolean;
+  ambientSound: PomodoroAmbientSound;
+  audioVolume: number;
 }
 
 export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
@@ -190,6 +195,9 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
   calmMode: true,
+  soundEnabled: true,
+  ambientSound: 'off',
+  audioVolume: 50,
 };
 
 export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
@@ -785,11 +793,24 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
         DEFAULT_POMODORO_SETTINGS.longBreakMinutes,
       ),
       calmMode: bool(pomodoro.calmMode, DEFAULT_POMODORO_SETTINGS.calmMode),
+      soundEnabled: bool(pomodoro.soundEnabled, DEFAULT_POMODORO_SETTINGS.soundEnabled),
+      ambientSound: pick(
+        pomodoro.ambientSound,
+        POMODORO_AMBIENT_SOUNDS,
+        DEFAULT_POMODORO_SETTINGS.ambientSound,
+      ),
+      audioVolume: clampNumber(
+        pomodoro.audioVolume,
+        0,
+        100,
+        DEFAULT_POMODORO_SETTINGS.audioVolume,
+      ),
     },
     showFocusGlance: bool(widgets.showFocusGlance, DEFAULT_WIDGET_SETTINGS.showFocusGlance),
   };
 };
 
+const POMODORO_AMBIENT_SOUNDS: readonly PomodoroAmbientSound[] = ['off', 'white', 'rain', 'warm'];
 const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
 const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
 

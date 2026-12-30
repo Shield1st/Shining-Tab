@@ -163,6 +163,7 @@ function CitySearch() {
 export function WidgetsTab() {
   const clock = useLayoutStore((state) => state.widgets.clock);
   const pomodoro = useLayoutStore((state) => state.widgets.pomodoro);
+  const showFocusGlance = useLayoutStore((state) => state.widgets.showFocusGlance);
   const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
 
   return (
@@ -238,6 +239,21 @@ export function WidgetsTab() {
               id="pomodoro-calm-mode"
               checked={pomodoro.calmMode}
               onChange={(calmMode) => setWidgetSettings({ pomodoro: { calmMode } })}
+            />
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection title="画布专注" testId="settings-section-focus-glance">
+        <SettingsRow
+          label="画布专注条"
+          htmlFor="widgets-show-focus-glance"
+          control={
+            <Switch
+              id="widgets-show-focus-glance"
+              testId="widgets-show-focus-glance-switch"
+              checked={showFocusGlance}
+              onChange={(checked) => setWidgetSettings({ showFocusGlance: checked })}
             />
           }
         />

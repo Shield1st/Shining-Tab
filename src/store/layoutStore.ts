@@ -203,6 +203,7 @@ interface LayoutState {
     weather?: Partial<WidgetSettings['weather']>;
     search?: Partial<WidgetSettings['search']>;
     pomodoro?: Partial<WidgetSettings['pomodoro']>;
+    showFocusGlance?: boolean;
   }) => void;
 
   setDailyFocus: (text: string) => void;
@@ -445,6 +446,7 @@ export const useLayoutStore = create<LayoutState>()(
         weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
         pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
+        showFocusGlance: DEFAULT_WIDGET_SETTINGS.showFocusGlance,
       },
       productivity: {
         ...DEFAULT_PRODUCTIVITY_STATE,
@@ -1009,6 +1011,10 @@ export const useLayoutStore = create<LayoutState>()(
                 ? { ...state.widgets.search, ...config.search }
                 : state.widgets.search,
               pomodoro: nextPomodoroSettings,
+              showFocusGlance:
+                typeof config.showFocusGlance === 'boolean'
+                  ? config.showFocusGlance
+                  : state.widgets.showFocusGlance,
             },
             productivity: nextProductivity,
           };

@@ -1,0 +1,99 @@
+import { Check } from 'lucide-react';
+import clsx from 'clsx';
+import { useShallow } from 'zustand/react/shallow';
+import { useLayoutStore } from '../store/layoutStore';
+import { openProductivityTab } from './productivityNavigation';
+
+/**
+ * Opt-in ambient Daily Focus & pending todo glance strip for the New Tab canvas.
+ * Stays hidden when disabled, during edit mode, or when there is neither a daily focus
+ * nor pending todos to display.
+ */
+export function FocusGlanceBar() {
+  const {
+    showFocusGlance,
+    isEditMode,
+    dailyFocus,
+    dailyFocusCompleted,
+    todos,
+    toggleDailyFocusCompleted,
+  } = useLayoutStore(
+    useShallow((state) => ({
+      showFocusGlance: state.widgets.showFocusGlance,
+      isEditMode: state.isEditMode,
+      dailyFocus: state.productivity.dailyFocus,
+      dailyFocusCompleted: state.productivity.dailyFocusCompleted,
+      todos: state.productivity.todos,
+      toggleDailyFocusCompleted: state.toggleDailyFocusCompleted,
+    })),
+  );
+
+  if (!showFocusGlance || isEditMode) return null;
+
+  const trimmedFocus = dailyFocus.trim();
+  const pendingTodoCount = todos.reduce((count, todo) => (todo.completed ? count : count + 1), 0);
+
+  if (trimmedFocus.length === 0 && pendingTodoCount === 0) return null;
+
+  return (
+    <div
+      data-testid="focus-glance-bar"
+      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-full border border-white/40 bg-white/60 px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+    >
+      {trimmedFocus.length > 0 && (
+        <>
+          <button
+            type="button"
+            data-testid="focus-glance-toggle"
+            aria-label={dailyFocusCompleted ? '取消完成今日专注' : '标记今日专注已完成'}
+            aria-pressed={dailyFocusCompleted}
+            onClick={toggleDailyFocusCompleted}
+            className={clsx(
+              'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+              dailyFocusCompleted
+                ? 'border-indigo-500 bg-indigo-500 text-white'
+                : 'border-zinc-400/70 bg-white/75 text-transparent hover:border-indigo-400 dark:border-zinc-500 dark:bg-zinc-800/80',
+            )}
+          >
+            <Check size={11} strokeWidth={3} />
+          </button>
+
+          <button
+            type="button"
+            data-testid="focus-glance-open"
+            onClick={() => openProductivityTab('todo')}
+            title={`今日专注：${trimmedFocus}（点击打开待办）`}
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <span className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              今日专注
+            </span>
+            <span
+              data-testid="focus-glance-text"
+              className={clsx(
+                'truncate font-medium',
+                dailyFocusCompleted
+                  ? 'text-zinc-400 line-through dark:text-zinc-500'
+                  : 'text-zinc-800 dark:text-zinc-100',
+              )}
+            >
+              {trimmedFocus}
+            </span>
+          </button>
+        </>
+      )}
+
+      {pendingTodoCount > 0 && (
+        <button
+          type="button"
+          data-testid="focus-glance-todo-chip"
+          onClick={() => openProductivityTab('todo')}
+          title={`还有 ${pendingTodoCount} 条未完成待办，点击查看`}
+          className="shrink-0 rounded-full bg-indigo-500/12 px-2 py-0.5 text-xs font-medium tabular-nums text-indigo-600 transition-colors hover:bg-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:hover:bg-indigo-400/25"
+        >
+          待办 {pendingTodoCount}
+        </button>
+      )}
+    </div>
+  );
+}

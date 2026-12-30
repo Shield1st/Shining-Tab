@@ -199,6 +199,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 className="no-drag pointer-events-auto p-1.5 bg-red-500 text-white rounded-full shadow-lg cursor-pointer hover:bg-red-600 flex items-center justify-center border-2 border-white dark:border-zinc-800"
+                title="删除"
               >
                 <X size={10} strokeWidth={3} />
               </motion.button>

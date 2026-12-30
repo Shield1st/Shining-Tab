@@ -135,6 +135,7 @@ describe('App Zen mode UI branch', () => {
     const enterTrigger = screen.getByTestId('zen-mode-trigger');
     expect(enterTrigger.getAttribute('aria-pressed')).toBe('false');
     expect(enterTrigger.getAttribute('title')).toBe('专注模式');
+    expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     expect(screen.getByTitle('Edit Layout')).toBeTruthy();
     expect(screen.getByTitle('Settings')).toBeTruthy();
@@ -154,6 +155,7 @@ describe('App Zen mode UI branch', () => {
     const exitTrigger = screen.getByTestId('zen-mode-trigger');
     expect(exitTrigger.getAttribute('aria-pressed')).toBe('true');
     expect(exitTrigger.getAttribute('title')).toBe('退出专注模式');
+    expect(screen.queryByTestId('command-palette-trigger')).toBeNull();
     expect(screen.queryByTestId('productivity-trigger')).toBeNull();
     expect(screen.queryByTitle('Edit Layout')).toBeNull();
     expect(screen.queryByTitle('Settings')).toBeNull();
@@ -171,6 +173,7 @@ describe('App Zen mode UI branch', () => {
 
     const restoredTrigger = screen.getByTestId('zen-mode-trigger');
     expect(restoredTrigger.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     expect(screen.getByTitle('Edit Layout')).toBeTruthy();
     expect(screen.getByTitle('Settings')).toBeTruthy();

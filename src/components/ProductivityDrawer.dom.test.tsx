@@ -144,26 +144,39 @@ describe('ProductivityDrawer', () => {
     expect(screen.getByTestId('todo-empty-state')).toBeTruthy();
   });
 
-  it('autosaves notes and toggles interactive Markdown - [ ] checkboxes', async () => {
+  it('renders a clean plain-text scratchpad in Notes without checklist controls and preserves existing text verbatim', async () => {
+    const existingNotes = '会议纪要\n- [ ] 同步设计规范\n- [x] 整理需求';
+    resetStore({
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        todos: [],
+        notes: existingNotes,
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
+      },
+    });
+
     render(<App />);
     fireEvent.click(screen.getByTestId('productivity-trigger'));
     await screen.findByTestId('productivity-drawer');
 
     fireEvent.click(screen.getByTestId('productivity-tab-notes'));
+    const notesPanel = await screen.findByTestId('productivity-panel-notes');
     const textarea = screen.getByTestId('notes-textarea') as HTMLTextAreaElement;
-    fireEvent.change(textarea, {
-      target: { value: '会议纪要\n- [ ] 同步设计规范\n- [x] 整理需求' },
-    });
 
-    expect(useLayoutStore.getState().productivity.notes).toContain('- [ ] 同步设计规范');
+    expect(textarea.value).toBe(existingNotes);
+    expect(textarea.placeholder).toBe('随手记下想法、链接或临时草稿…');
+    expect(notesPanel.textContent).toContain('本地自动保存，随时记录想法与草稿');
+    expect(notesPanel.textContent?.replace(existingNotes, '')).not.toContain('- [ ]');
+    expect(screen.queryByTestId('notes-checklist-section')).toBeNull();
+    expect(screen.queryByTestId('notes-insert-checkbox')).toBeNull();
+    expect(screen.queryByTestId('note-checkbox-1')).toBeNull();
+    expect(screen.getByTestId('notes-char-count').textContent).toBe(`${existingNotes.length} 字`);
 
-    // Click first checklist line (index 1)
-    fireEvent.click(screen.getByTestId('note-checkbox-1'));
-    expect(useLayoutStore.getState().productivity.notes).toContain('- [x] 同步设计规范');
-
-    // Click second checklist line (index 2) to uncheck
-    fireEvent.click(screen.getByTestId('note-checkbox-2'));
-    expect(useLayoutStore.getState().productivity.notes).toContain('- [ ] 整理需求');
+    const updatedNotes = `${existingNotes}\n临时链接：https://example.com`;
+    fireEvent.change(textarea, { target: { value: updatedNotes } });
+    expect(useLayoutStore.getState().productivity.notes).toBe(updatedNotes);
+    expect(screen.getByTestId('notes-char-count').textContent).toBe(`${updatedNotes.length} 字`);
+    expect(screen.queryByTestId('notes-checklist-section')).toBeNull();
   });
 
   it('runs a calm Pomodoro timer and shows the header countdown pill when closed', async () => {

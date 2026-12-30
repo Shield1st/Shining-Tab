@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { GRID_COLS, GRID_ROWS } from './placement';
 import { useLayoutStore } from '../store/layoutStore';
 import type { IconSize } from '../store/migrations';
@@ -60,34 +60,98 @@ export function computeGridMetrics(vw: number, vh: number, iconSize: IconSize = 
   };
 }
 
-/** Current grid metrics; recomputes on resize (rAF-throttled) and icon size changes. */
+interface ViewportSize {
+  vw: number;
+  vh: number;
+}
+
+const DEFAULT_VIEWPORT: ViewportSize = { vw: 1280, vh: 720 };
+
+const viewportListeners = new Set<() => void>();
+let viewportFrame: number | null = null;
+let viewportSnapshot: ViewportSize =
+  typeof window !== 'undefined'
+    ? { vw: window.innerWidth, vh: window.innerHeight }
+    : DEFAULT_VIEWPORT;
+
+function syncViewportSnapshot(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (vw === viewportSnapshot.vw && vh === viewportSnapshot.vh) {
+    return false;
+  }
+  viewportSnapshot = { vw, vh };
+  return true;
+}
+
+function flushViewportResize(): void {
+  viewportFrame = null;
+  if (!syncViewportSnapshot()) {
+    return;
+  }
+  for (const listener of viewportListeners) {
+    listener();
+  }
+}
+
+function scheduleViewportResize(): void {
+  if (viewportFrame !== null || typeof window === 'undefined') {
+    return;
+  }
+  viewportFrame = window.requestAnimationFrame(flushViewportResize);
+}
+
+function subscribeViewport(listener: () => void): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  viewportListeners.add(listener);
+  if (viewportListeners.size === 1) {
+    syncViewportSnapshot();
+    window.addEventListener('resize', scheduleViewportResize);
+  }
+
+  return () => {
+    viewportListeners.delete(listener);
+    if (viewportListeners.size === 0) {
+      window.removeEventListener('resize', scheduleViewportResize);
+      if (viewportFrame !== null) {
+        window.cancelAnimationFrame(viewportFrame);
+        viewportFrame = null;
+      }
+    }
+  };
+}
+
+function getViewportSnapshot(): ViewportSize {
+  if (typeof window === 'undefined') {
+    return DEFAULT_VIEWPORT;
+  }
+  if (viewportListeners.size === 0) {
+    syncViewportSnapshot();
+  }
+  return viewportSnapshot;
+}
+
+function getServerViewportSnapshot(): ViewportSize {
+  return DEFAULT_VIEWPORT;
+}
+
+/** Current grid metrics; recomputes on resize (shared rAF-throttled listener) and icon size changes. */
 export function useGridMetrics(): GridMetrics {
   const iconSize = useLayoutStore((state) => state.appearance.iconSize);
-  const [metrics, setMetrics] = useState(() =>
-    computeGridMetrics(window.innerWidth, window.innerHeight, iconSize),
+  const viewport = useSyncExternalStore(
+    subscribeViewport,
+    getViewportSnapshot,
+    getServerViewportSnapshot,
   );
 
-  useEffect(() => {
-    let frame: number | null = null;
-
-    const update = () => {
-      frame = null;
-      setMetrics(computeGridMetrics(window.innerWidth, window.innerHeight, iconSize));
-    };
-
-    const schedule = () => {
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(update);
-    };
-
-    update();
-    window.addEventListener('resize', schedule);
-
-    return () => {
-      window.removeEventListener('resize', schedule);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-    };
-  }, [iconSize]);
-
-  return metrics;
+  return useMemo(
+    () => computeGridMetrics(viewport.vw, viewport.vh, iconSize),
+    [viewport.vw, viewport.vh, iconSize],
+  );
 }

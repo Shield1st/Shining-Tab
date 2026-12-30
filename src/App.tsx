@@ -22,9 +22,14 @@ import { useOverlayEscape } from './utils/overlayGuard'
 import { openProductivityTab } from './components/productivityNavigation'
 import { formatPomodoroDisplay, getPhaseLabel } from './widgets/pomodoro/pomodoroTimer'
 import {
+  areFolderExtractPreviewsEqual,
   getGridCellRectFromCoordinates,
   getGridPositionFromClientPoint,
-  type GridCellRect,
+  getLayoutRect,
+  isPointInsideAnyRect,
+  type ClientRectBounds,
+  type FolderExtractPreviewState,
+  type LayoutRect,
 } from './utils/gridPosition'
 import { useGridMetrics } from './layout/gridMetrics'
 
@@ -51,34 +56,37 @@ const DeletePageDialog = lazy(() =>
   import('./components/DeletePageDialog').then((module) => ({ default: module.DeletePageDialog })),
 )
 
-function isPointOverExistingWidget(clientX: number, clientY: number): boolean {
-  const widgetElements = Array.from(
-    document.querySelectorAll<HTMLElement>('.layout .react-grid-item'),
-  )
-
-  return widgetElements.some((element) => {
-    const rect = element.getBoundingClientRect()
-    return (
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
-    )
-  })
+interface FolderDragRectCache {
+  layoutRect: LayoutRect | null
+  widgetRects: ClientRectBounds[]
+  viewportWidth: number
+  viewportHeight: number
 }
 
-type FolderExtractPreviewState =
-  | {
-      mode: 'valid'
-      rect: GridCellRect
-      position: { x: number; y: number }
+function captureFolderDragRects(): FolderDragRectCache {
+  const domLayoutRect = getLayoutRect()
+  const layoutRect: LayoutRect | null = domLayoutRect
+    ? { left: domLayoutRect.left, top: domLayoutRect.top }
+    : null
+  const widgetRects: ClientRectBounds[] = Array.from(
+    document.querySelectorAll<HTMLElement>('.layout .react-grid-item'),
+  ).map((element) => {
+    const rect = element.getBoundingClientRect()
+    return {
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom,
     }
-  | {
-      mode: 'invalid'
-      left: number
-      top: number
-    }
-  | null
+  })
+
+  return {
+    layoutRect,
+    widgetRects,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  }
+}
 
 function App() {
   const {
@@ -154,6 +162,8 @@ function App() {
 
   // Precise subscription: layout changes re-render, wallpaper slider writes do not.
   const visibleLayout = useLayoutStore(useShallow((state) => state.getVisibleLayout()))
+  const folderDragCacheRef = useRef<FolderDragRectCache | null>(null)
+  const prevVisibleLayoutRef = useRef(visibleLayout)
   const draggingFolderItem = draggingFolderShortcut
     ? visibleLayout.find(
         (item) => item.i === draggingFolderShortcut.folderId && item.type === 'folder',
@@ -194,6 +204,7 @@ function App() {
   })
 
   useOverlayEscape('folder-drag', Boolean(draggingFolderShortcut), () => {
+    folderDragCacheRef.current = null
     setFolderExtractPreview(null)
     setDraggingFolderShortcut(null)
   })
@@ -211,8 +222,20 @@ function App() {
   }, [hasHydrated, wallpaperSource, wallpaperQuery, onWallpaperSettingsChanged])
 
   useEffect(() => {
+    if (prevVisibleLayoutRef.current !== visibleLayout) {
+      prevVisibleLayoutRef.current = visibleLayout
+      if (folderDragCacheRef.current !== null) {
+        folderDragCacheRef.current = null
+      }
+    }
+  }, [visibleLayout])
+
+  useEffect(() => {
     if (draggingFolderShortcut) {
+      folderDragCacheRef.current = captureFolderDragRects()
+
       const clearFolderDragState = () => {
+        folderDragCacheRef.current = null
         setFolderExtractPreview(null)
         setDraggingFolderShortcut(null)
       }
@@ -233,58 +256,100 @@ function App() {
         }
       }
 
+      const handleResize = () => {
+        folderDragCacheRef.current = null
+      }
+
       document.addEventListener('dragend', handleGlobalDragEnd, true)
       document.addEventListener('drop', handlePointerRelease, true)
       document.addEventListener('mouseup', handlePointerRelease, true)
       document.addEventListener('visibilitychange', handleVisibilityChange)
       window.addEventListener('blur', clearFolderDragState)
+      window.addEventListener('resize', handleResize)
 
       return () => {
+        folderDragCacheRef.current = null
         document.removeEventListener('dragend', handleGlobalDragEnd, true)
         document.removeEventListener('drop', handlePointerRelease, true)
         document.removeEventListener('mouseup', handlePointerRelease, true)
         document.removeEventListener('visibilitychange', handleVisibilityChange)
         window.removeEventListener('blur', clearFolderDragState)
+        window.removeEventListener('resize', handleResize)
       }
     }
+
+    folderDragCacheRef.current = null
   }, [draggingFolderShortcut, setDraggingFolderShortcut])
+
+  const getFolderDragRects = (): FolderDragRectCache => {
+    const cached = folderDragCacheRef.current
+    if (
+      cached &&
+      cached.viewportWidth === window.innerWidth &&
+      cached.viewportHeight === window.innerHeight
+    ) {
+      return cached
+    }
+
+    const nextCache = captureFolderDragRects()
+    folderDragCacheRef.current = nextCache
+    return nextCache
+  }
 
   const handleFolderShortcutDragOver = (event: DragEvent<HTMLElement>) => {
     if (!draggingFolderShortcut) return
     event.preventDefault()
 
-    if (isPointOverExistingWidget(event.clientX, event.clientY)) {
-      setFolderExtractPreview({
+    const cache = getFolderDragRects()
+
+    if (isPointInsideAnyRect(event.clientX, event.clientY, cache.widgetRects)) {
+      const nextPreview: FolderExtractPreviewState = {
         mode: 'invalid',
         left: event.clientX + 16,
         top: event.clientY - 16,
-      })
+      }
+      setFolderExtractPreview((previous) =>
+        areFolderExtractPreviewsEqual(previous, nextPreview) ? previous : nextPreview,
+      )
       event.dataTransfer.dropEffect = 'none'
       return
     }
 
-    const position = getGridPositionFromClientPoint(event.clientX, event.clientY, gridMetrics)
-    const rect = getGridCellRectFromCoordinates(position, gridMetrics)
+    const position = getGridPositionFromClientPoint(
+      event.clientX,
+      event.clientY,
+      gridMetrics,
+      cache.layoutRect,
+    )
+    const rect = getGridCellRectFromCoordinates(position, gridMetrics, cache.layoutRect)
 
     if (!rect) {
-      setFolderExtractPreview({
+      const nextPreview: FolderExtractPreviewState = {
         mode: 'invalid',
         left: event.clientX + 16,
         top: event.clientY - 16,
-      })
+      }
+      setFolderExtractPreview((previous) =>
+        areFolderExtractPreviewsEqual(previous, nextPreview) ? previous : nextPreview,
+      )
       event.dataTransfer.dropEffect = 'none'
       return
     }
 
     event.dataTransfer.dropEffect = 'move'
-    setFolderExtractPreview({ mode: 'valid', rect, position })
+    const nextPreview: FolderExtractPreviewState = { mode: 'valid', rect, position }
+    setFolderExtractPreview((previous) =>
+      areFolderExtractPreviewsEqual(previous, nextPreview) ? previous : nextPreview,
+    )
   }
 
   const handleFolderShortcutDrop = (event: DragEvent<HTMLElement>) => {
     if (!draggingFolderShortcut) return
 
     event.preventDefault()
-    if (isPointOverExistingWidget(event.clientX, event.clientY)) {
+    const cache = getFolderDragRects()
+    if (isPointInsideAnyRect(event.clientX, event.clientY, cache.widgetRects)) {
+      folderDragCacheRef.current = null
       setFolderExtractPreview(null)
       setDraggingFolderShortcut(null)
       return
@@ -294,6 +359,7 @@ function App() {
       event.clientX,
       event.clientY,
       gridMetrics,
+      cache.layoutRect,
     )
     const position =
       folderExtractPreview?.mode === 'valid' ? folderExtractPreview.position : fallbackPosition
@@ -303,6 +369,7 @@ function App() {
       draggingFolderShortcut.shortcutId,
       position,
     )
+    folderDragCacheRef.current = null
     setFolderExtractPreview(null)
     setDraggingFolderShortcut(null)
   }

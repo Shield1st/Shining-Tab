@@ -781,7 +781,7 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
   };
   if (Array.isArray(pages)) {
     const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;
-    const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [];
+    const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [[]];
     result.pages = normalized;
     result.pageMeta = normalizePageMeta(state.pageMeta, normalized.length);
     const currentPage = typeof state.currentPage === 'number' ? state.currentPage : 0;

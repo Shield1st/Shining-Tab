@@ -13,6 +13,7 @@ import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
 import { markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
+import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
 
 function getOriginMotion(originElement: HTMLElement | null) {
   if (!originElement || typeof window === 'undefined') {
@@ -176,12 +177,14 @@ function FolderShortcutButton({
       return
     }
 
-    if (isEditMode || !item.url) {
+    if (isEditMode) {
       event.preventDefault()
       return
     }
 
-    window.open(item.url, openInNewTab ? '_blank' : '_self')
+    if (!openExternalUrl(item.url, openInNewTab)) {
+      event.preventDefault()
+    }
   }
 
   const handleDelete = (event: MouseEvent<HTMLButtonElement>) => {
@@ -416,6 +419,8 @@ export function ShortcutFolderPanel() {
     content.className = 'flex flex-col items-center gap-2'
     const renderedIcon = event.currentTarget.querySelector<HTMLElement>('[data-shortcut-icon-root]')
 
+    const safeBase64Icon = sanitizeRasterIconDataUrl(item.base64Icon)
+
     if (renderedIcon) {
       const clonedIcon = renderedIcon.cloneNode(true) as HTMLElement
       clonedIcon.classList.remove('h-full', 'w-full')
@@ -426,9 +431,9 @@ export function ShortcutFolderPanel() {
       }
 
       content.appendChild(clonedIcon)
-    } else if (item.iconMode !== 'letter' && item.base64Icon) {
+    } else if (item.iconMode !== 'letter' && safeBase64Icon) {
       const image = document.createElement('img')
-      image.src = item.base64Icon
+      image.src = safeBase64Icon
       image.alt = title
       image.className = 'h-12 w-12 rounded-[0.9rem] object-contain drop-shadow-md'
       content.appendChild(image)

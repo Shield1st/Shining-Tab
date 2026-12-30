@@ -11,11 +11,15 @@ export function useWallpaperLibrary() {
   const libraryVersion = useWallpaperRuntime((state) => state.libraryVersion);
 
   const refresh = useCallback(async () => {
-    const snapshot = await wallpaperEngine.getLibrarySnapshot();
-    setLocals(snapshot.locals);
-    setFavorites(snapshot.favorites);
-    setRecent(snapshot.recent);
-    setStats(snapshot.stats);
+    try {
+      const snapshot = await wallpaperEngine.getLibrarySnapshot();
+      setLocals(snapshot.locals);
+      setFavorites(snapshot.favorites);
+      setRecent(snapshot.recent);
+      setStats(snapshot.stats);
+    } catch (error) {
+      console.warn('[useWallpaperLibrary] failed to refresh wallpaper library', error);
+    }
   }, []);
 
   useEffect(() => {

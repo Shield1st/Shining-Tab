@@ -230,7 +230,7 @@ describe('CommandPalette', () => {
 
     // Enter respects openInNewTab = false -> _self
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(openSpy).toHaveBeenCalledWith('https://linear.app', '_self');
+    expect(openSpy).toHaveBeenCalledWith('https://linear.app', '_self', 'noopener,noreferrer');
     expect(screen.queryByTestId('command-palette')).toBeNull();
 
     // Reopen and use Ctrl+Enter -> forces _blank even when openInNewTab = false
@@ -238,7 +238,7 @@ describe('CommandPalette', () => {
     const reopenedInput = screen.getByTestId('command-palette-input');
     fireEvent.change(reopenedInput, { target: { value: 'github' } });
     fireEvent.keyDown(reopenedInput, { key: 'Enter', ctrlKey: true });
-    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank');
+    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank', 'noopener,noreferrer');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -319,7 +319,11 @@ describe('CommandPalette', () => {
     const fallback = screen.getByTestId('palette-item-web-fallback');
     expect(fallback.textContent).toContain('使用 Google 搜索「react query」');
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(openSpy).toHaveBeenCalledWith('https://www.google.com/search?q=react%20query', '_self');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=react%20query',
+      '_self',
+      'noopener,noreferrer',
+    );
 
     // Direct URL fallback with Cmd+Enter -> _blank
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
@@ -329,7 +333,11 @@ describe('CommandPalette', () => {
       '打开网址「example.org/docs」',
     );
     fireEvent.keyDown(input2, { key: 'Enter', metaKey: true });
-    expect(openSpy).toHaveBeenCalledWith('https://example.org/docs', '_blank');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://example.org/docs',
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 
   it('supports prefix quick-capture for todo and daily focus with toast confirmation', () => {
@@ -489,6 +497,7 @@ describe('CommandPalette', () => {
     expect(openSpy).toHaveBeenCalledWith(
       'https://search.bilibili.com/all?keyword=%E6%95%99%E7%A8%8B',
       '_self',
+      'noopener,noreferrer',
     );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
 
@@ -503,7 +512,11 @@ describe('CommandPalette', () => {
     expect(screen.getByTestId('palette-engine-badge').textContent).toBe('DuckDuckGo');
 
     fireEvent.keyDown(input2, { key: 'Enter' });
-    expect(openSpy).toHaveBeenCalledWith('https://duckduckgo.com/?q=privacy', '_self');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://duckduckgo.com/?q=privacy',
+      '_self',
+      'noopener,noreferrer',
+    );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
   });
 

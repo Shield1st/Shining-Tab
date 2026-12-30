@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { DEFAULT_WIDGET_SETTINGS, useLayoutStore } from '../store/layoutStore';
+import { formatDate, lunarText, weekdayShort } from '../widgets/clock/clockText';
+
+const reducedMotionMock = vi.fn<() => boolean>(() => false);
+const motionDivPropsSpy = vi.fn();
+
+vi.mock('framer-motion', () => ({
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  motion: {
+    div: ({
+      children,
+      initial,
+      animate,
+      exit,
+      transition,
+      className,
+    }: {
+      children?: ReactNode;
+      initial?: unknown;
+      animate?: unknown;
+      exit?: unknown;
+      transition?: unknown;
+      className?: string;
+    }) => {
+      motionDivPropsSpy({ initial, animate, exit, transition, className });
+      return (
+        <div data-testid="zen-hero-clock-motion" className={className}>
+          {children}
+        </div>
+      );
+    },
+  },
+  useReducedMotion: () => reducedMotionMock(),
+}));
+
+import { ZenHeroClock } from './ZenHeroClock';
+
+const initialLayoutState = useLayoutStore.getState();
+
+function resetStore(clockOverrides: Partial<typeof DEFAULT_WIDGET_SETTINGS.clock> = {}) {
+  useLayoutStore.setState(
+    {
+      ...initialLayoutState,
+      hasHydrated: true,
+      widgets: {
+        ...DEFAULT_WIDGET_SETTINGS,
+        clock: {
+          ...DEFAULT_WIDGET_SETTINGS.clock,
+          ...clockOverrides,
+        },
+        weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
+        search: { ...DEFAULT_WIDGET_SETTINGS.search },
+        calendar: { ...DEFAULT_WIDGET_SETTINGS.calendar },
+        pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
+      },
+    },
+    true,
+  );
+}
+
+describe('ZenHeroClock', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 16, 15, 4, 5));
+    reducedMotionMock.mockReset();
+    reducedMotionMock.mockReturnValue(false);
+    motionDivPropsSpy.mockClear();
+    resetStore();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('mounts and unmounts when the visible prop changes', () => {
+    const { rerender } = render(<ZenHeroClock visible={false} />);
+    expect(screen.queryByTestId('zen-hero-clock')).toBeNull();
+
+    rerender(<ZenHeroClock visible={true} />);
+    expect(screen.getByTestId('zen-hero-clock')).toBeTruthy();
+
+    rerender(<ZenHeroClock visible={false} />);
+    expect(screen.queryByTestId('zen-hero-clock')).toBeNull();
+  });
+
+  it('formats 24-hour and 12-hour time with meridiem rendering', () => {
+    resetStore({ hour24: true, showSeconds: false, showLunar: false });
+    render(<ZenHeroClock visible={true} />);
+
+    expect(screen.getByText('15:04')).toBeTruthy();
+    expect(screen.queryByText('上午')).toBeNull();
+    expect(screen.queryByText('下午')).toBeNull();
+
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({ clock: { hour24: false } });
+    });
+
+    expect(screen.getByText('3:04')).toBeTruthy();
+    expect(screen.getByText('下午')).toBeTruthy();
+
+    // Advance to morning (09:04:05 next day) to verify 上午
+    act(() => {
+      vi.setSystemTime(new Date(2026, 10, 17, 9, 4, 5));
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(screen.getByText('9:05')).toBeTruthy();
+    expect(screen.getByText('上午')).toBeTruthy();
+  });
+
+  it('toggles showSeconds and switches tick interval between 1000ms and 60000ms', () => {
+    vi.setSystemTime(new Date(2026, 10, 16, 15, 4, 0, 0));
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+    resetStore({ hour24: true, showSeconds: true, showLunar: false });
+
+    render(<ZenHeroClock visible={true} />);
+    expect(screen.getByText('15:04')).toBeTruthy();
+    expect(screen.getByText('00')).toBeTruthy();
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 1000);
+
+    // With showSeconds=true, advances every 1000ms
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('01')).toBeTruthy();
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 1000);
+
+    // Switching showSeconds=false hides seconds and switches interval to 60000ms
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({ clock: { showSeconds: false } });
+    });
+    expect(screen.queryByText('01')).toBeNull();
+    // At 15:04:01, next 60_000ms boundary is 59_000ms away
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 59_000);
+
+    // Advancing 1000ms does not trigger a minute change (still 15:04)
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('15:04')).toBeTruthy();
+
+    // Advancing to the next minute boundary (58_000ms remaining in minute 15:04) updates the clock and schedules 60_000ms
+    act(() => {
+      vi.advanceTimersByTime(58_000);
+    });
+    expect(screen.getByText('15:05')).toBeTruthy();
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
+
+    // Switching showSeconds=true again immediately restores seconds and 1000ms ticks
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({ clock: { showSeconds: true } });
+    });
+    expect(screen.getByText('00')).toBeTruthy();
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 1000);
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('01')).toBeTruthy();
+  });
+
+  it('conditionally renders lunar date based on showLunar alongside date and weekday', () => {
+    const fixedDate = new Date(2026, 10, 16, 15, 4, 5);
+    const expectedDateRow = `${formatDate(fixedDate)} ${weekdayShort(fixedDate)}`;
+    const expectedLunar = lunarText(fixedDate);
+    expect(expectedLunar).toBeTruthy();
+
+    resetStore({ showLunar: true });
+    render(<ZenHeroClock visible={true} />);
+
+    expect(screen.getByText(expectedDateRow)).toBeTruthy();
+    expect(screen.getByText(expectedLunar!)).toBeTruthy();
+
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({ clock: { showLunar: false } });
+    });
+
+    expect(screen.getByText(expectedDateRow)).toBeTruthy();
+    expect(screen.queryByText(expectedLunar!)).toBeNull();
+  });
+
+  it('uses zero-duration transition and static scale when prefers-reduced-motion is enabled', () => {
+    reducedMotionMock.mockReturnValue(false);
+    const { rerender } = render(<ZenHeroClock visible={true} />);
+
+    expect(motionDivPropsSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initial: { opacity: 0, scale: 0.985 },
+        animate: { opacity: 1, scale: 1 },
+        exit: { opacity: 0, scale: 0.985 },
+        transition: { duration: 0.25, ease: 'easeOut' },
+      }),
+    );
+
+    reducedMotionMock.mockReturnValue(true);
+    rerender(<ZenHeroClock visible={true} />);
+
+    expect(motionDivPropsSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initial: { opacity: 0, scale: 1 },
+        animate: { opacity: 1, scale: 1 },
+        exit: { opacity: 0, scale: 1 },
+        transition: { duration: 0, ease: 'easeOut' },
+      }),
+    );
+  });
+});

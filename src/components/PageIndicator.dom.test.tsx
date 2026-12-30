@@ -1,23 +1,48 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useLayoutStore } from '../store/layoutStore';
+import { MAX_PAGES, useLayoutStore, type LayoutItem } from '../store/layoutStore';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
 import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import { PageIndicator } from './PageIndicator';
 
 const initialLayoutState = useLayoutStore.getState();
 
+const PINNED_CLOCK: LayoutItem = {
+  i: 'clock-1',
+  x: 2,
+  y: 0,
+  w: 2,
+  h: 2,
+  type: 'clock',
+  pinned: true,
+};
+
+const makeShortcut = (id: string, title: string): LayoutItem => ({
+  i: id,
+  x: 2,
+  y: 2,
+  w: 1,
+  h: 1,
+  type: 'shortcut',
+  data: { title, url: `https://${id}.test` },
+});
+
 function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState>> = {}) {
+  const pages = overrides.pages ?? [[PINNED_CLOCK]];
+  const pageMeta =
+    overrides.pageMeta ?? Array.from({ length: pages.length }, () => ({ name: '' }));
+
   useLayoutStore.setState(
     {
       ...initialLayoutState,
       hasHydrated: true,
       isEditMode: false,
       isZenMode: false,
+      isDeletePageDialogOpen: false,
       currentPage: 0,
-      pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
-      pageMeta: [{ name: '' }],
+      pages,
+      pageMeta,
       appearance: { ...initialLayoutState.appearance, pageSwitcherPosition: 'bottom' },
       ...overrides,
     },
@@ -41,6 +66,18 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     cleanup();
     resetOverlayStackForTests();
     resetStore();
+    vi.restoreAllMocks();
+  });
+
+  it('returns null when isZenMode is true even with multiple pages and edit mode', () => {
+    resetStore({
+      isZenMode: true,
+      isEditMode: true,
+      pages: [[PINNED_CLOCK], [makeShortcut('sc-2', 'Page 2')]],
+    });
+
+    const { container } = render(<PageIndicator />);
+    expect(container.firstChild).toBeNull();
   });
 
   it('hides on an unnamed single page outside edit mode, and shows when named or in edit mode', () => {
@@ -55,6 +92,23 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     expect(switcher).toBeTruthy();
     expect(screen.getByTestId('workspace-tab-0').textContent).toContain('主页');
     expect(switcher.querySelector('[data-workspace-icon="lucide:home"]')).toBeTruthy();
+  });
+
+  it('renders edit controls without page counter when single-page layout is in edit mode', () => {
+    resetStore({
+      isEditMode: true,
+      pages: [[PINNED_CLOCK]],
+    });
+
+    const { container } = render(<PageIndicator />);
+    expect(container.firstChild).not.toBeNull();
+
+    const removeButton = screen.getByTitle('删除当前页') as HTMLButtonElement;
+    const addButton = screen.getByTitle('添加新页面') as HTMLButtonElement;
+    expect(removeButton.disabled).toBe(true);
+    expect(addButton.disabled).toBe(false);
+    expect(screen.queryByText('1 / 1')).toBeNull();
+    expect(screen.getByTestId('workspace-tab-0')).toBeTruthy();
   });
 
   it('renders accessible workspace tabs with Alt+N tooltips and supports top/bottom placement', () => {
@@ -87,6 +141,101 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     rerender(<PageIndicator />);
     expect(screen.getByTestId('workspace-switcher').getAttribute('data-position')).toBe('top');
     expect(screen.getByTestId('workspace-switcher').className).toContain('top-6');
+  });
+
+  it('updates currentPage in useLayoutStore and page counter when clicking workspace tabs', () => {
+    resetStore({
+      isEditMode: false,
+      currentPage: 0,
+      pages: [
+        [PINNED_CLOCK],
+        [makeShortcut('sc-2', 'Page 2')],
+        [makeShortcut('sc-3', 'Page 3')],
+      ],
+    });
+
+    render(<PageIndicator />);
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workspace-tab-2'));
+    expect(useLayoutStore.getState().currentPage).toBe(2);
+    expect(screen.getByText('3 / 3')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workspace-tab-1'));
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+  });
+
+  it('disables the add button at MAX_PAGES and disables the remove button on page 0 or single-page layouts', () => {
+    resetStore({
+      isEditMode: true,
+      currentPage: 0,
+      pages: [[PINNED_CLOCK], []],
+    });
+
+    render(<PageIndicator />);
+
+    const removeButton = screen.getByTitle('删除当前页') as HTMLButtonElement;
+    const addButton = screen.getByTitle('添加新页面') as HTMLButtonElement;
+
+    // On page 0 of a 2-page layout, remove is disabled and add is enabled
+    expect(removeButton.disabled).toBe(true);
+    expect(addButton.disabled).toBe(false);
+
+    // Clicking add until MAX_PAGES disables the add button
+    while (useLayoutStore.getState().pages.length < MAX_PAGES) {
+      fireEvent.click(addButton);
+    }
+
+    expect(useLayoutStore.getState().pages).toHaveLength(MAX_PAGES);
+    expect(addButton.disabled).toBe(true);
+    // addPage switches to the newly created page (> 0), so remove is now enabled
+    expect(useLayoutStore.getState().currentPage).toBe(MAX_PAGES - 1);
+    expect(removeButton.disabled).toBe(false);
+
+    // Switching back to page 0 disables remove again
+    fireEvent.click(screen.getByTestId('workspace-tab-0'));
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+    expect(removeButton.disabled).toBe(true);
+  });
+
+  it('opens DeletePageDialog when removing a page with non-pinned items', () => {
+    resetStore({
+      isEditMode: true,
+      currentPage: 1,
+      pages: [[PINNED_CLOCK], [makeShortcut('sc-2', 'Page 2')]],
+    });
+
+    render(<PageIndicator />);
+
+    const removeButton = screen.getByTitle('删除当前页') as HTMLButtonElement;
+    expect(removeButton.disabled).toBe(false);
+
+    fireEvent.click(removeButton);
+
+    const state = useLayoutStore.getState();
+    expect(state.isDeletePageDialogOpen).toBe(true);
+    expect(state.pages).toHaveLength(2);
+  });
+
+  it('calls removePage immediately without opening DeletePageDialog when removing an empty page', () => {
+    resetStore({
+      isEditMode: true,
+      currentPage: 1,
+      pages: [[PINNED_CLOCK], []],
+    });
+
+    render(<PageIndicator />);
+
+    const removeButton = screen.getByTitle('删除当前页') as HTMLButtonElement;
+    expect(removeButton.disabled).toBe(false);
+
+    fireEvent.click(removeButton);
+
+    const state = useLayoutStore.getState();
+    expect(state.isDeletePageDialogOpen).toBe(false);
+    expect(state.pages).toHaveLength(1);
+    expect(state.currentPage).toBe(0);
   });
 
   it('opens popover via double-click or edit button, updates name/icon/emoji, clears icon, and closes on Escape before exiting edit mode', () => {

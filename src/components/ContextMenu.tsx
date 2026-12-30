@@ -89,6 +89,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     changeVariant,
     setOpenFolderId,
     setPendingFolderRenameId,
+    wallpaperSource,
+    wallpaperPaused,
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
@@ -109,11 +111,11 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       changeVariant: state.changeVariant,
       setOpenFolderId: state.setOpenFolderId,
       setPendingFolderRenameId: state.setPendingFolderRenameId,
+      wallpaperSource: state.wallpaper.source,
+      wallpaperPaused: state.wallpaper.paused,
     })),
   );
 
-  const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
-  const wallpaperPaused = useLayoutStore((state) => state.wallpaper.paused);
   const targetItem = useLayoutStore((state) => {
     const target = state.contextMenuTarget;
     if (target?.type !== 'layout-item') return null;

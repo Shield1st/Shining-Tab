@@ -1,4 +1,5 @@
 import { type RefObject } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Globe,
   Globe2,
@@ -23,7 +24,14 @@ interface AddWidgetMenuProps {
 }
 
 export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
-  const { addItem, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } = useLayoutStore();
+  const { addItem, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } = useLayoutStore(
+    useShallow((state) => ({
+      addItem: state.addItem,
+      toggleAddShortcut: state.toggleAddShortcut,
+      setOpenFolderId: state.setOpenFolderId,
+      setPendingFolderRenameId: state.setPendingFolderRenameId,
+    })),
+  );
 
   const handleAddWidget = (type: string) => {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };

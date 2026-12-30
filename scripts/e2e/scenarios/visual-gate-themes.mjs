@@ -180,6 +180,9 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
 }
 
 export default async function visualGateThemes(t) {
+  // Unload the default-state initial page (which defaults to Bing wallpaper) before monitoring requests.
+  await t.clearAll();
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();

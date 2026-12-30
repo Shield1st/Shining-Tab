@@ -55,6 +55,9 @@ const makeState = (colorId) => ({
 });
 
 export default async function visualGateCalendar(t) {
+  // Unload the default-state initial page (which defaults to Bing wallpaper) before monitoring requests.
+  await t.clearAll();
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();

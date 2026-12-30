@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ClipboardCopy, ClipboardPaste, Download, FileUp, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookMarked, ClipboardCopy, ClipboardPaste, Download, FileUp, RotateCcw } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
 import { wallpaperEngine } from '../../wallpaper';
 import {
@@ -13,6 +13,7 @@ import {
   restoreBackup,
   rollbackLastRestore,
   saveBackupToDisk,
+  saveRollbackSnapshot,
   summarizeBackup,
   summarizeCurrentState,
   type BackupFile,
@@ -21,6 +22,14 @@ import {
   type RestoreMode,
   type RollbackSnapshot,
 } from '../../utils/backup';
+import {
+  formatBookmarkImportResult,
+  parseBookmarksHtml,
+  previewBookmarkImport,
+  type BookmarkImportMode,
+  type ParsedBookmarksHtml,
+} from '../../utils/bookmarksHtml';
+import { flushPending } from '../../utils/storage';
 import { HintText } from './ui/HintText';
 import { SegmentedControl, type SegmentedOption } from './ui/SegmentedControl';
 import { SettingsBlock } from './ui/SettingsBlock';
@@ -36,11 +45,21 @@ const RESTORE_MODES: readonly SegmentedOption<RestoreMode>[] = [
   { id: 'merge', name: '合并快捷方式' },
 ];
 
+const BOOKMARK_IMPORT_MODES: readonly SegmentedOption<BookmarkImportMode>[] = [
+  { id: 'folders', name: '保留文件夹' },
+  { id: 'flat', name: '展开为快捷方式' },
+];
+
 interface PendingImport {
   source: 'file' | 'json';
   backup: BackupFile;
   incoming: BackupSummary;
   current: BackupSummary;
+}
+
+interface PendingBookmarksImport {
+  fileName: string;
+  parsed: ParsedBookmarksHtml;
 }
 
 const getFallbackEnvelope = () => {
@@ -100,7 +119,9 @@ const readCurrentSummary = async (): Promise<BackupSummary> => {
 };
 
 export function DataTab() {
+  const pages = useLayoutStore((state) => state.pages);
   const backupInputRef = useRef<HTMLInputElement>(null);
+  const bookmarksInputRef = useRef<HTMLInputElement>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
     null,
@@ -112,6 +133,15 @@ export function DataTab() {
   const [overwriteScope, setOverwriteScope] = useState<OverwriteScope>(DEFAULT_OVERWRITE_SCOPE);
   const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [pendingBookmarks, setPendingBookmarks] = useState<PendingBookmarksImport | null>(null);
+  const [bookmarkMode, setBookmarkMode] = useState<BookmarkImportMode>('folders');
+  const [selectedBookmarkFolders, setSelectedBookmarkFolders] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [bookmarksMessage, setBookmarksMessage] = useState<{
+    tone: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -131,9 +161,106 @@ export function DataTab() {
   const openPreview = async (backup: BackupFile, source: 'file' | 'json') => {
     const incoming = summarizeBackup(backup);
     const current = await readCurrentSummary();
+    setPendingBookmarks(null);
     setRestoreMode('overwrite');
     setOverwriteScope(DEFAULT_OVERWRITE_SCOPE);
     setPendingImport({ source, backup, incoming, current });
+  };
+
+  const bookmarkPreview = useMemo(() => {
+    if (!pendingBookmarks) return null;
+    return previewBookmarkImport(
+      pages,
+      pendingBookmarks.parsed.folders,
+      selectedBookmarkFolders,
+      bookmarkMode,
+      'bm-preview',
+    );
+  }, [pages, pendingBookmarks, selectedBookmarkFolders, bookmarkMode]);
+
+  const handleImportBookmarksFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setBookmarksMessage(null);
+    try {
+      const parsed = parseBookmarksHtml(await file.text());
+      setPendingImport(null);
+      setIsPasteOpen(false);
+      setBookmarkMode('folders');
+      setSelectedBookmarkFolders(new Set(parsed.folders.map((folder) => folder.id)));
+      setPendingBookmarks({ fileName: file.name, parsed });
+    } catch (error) {
+      setPendingBookmarks(null);
+      setBookmarksMessage({ tone: 'error', text: (error as Error).message });
+    }
+  };
+
+  const handleToggleBookmarkFolder = (folderId: string) => {
+    setSelectedBookmarkFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) {
+        next.delete(folderId);
+      } else {
+        next.add(folderId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllBookmarkFolders = () => {
+    if (!pendingBookmarks) return;
+    const allIds = pendingBookmarks.parsed.folders.map((folder) => folder.id);
+    if (selectedBookmarkFolders.size === allIds.length) {
+      setSelectedBookmarkFolders(new Set());
+    } else {
+      setSelectedBookmarkFolders(new Set(allIds));
+    }
+  };
+
+  const handleConfirmBookmarksImport = async () => {
+    if (!pendingBookmarks || selectedBookmarkFolders.size === 0) return;
+    setBackupBusy(true);
+    setBookmarksMessage(null);
+    try {
+      const currentPages = useLayoutStore.getState().pages;
+      const applied = previewBookmarkImport(
+        currentPages,
+        pendingBookmarks.parsed.folders,
+        selectedBookmarkFolders,
+        bookmarkMode,
+      );
+      const addedAny =
+        applied.summary.addedShortcuts > 0 ||
+        applied.summary.addedFolders > 0 ||
+        applied.summary.addedFolderItems > 0;
+
+      if (addedAny) {
+        const preImportBackup = await createBackup(getFallbackEnvelope, {
+          includeLocalWallpapers: true,
+        });
+        const snapshot: RollbackSnapshot = {
+          createdAt: new Date().toISOString(),
+          mode: 'merge',
+          backup: preImportBackup,
+        };
+        await saveRollbackSnapshot(snapshot);
+        useLayoutStore.setState({ pages: applied.pages });
+        await flushPending();
+        setRollbackSnapshot(snapshot);
+      }
+
+      setPendingBookmarks(null);
+      setBookmarksMessage({
+        tone: 'ok',
+        text: formatBookmarkImportResult(applied.summary, bookmarkMode),
+      });
+    } catch (error) {
+      setBookmarksMessage({ tone: 'error', text: `导入失败：${(error as Error).message}` });
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const handleExportBackup = async () => {
@@ -557,6 +684,179 @@ export function DataTab() {
                 className="flex items-center justify-center rounded-[10px] bg-indigo-600 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
               >
                 解析预览
+              </button>
+            </div>
+          </SettingsCard>
+        )}
+      </SettingsSection>
+
+      <SettingsSection title="浏览器书签导入" testId="data-section-bookmarks">
+        <HintText>
+          支持导入 Edge、Chrome、Firefox、Safari 导出的书签 HTML 文件（可在浏览器书签管理器中选择“导出书签”获取）。
+        </HintText>
+        <button
+          type="button"
+          data-testid="bookmarks-import-button"
+          onClick={() => bookmarksInputRef.current?.click()}
+          disabled={backupBusy}
+          className="flex w-full items-center justify-center gap-2 rounded-[10px] bg-indigo-600 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+        >
+          <BookMarked size={16} />
+          <span>导入书签 HTML</span>
+        </button>
+        <input
+          ref={bookmarksInputRef}
+          type="file"
+          data-testid="bookmarks-file-input"
+          accept=".html,.htm,text/html"
+          className="hidden"
+          onChange={handleImportBookmarksFile}
+        />
+
+        {bookmarksMessage && (
+          <HintText
+            testId="bookmarks-message"
+            tone={bookmarksMessage.tone === 'ok' ? 'success' : 'error'}
+          >
+            {bookmarksMessage.text}
+          </HintText>
+        )}
+
+        {pendingBookmarks && bookmarkPreview && (
+          <SettingsCard testId="bookmarks-preview-card">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                {pendingBookmarks.fileName || '书签文件预览'}
+              </span>
+              <span
+                data-testid="bookmarks-preview-discovered"
+                className="shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400"
+              >
+                {pendingBookmarks.parsed.folders.length} 个文件夹 ·{' '}
+                {pendingBookmarks.parsed.totalLinks} 条书签
+              </span>
+            </div>
+
+            <div
+              data-testid="bookmarks-preview-counts"
+              className="grid grid-cols-3 gap-x-2 gap-y-1.5 rounded-[10px] bg-black/[0.03] px-3 py-2.5 text-xs dark:bg-white/[0.04]"
+            >
+              <span className="font-medium text-zinc-500 dark:text-zinc-400">已选文件夹</span>
+              <span className="text-right font-medium text-zinc-500 dark:text-zinc-400">新增书签</span>
+              <span className="text-right font-medium text-zinc-500 dark:text-zinc-400">重复跳过</span>
+
+              <span
+                data-testid="bookmarks-preview-selected-folders"
+                className="tabular-nums text-zinc-900 dark:text-white"
+              >
+                {bookmarkPreview.selectedFolderCount}
+              </span>
+              <span
+                data-testid="bookmarks-preview-new"
+                className="text-right tabular-nums text-emerald-600 dark:text-emerald-400"
+              >
+                {bookmarkPreview.newLinkCount}
+              </span>
+              <span
+                data-testid="bookmarks-preview-duplicates"
+                className="text-right tabular-nums text-zinc-700 dark:text-zinc-200"
+              >
+                {bookmarkPreview.duplicateCount}
+              </span>
+            </div>
+
+            <SettingsBlock label="导入方式">
+              <SegmentedControl
+                value={bookmarkMode}
+                options={BOOKMARK_IMPORT_MODES}
+                onChange={setBookmarkMode}
+                testIdPrefix="bookmarks-mode"
+                ariaLabel="书签导入方式"
+              />
+            </SettingsBlock>
+
+            <SettingsBlock
+              label="选择文件夹"
+              labelRight={
+                <button
+                  type="button"
+                  data-testid="bookmarks-toggle-all"
+                  onClick={handleToggleAllBookmarkFolders}
+                  className="text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+                >
+                  {selectedBookmarkFolders.size === pendingBookmarks.parsed.folders.length
+                    ? '取消全选'
+                    : '全选'}
+                </button>
+              }
+            >
+              <div
+                data-testid="bookmarks-folder-list"
+                className="flex max-h-44 flex-col gap-1 overflow-y-auto rounded-[10px] bg-black/[0.03] p-2 dark:bg-white/[0.04]"
+              >
+                {pendingBookmarks.parsed.folders.map((folder) => {
+                  const checked = selectedBookmarkFolders.has(folder.id);
+                  const displayName = folder.path.join(' / ');
+                  return (
+                    <label
+                      key={folder.id}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          data-testid={`bookmarks-folder-checkbox-${folder.id}`}
+                          checked={checked}
+                          onChange={() => handleToggleBookmarkFolder(folder.id)}
+                          className="h-3.5 w-3.5 shrink-0 rounded accent-indigo-600"
+                        />
+                        <span
+                          title={displayName}
+                          className="min-w-0 truncate text-zinc-700 dark:text-zinc-200"
+                        >
+                          {displayName}
+                        </span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-zinc-500 dark:text-zinc-400">
+                        {folder.links.length} 个
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </SettingsBlock>
+
+            {bookmarkPreview.skippedFullCount > 0 ? (
+              <HintText tone="warning" testId="bookmarks-preview-full-warning">
+                网格空位不足，将有 {bookmarkPreview.skippedFullCount}{' '}
+                {bookmarkMode === 'folders' ? '个文件夹' : '个快捷方式'}无法导入。
+              </HintText>
+            ) : (
+              <HintText>
+                {bookmarkMode === 'folders'
+                  ? '每个已选文件夹将合并为一个桌面文件夹，导入前自动保存快照并保留现有组件、设置与壁纸。'
+                  : '所有已选书签将展开为独立快捷方式并放入空位，导入前自动保存快照并保留现有组件、设置与壁纸。'}
+              </HintText>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                data-testid="bookmarks-preview-cancel"
+                onClick={() => setPendingBookmarks(null)}
+                disabled={backupBusy}
+                className="flex items-center justify-center rounded-[10px] bg-zinc-100 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="bookmarks-preview-confirm"
+                onClick={() => void handleConfirmBookmarksImport()}
+                disabled={backupBusy || selectedBookmarkFolders.size === 0}
+                className="flex items-center justify-center rounded-[10px] bg-indigo-600 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+              >
+                确认导入
               </button>
             </div>
           </SettingsCard>

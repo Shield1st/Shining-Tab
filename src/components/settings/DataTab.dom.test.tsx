@@ -47,6 +47,7 @@ import { DataTab } from './DataTab';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
   clearRollbackSnapshot,
+  getRollbackSnapshot,
   LAYOUT_STORAGE_KEY,
   saveRollbackSnapshot,
   type BackupFile,
@@ -203,5 +204,80 @@ describe('DataTab', () => {
     await waitFor(() => {
       expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toContain('sc-new-1');
     });
+  });
+
+  it('parses uploaded Netscape bookmarks HTML, previews folders/duplicates, merges in folder mode, and saves a rollback snapshot', async () => {
+    const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><p>
+        <DT><H3>书签栏</H3>
+        <DL><p>
+          <DT><A HREF="https://GITHUB.com/">GitHub</A>
+          <DT><A HREF="https://developer.mozilla.org/">MDN</A>
+        </DL><p>
+        <DT><H3>工具</H3>
+        <DL><p>
+          <DT><A HREF="https://vite.dev/">Vite</A>
+        </DL><p>
+      </DL><p>`;
+
+    render(<DataTab />);
+
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' });
+    Object.defineProperty(file, 'text', { value: async () => html });
+    fireEvent.change(screen.getByTestId('bookmarks-file-input'), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('bookmarks-preview-card')).toBeTruthy();
+    });
+
+    expect(screen.getByTestId('bookmarks-preview-selected-folders').textContent).toBe('2');
+    expect(screen.getByTestId('bookmarks-preview-new').textContent).toBe('2');
+    expect(screen.getByTestId('bookmarks-preview-duplicates').textContent).toBe('1');
+
+    // Unchecking one folder updates counts live.
+    fireEvent.click(screen.getByTestId('bookmarks-folder-checkbox-bm-folder-1'));
+    expect(screen.getByTestId('bookmarks-preview-selected-folders').textContent).toBe('1');
+    expect(screen.getByTestId('bookmarks-preview-new').textContent).toBe('1');
+
+    // Re-check and switch to flat mode then back to folders mode.
+    fireEvent.click(screen.getByTestId('bookmarks-folder-checkbox-bm-folder-1'));
+    fireEvent.click(screen.getByTestId('bookmarks-mode-flat'));
+    expect(screen.getByTestId('bookmarks-preview-new').textContent).toBe('2');
+    fireEvent.click(screen.getByTestId('bookmarks-mode-folders'));
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('bookmarks-preview-confirm'));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('bookmarks-preview-card')).toBeNull();
+    });
+
+    expect(screen.getByTestId('bookmarks-message').textContent).toContain(
+      '已导入 2 个文件夹（共 2 个书签），跳过 1 个重复。',
+    );
+    expect(screen.getByTestId('backup-rollback-button')).toBeTruthy();
+
+    const folders = useLayoutStore.getState().pages[0].filter((item) => item.type === 'folder');
+    expect(folders).toHaveLength(2);
+    expect(await getRollbackSnapshot()).not.toBeNull();
+  });
+
+  it('rejects non-bookmark HTML files with an actionable Chinese error without mutating layout state', async () => {
+    render(<DataTab />);
+
+    const badHtml = '<html><body><a href="https://example.com">Hello</a></body></html>';
+    const file = new File([badHtml], 'page.html', { type: 'text/html' });
+    Object.defineProperty(file, 'text', { value: async () => badHtml });
+    fireEvent.change(screen.getByTestId('bookmarks-file-input'), {
+      target: { files: [file] },
+    });
+
+    const message = await screen.findByTestId('bookmarks-message');
+    expect(message.textContent).toBe('未识别到有效书签，请选择浏览器导出的书签 HTML 文件');
+    expect(screen.queryByTestId('bookmarks-preview-card')).toBeNull();
+    expect(useLayoutStore.getState().pages[0]).toHaveLength(1);
   });
 });

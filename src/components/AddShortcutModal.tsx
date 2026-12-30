@@ -23,10 +23,17 @@ import {
   fetchBestShortcutIcon,
 } from '../utils/shortcutHelpers';
 import { useOverlayEscape } from '../utils/overlayGuard';
+import {
+  SAFE_RASTER_ICON_ACCEPT,
+  normalizeShortcutUrl,
+  sanitizeRasterIconDataUrl,
+  validateCustomIconFile,
+} from '../utils/safeUrl';
 import { ShortcutIcon } from './ShortcutIcon';
 
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
 export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
+const INVALID_URL_ERROR_MESSAGE = '请输入有效的 http:// 或 https:// 网址';
 
 type ModalModeTab = 'custom' | 'directory';
 
@@ -81,6 +88,8 @@ export function AddShortcutModal() {
   const [modeTab, setModeTab] = useState<ModalModeTab>('custom');
   const [directoryCategory, setDirectoryCategory] = useState<CuratedSiteFilterId>('all');
   const [directoryQuery, setDirectoryQuery] = useState('');
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [iconError, setIconError] = useState<string | null>(null);
   const [isFetching, setIsFetching] = useState(false);
   const [pendingFetchUrl, setPendingFetchUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +158,8 @@ export function AddShortcutModal() {
     const timerId = window.setTimeout(() => {
       const storePages = useLayoutStore.getState().pages;
       const storeCurrentPage = useLayoutStore.getState().currentPage;
+      setUrlError(null);
+      setIconError(null);
 
       if (editingFolderShortcut) {
         let folderShortcut = null;
@@ -247,6 +258,8 @@ export function AddShortcutModal() {
     setPendingAddPosition(null);
     setPendingShortcutData(null);
     setPendingFetchUrl(null);
+    setUrlError(null);
+    setIconError(null);
     setIsFetching(false);
     setModeTab('custom');
     setDirectoryCategory('all');
@@ -261,11 +274,6 @@ export function AddShortcutModal() {
   ]);
 
   useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);
-
-  const normalizeUrl = (url: string) => {
-    if (!url) return '';
-    return /^https?:\/\//i.test(url) ? url : `https://${url}`;
-  };
 
   const handleSelectModeTab = (tab: ModalModeTab) => {
     if (tab === 'directory') {
@@ -306,8 +314,8 @@ export function AddShortcutModal() {
       setPendingAddPosition(null);
     }
   };
-
   const handleSelectIconTab = (tab: IconEditorTab) => {
+    setIconError(null);
     if (tab !== 'auto') {
       cancelActiveFetch();
       setIsFetching(false);
@@ -337,9 +345,15 @@ export function AddShortcutModal() {
 
   const handleAddShortcut = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!urlInput) return;
+    if (!urlInput.trim()) return;
 
-    const finalUrl = normalizeUrl(urlInput);
+    const finalUrl = normalizeShortcutUrl(urlInput);
+    if (!finalUrl) {
+      setUrlError(INVALID_URL_ERROR_MESSAGE);
+      return;
+    }
+
+    setUrlError(null);
 
     let fallbackTitle = titleInput;
     if (!fallbackTitle) {
@@ -358,12 +372,13 @@ export function AddShortcutModal() {
         : undefined;
     const normalizedIconBgColor =
       iconMode === 'text' || iconMode === 'emoji' ? iconBgColor || undefined : undefined;
+    const safeBase64Icon = sanitizeRasterIconDataUrl(base64Icon) || undefined;
 
     const widgetData = {
       title: fallbackTitle,
       url: finalUrl,
       base64Icon:
-        iconMode === 'auto' || iconMode === 'manual' ? base64Icon || undefined : undefined,
+        iconMode === 'auto' || iconMode === 'manual' ? safeBase64Icon : undefined,
       iconMode,
       iconText: normalizedIconText,
       iconBgColor: normalizedIconBgColor,
@@ -461,9 +476,9 @@ export function AddShortcutModal() {
   };
 
   const fetchMetadata = async (url: string) => {
-    if (!url) return;
+    const targetUrl = normalizeShortcutUrl(url);
+    if (!targetUrl) return;
 
-    const targetUrl = normalizeUrl(url);
     const { token, controller } = startFetchRequest();
     const isStale = () => token !== fetchTokenRef.current || controller.signal.aborted;
 
@@ -515,9 +530,15 @@ export function AddShortcutModal() {
   };
 
   const handleRefetchIcon = async () => {
-    if (!urlInput) return;
+    if (!urlInput.trim()) return;
 
-    const targetUrl = normalizeUrl(urlInput);
+    const targetUrl = normalizeShortcutUrl(urlInput);
+    if (!targetUrl) {
+      setUrlError(INVALID_URL_ERROR_MESSAGE);
+      return;
+    }
+
+    setUrlError(null);
     const { token, controller } = startFetchRequest();
     const isStale = () => token !== fetchTokenRef.current || controller.signal.aborted;
 
@@ -541,6 +562,13 @@ export function AddShortcutModal() {
     event.target.value = '';
     if (!file) return;
 
+    const validation = validateCustomIconFile(file);
+    if (!validation.ok) {
+      setIconError(validation.error);
+      return;
+    }
+
+    setIconError(null);
     cancelActiveFetch();
     setIsFetching(true);
 
@@ -559,10 +587,17 @@ export function AddShortcutModal() {
         reader.readAsDataURL(file);
       });
 
-      setBase64Icon(nextBase64Icon);
+      const safeDataUrl = sanitizeRasterIconDataUrl(nextBase64Icon);
+      if (!safeDataUrl) {
+        setIconError('仅支持 PNG、JPG、WebP、GIF 或 ICO 格式的图片');
+        return;
+      }
+
+      setBase64Icon(safeDataUrl);
       setIconMode('manual');
     } catch (error) {
       console.error('Failed to read custom shortcut icon', error);
+      setIconError('读取图标文件失败，请重试');
     } finally {
       setIsFetching(false);
     }
@@ -588,8 +623,24 @@ export function AddShortcutModal() {
       return;
     }
 
-    if (!urlInput) return;
-    fetchMetadata(urlInput);
+    if (!urlInput.trim()) {
+      setUrlError(null);
+      return;
+    }
+
+    const normalized = normalizeShortcutUrl(urlInput);
+    if (!normalized) {
+      cancelActiveFetch();
+      setIsFetching(false);
+      setUrlError(INVALID_URL_ERROR_MESSAGE);
+      return;
+    }
+
+    setUrlError(null);
+    if (normalized !== urlInput) {
+      setUrlInput(normalized);
+    }
+    void fetchMetadata(normalized);
   };
 
   if (!isAddShortcutOpen) return null;
@@ -801,9 +852,18 @@ export function AddShortcutModal() {
                 autoFocus
                 type="text"
                 placeholder="例如: bilibili.com"
-                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+                aria-invalid={Boolean(urlError)}
+                className={clsx(
+                  'w-full rounded-xl border bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:bg-white focus:ring-2 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900',
+                  urlError
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/70'
+                    : 'border-transparent focus:border-indigo-500 focus:ring-indigo-500/20',
+                )}
                 value={urlInput}
-                onChange={(event) => setUrlInput(event.target.value)}
+                onChange={(event) => {
+                  setUrlInput(event.target.value);
+                  if (urlError) setUrlError(null);
+                }}
                 onBlur={handleUrlBlur}
               />
               {isFetching && (
@@ -812,6 +872,11 @@ export function AddShortcutModal() {
                 </div>
               )}
             </div>
+            {urlError && (
+              <p role="alert" className="mt-1 text-xs text-red-500 dark:text-red-400">
+                {urlError}
+              </p>
+            )}
           </div>
 
           <div className="flex items-end gap-3">
@@ -919,7 +984,7 @@ export function AddShortcutModal() {
                     skipNextUrlBlurFetchRef.current = true;
                   }}
                   onClick={handleRefetchIcon}
-                  disabled={!urlInput || isFetching}
+                  disabled={!urlInput.trim() || isFetching}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
                 >
                   <RefreshCw size={12} />
@@ -1083,29 +1148,36 @@ export function AddShortcutModal() {
             )}
 
             {activeTab === 'manual' && (
-              <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {base64Icon ? '已选择自定义图片' : '支持 PNG / JPG / SVG / WebP'}
-                </span>
-                <button
-                  type="button"
-                  onMouseDown={() => {
-                    skipNextUrlBlurFetchRef.current = true;
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isFetching}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
-                >
-                  <Upload size={12} />
-                  上传自定义图标
-                </button>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/40">
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {base64Icon ? '已选择自定义图片' : '支持 PNG / JPG / WebP / GIF / ICO（≤ 512 KB）'}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={() => {
+                      skipNextUrlBlurFetchRef.current = true;
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isFetching}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                  >
+                    <Upload size={12} />
+                    上传自定义图标
+                  </button>
+                </div>
+                {iconError && (
+                  <p role="alert" className="text-xs text-red-500 dark:text-red-400">
+                    {iconError}
+                  </p>
+                )}
               </div>
             )}
 
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept={SAFE_RASTER_ICON_ACCEPT}
               className="hidden"
               onChange={handleCustomIconUpload}
             />
@@ -1113,7 +1185,7 @@ export function AddShortcutModal() {
 
           <button
             type="submit"
-            disabled={!urlInput}
+            disabled={!urlInput.trim()}
             className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
           >
             {isEditing ? '保存修改' : '确认添加'}

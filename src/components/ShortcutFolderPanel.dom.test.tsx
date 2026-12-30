@@ -84,7 +84,7 @@ describe('ShortcutFolderPanel', () => {
     expect(screen.getByText('Vite')).toBeTruthy();
 
     fireEvent.click(screen.getByText('GitHub').closest('button')!);
-    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank');
+    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank', 'noopener,noreferrer');
 
     act(() => {
       useLayoutStore.setState({
@@ -92,7 +92,76 @@ describe('ShortcutFolderPanel', () => {
       });
     });
     fireEvent.click(screen.getByText('MDN').closest('button')!);
-    expect(openSpy).toHaveBeenCalledWith('https://developer.mozilla.org', '_self');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://developer.mozilla.org',
+      '_self',
+      'noopener,noreferrer',
+    );
+  });
+
+  it('refuses to open unsafe URL schemes and ignores SVG base64Icon in drag preview', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    useLayoutStore.setState({
+      openFolderId: 'folder-1',
+      isEditMode: false,
+      pages: [
+        [
+          {
+            i: 'folder-1',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '安全测试',
+              items: [
+                { id: 'bad-1', title: 'JS Link', url: 'javascript:alert(1)', iconMode: 'auto' },
+                { id: 'bad-2', title: 'Data Link', url: 'data:text/html,hi', iconMode: 'auto' },
+                {
+                  id: 'bad-3',
+                  title: 'SVG Icon',
+                  url: 'file:///etc/passwd',
+                  iconMode: 'manual',
+                  base64Icon: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+                },
+              ],
+            },
+          },
+        ],
+      ],
+    });
+
+    const { container } = render(<ShortcutFolderPanel />);
+
+    fireEvent.click(screen.getByText('JS Link').closest('button')!);
+    fireEvent.click(screen.getByText('Data Link').closest('button')!);
+    fireEvent.click(screen.getByText('SVG Icon').closest('button')!);
+    expect(openSpy).not.toHaveBeenCalled();
+
+    // SVG base64Icon must not be rendered as an <img>
+    expect(container.querySelector('img[src*="svg"]')).toBeNull();
+
+    // Switch to edit mode and trigger dragStart without rendered [data-shortcut-icon-root]
+    act(() => {
+      useLayoutStore.setState({ isEditMode: true });
+    });
+    const svgButton = screen.getByText('SVG Icon').closest('button')!;
+    svgButton.querySelectorAll('[data-shortcut-icon-root]').forEach((node) => node.remove());
+
+    const setDragImage = vi.fn();
+    fireEvent.dragStart(svgButton, {
+      dataTransfer: {
+        effectAllowed: 'move',
+        setData: vi.fn(),
+        setDragImage,
+      },
+    });
+
+    expect(setDragImage).toHaveBeenCalledTimes(1);
+    const previewEl = setDragImage.mock.calls[0][0] as HTMLElement;
+    expect(previewEl.querySelector('img')).toBeNull();
+    expect(previewEl.textContent).toContain('S');
   });
 
   it('edits folder title on Enter and blur in edit mode, falls back to 文件夹 when blank, and cancels on Escape', () => {

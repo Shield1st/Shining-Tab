@@ -358,7 +358,7 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
 
     // Open shortcut
     fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
-    expect(openSpy).toHaveBeenCalledWith('https://docs.example.com', '_blank');
+    expect(openSpy).toHaveBeenCalledWith('https://docs.example.com', '_blank', 'noopener,noreferrer');
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // Edit shortcut
@@ -497,5 +497,59 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
       iconMode: 'emoji',
       iconEmoji: '📚',
     });
+  });
+
+  it('refuses to open shortcuts with unsafe URL schemes from desktop or folder context menus', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'shortcut-unsafe',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: 'Unsafe', url: 'javascript:alert(1)' },
+          },
+          {
+            i: 'folder-unsafe',
+            x: 1,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '文件夹',
+              items: [
+                { id: 'f-data', title: 'Data', url: 'data:text/html,evil' },
+                { id: 'f-file', title: 'File', url: 'file:///etc/passwd' },
+              ],
+            },
+          },
+        ],
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'shortcut-unsafe' },
+    });
+
+    const onClose = vi.fn();
+    const { rerender } = render(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
+    expect(openSpy).not.toHaveBeenCalled();
+
+    useLayoutStore.setState({
+      contextMenuTarget: { type: 'folder-shortcut', folderId: 'folder-unsafe', shortcutId: 'f-data' },
+    });
+    rerender(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
+    expect(openSpy).not.toHaveBeenCalled();
+
+    useLayoutStore.setState({
+      contextMenuTarget: { type: 'folder-shortcut', folderId: 'folder-unsafe', shortcutId: 'f-file' },
+    });
+    rerender(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
+    expect(openSpy).not.toHaveBeenCalled();
   });
 });

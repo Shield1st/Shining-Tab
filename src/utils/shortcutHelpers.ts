@@ -4,9 +4,15 @@ import {
   readBoundedImageBlob,
   type FetchLike,
 } from './fetchResilience';
+import {
+  MAX_SHORTCUT_ICON_BYTES,
+  isAllowedRasterIconMime,
+  sanitizeHttpUrl,
+  sanitizeRasterIconDataUrl,
+} from './safeUrl';
 
 export const SHORTCUT_ICON_TIMEOUT_MS = 5_000;
-export const SHORTCUT_ICON_MAX_BYTES = 512 * 1024;
+export const SHORTCUT_ICON_MAX_BYTES = MAX_SHORTCUT_ICON_BYTES;
 
 export interface FetchShortcutIconOptions {
   signal?: AbortSignal;
@@ -207,9 +213,12 @@ function preloadImageSource(src: string, minimumSize: number): Promise<string | 
   });
 }
 
-async function isUsableIconBlob(blob: Blob): Promise<boolean> {
-  if (!blob.type.startsWith('image/')) return false;
-  if (blob.size < 50) return false;
+async function isUsableIconBlob(
+  blob: Blob,
+  maxBytes = SHORTCUT_ICON_MAX_BYTES,
+): Promise<boolean> {
+  if (!isAllowedRasterIconMime(blob.type)) return false;
+  if (blob.size < 50 || blob.size > maxBytes) return false;
 
   const objectUrl = URL.createObjectURL(blob);
 
@@ -233,20 +242,22 @@ export function getGradientFromTitle(title: string): string {
 }
 
 export function getGoogleFaviconUrl(siteUrl: string): string | null {
-  if (!siteUrl) return null;
+  const safeSiteUrl = sanitizeHttpUrl(siteUrl);
+  if (!safeSiteUrl) return null;
 
   try {
-    return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(siteUrl)}&size=128`;
+    return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(safeSiteUrl)}&size=128`;
   } catch {
     return null;
   }
 }
 
 export function getDirectFaviconUrl(siteUrl: string): string | null {
-  if (!siteUrl) return null;
+  const safeSiteUrl = sanitizeHttpUrl(siteUrl);
+  if (!safeSiteUrl) return null;
 
   try {
-    const urlObject = new URL(siteUrl);
+    const urlObject = new URL(safeSiteUrl);
     return `${urlObject.origin}/favicon.ico`;
   } catch {
     return null;
@@ -256,13 +267,15 @@ export function getDirectFaviconUrl(siteUrl: string): string | null {
 export function getShortcutIconCandidates(siteUrl?: string, preferredIconUrl?: string): string[] {
   const candidates = new Set<string>();
 
-  if (preferredIconUrl) {
-    candidates.add(preferredIconUrl);
+  const safePreferredIconUrl = sanitizeHttpUrl(preferredIconUrl);
+  if (safePreferredIconUrl) {
+    candidates.add(safePreferredIconUrl);
   }
 
-  if (siteUrl) {
-    const googleFavicon = getGoogleFaviconUrl(siteUrl);
-    const directFavicon = getDirectFaviconUrl(siteUrl);
+  const safeSiteUrl = sanitizeHttpUrl(siteUrl);
+  if (safeSiteUrl) {
+    const googleFavicon = getGoogleFaviconUrl(safeSiteUrl);
+    const directFavicon = getDirectFaviconUrl(safeSiteUrl);
 
     if (googleFavicon) {
       candidates.add(googleFavicon);
@@ -278,7 +291,12 @@ export function getShortcutIconCandidates(siteUrl?: string, preferredIconUrl?: s
 
 export async function preloadFirstValidShortcutIcon(candidates: string[]): Promise<string | null> {
   for (const candidate of candidates) {
-    const resolved = await preloadImageSource(candidate, 8);
+    const safeCandidate = sanitizeHttpUrl(candidate);
+    if (!safeCandidate) {
+      continue;
+    }
+
+    const resolved = await preloadImageSource(safeCandidate, 8);
     if (resolved) {
       return resolved;
     }
@@ -324,12 +342,12 @@ export async function fetchBestShortcutIcon(
         return null;
       }
 
-      const isUsable = await isUsableIconBlob(blob);
+      const isUsable = await isUsableIconBlob(blob, maxBytes);
       if (!isUsable) {
         continue;
       }
 
-      const dataUrl = await readBlobAsDataUrl(blob);
+      const dataUrl = sanitizeRasterIconDataUrl(await readBlobAsDataUrl(blob));
       if (signal?.aborted) {
         return null;
       }

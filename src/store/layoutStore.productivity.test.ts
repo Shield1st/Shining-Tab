@@ -1,0 +1,408 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_POMODORO_SETTINGS,
+  DEFAULT_PRODUCTIVITY_STATE,
+  useLayoutStore,
+} from './layoutStore';
+import { POMODORO_ALARM_NAME } from '../widgets/pomodoro/pomodoroTimer';
+
+const initialLayoutState = useLayoutStore.getState();
+
+function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState>> = {}) {
+  useLayoutStore.setState(
+    {
+      ...initialLayoutState,
+      hasHydrated: true,
+      isEditMode: false,
+      isSettingsOpen: false,
+      isProductivityOpen: false,
+      contextMenuTarget: null,
+      openFolderId: null,
+      widgets: {
+        ...initialLayoutState.widgets,
+        pomodoro: { ...DEFAULT_POMODORO_SETTINGS },
+      },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        todos: [],
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
+      },
+      ...overrides,
+    },
+    true,
+  );
+}
+
+const BASE_TIME = new Date(2026, 4, 15, 9, 0, 0).getTime();
+
+describe('layoutStore productivity actions', () => {
+  let alarmsCreate: ReturnType<typeof vi.fn>;
+  let alarmsClear: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME);
+    alarmsCreate = vi.fn();
+    alarmsClear = vi.fn();
+    vi.stubGlobal('chrome', {
+      alarms: {
+        create: alarmsCreate,
+        clear: alarmsClear,
+      },
+    });
+    resetStore();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe('daily focus', () => {
+    it('sets daily focus text and resets completion when cleared or whitespace-only', () => {
+      const store = useLayoutStore.getState();
+
+      store.setDailyFocus('完成核心重构');
+      expect(useLayoutStore.getState().productivity.dailyFocus).toBe('完成核心重构');
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(true);
+
+      // Updating to another non-empty focus preserves completion state
+      store.setDailyFocus('完成核心重构与验证');
+      expect(useLayoutStore.getState().productivity.dailyFocus).toBe('完成核心重构与验证');
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(true);
+
+      // Whitespace-only or empty text resets dailyFocusCompleted to false
+      store.setDailyFocus('   ');
+      expect(useLayoutStore.getState().productivity.dailyFocus).toBe('   ');
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+
+      store.setDailyFocus('重新设定');
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(true);
+
+      store.setDailyFocus('');
+      expect(useLayoutStore.getState().productivity.dailyFocus).toBe('');
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+    });
+
+    it('guards toggleDailyFocusCompleted when dailyFocus is blank', () => {
+      const store = useLayoutStore.getState();
+
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+
+      store.setDailyFocus('   \t ');
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+
+      store.setDailyFocus('写测试');
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(true);
+
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+    });
+  });
+
+  describe('todos', () => {
+    it('adds trimmed todos and ignores empty or whitespace-only input', () => {
+      const store = useLayoutStore.getState();
+
+      store.addTodo('');
+      store.addTodo('   \n\t  ');
+      expect(useLayoutStore.getState().productivity.todos).toEqual([]);
+
+      store.addTodo('  编写单元测试  ');
+      vi.advanceTimersByTime(1000);
+      store.addTodo('核对构建产物');
+
+      const todos = useLayoutStore.getState().productivity.todos;
+      expect(todos).toHaveLength(2);
+      expect(todos[0]).toMatchObject({
+        text: '编写单元测试',
+        completed: false,
+        createdAt: BASE_TIME,
+      });
+      expect(todos[0].id).toMatch(/^todo-/);
+      expect(todos[1]).toMatchObject({
+        text: '核对构建产物',
+        completed: false,
+        createdAt: BASE_TIME + 1000,
+      });
+      expect(todos[1].id).not.toBe(todos[0].id);
+    });
+
+    it('toggles, removes, and clears completed todos accurately', () => {
+      const store = useLayoutStore.getState();
+      store.addTodo('任务 A');
+      store.addTodo('任务 B');
+      store.addTodo('任务 C');
+
+      const [a, b, c] = useLayoutStore.getState().productivity.todos;
+
+      // toggleTodo flips target only and ignores unknown IDs
+      store.toggleTodo(a.id);
+      store.toggleTodo('todo-missing');
+      expect(useLayoutStore.getState().productivity.todos.map((item) => item.completed)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+
+      store.toggleTodo(a.id);
+      expect(useLayoutStore.getState().productivity.todos[0].completed).toBe(false);
+
+      store.toggleTodo(a.id);
+      store.toggleTodo(c.id);
+
+      // removeTodo removes target only
+      store.removeTodo(b.id);
+      expect(useLayoutStore.getState().productivity.todos.map((item) => item.id)).toEqual([
+        a.id,
+        c.id,
+      ]);
+
+      // Add an incomplete item back before clearing completed
+      store.addTodo('任务 D');
+      const d = useLayoutStore.getState().productivity.todos[2];
+
+      store.clearCompletedTodos();
+      expect(useLayoutStore.getState().productivity.todos).toEqual([d]);
+    });
+  });
+
+  describe('notes', () => {
+    it('sets notes text and toggles checklist checkboxes by line index', () => {
+      const store = useLayoutStore.getState();
+
+      store.setNotes('会议纪要\n- [ ] 检查存储\n- [x] 核对样式');
+      expect(useLayoutStore.getState().productivity.notes).toBe(
+        '会议纪要\n- [ ] 检查存储\n- [x] 核对样式',
+      );
+
+      store.toggleNoteCheckbox(1);
+      expect(useLayoutStore.getState().productivity.notes).toBe(
+        '会议纪要\n- [x] 检查存储\n- [x] 核对样式',
+      );
+
+      store.toggleNoteCheckbox(2);
+      expect(useLayoutStore.getState().productivity.notes).toBe(
+        '会议纪要\n- [x] 检查存储\n- [ ] 核对样式',
+      );
+
+      // Non-checkbox or out-of-range line leaves notes unchanged
+      store.toggleNoteCheckbox(0);
+      store.toggleNoteCheckbox(99);
+      expect(useLayoutStore.getState().productivity.notes).toBe(
+        '会议纪要\n- [x] 检查存储\n- [ ] 核对样式',
+      );
+    });
+  });
+
+  describe('pomodoro actions and chrome.alarms sync', () => {
+    it('starts from idle, pauses, resumes from paused, and syncs chrome.alarms', () => {
+      const store = useLayoutStore.getState();
+
+      store.startPomodoroTimer(BASE_TIME);
+      const started = useLayoutStore.getState().productivity.pomodoro;
+      expect(started.status).toBe('running');
+      expect(started.phase).toBe('focus');
+      expect(started.remainingMs).toBe(25 * 60_000);
+      expect(started.endAt).toBe(BASE_TIME + 25 * 60_000);
+      expect(started.completedDate).toBe('2026-05-15');
+      expect(alarmsCreate).toHaveBeenCalledTimes(1);
+      expect(alarmsCreate).toHaveBeenCalledWith(POMODORO_ALARM_NAME, {
+        when: BASE_TIME + 25 * 60_000,
+      });
+
+      // Advance 5 minutes and pause
+      const pauseTime = BASE_TIME + 5 * 60_000;
+      vi.setSystemTime(pauseTime);
+      store.pausePomodoroTimer(pauseTime);
+
+      const paused = useLayoutStore.getState().productivity.pomodoro;
+      expect(paused.status).toBe('paused');
+      expect(paused.remainingMs).toBe(20 * 60_000);
+      expect(paused.endAt).toBeNull();
+      expect(alarmsClear).toHaveBeenCalledTimes(1);
+      expect(alarmsClear).toHaveBeenCalledWith(POMODORO_ALARM_NAME);
+
+      // Resume from paused uses remainingMs (20m) and schedules new alarm
+      const resumeTime = pauseTime + 60_000;
+      vi.setSystemTime(resumeTime);
+      store.startPomodoroTimer(resumeTime);
+
+      const resumed = useLayoutStore.getState().productivity.pomodoro;
+      expect(resumed.status).toBe('running');
+      expect(resumed.remainingMs).toBe(20 * 60_000);
+      expect(resumed.endAt).toBe(resumeTime + 20 * 60_000);
+      expect(alarmsCreate).toHaveBeenCalledTimes(2);
+      expect(alarmsCreate).toHaveBeenLastCalledWith(POMODORO_ALARM_NAME, {
+        when: resumeTime + 20 * 60_000,
+      });
+    });
+
+    it('resets timer to full phase duration and clears chrome alarm', () => {
+      const store = useLayoutStore.getState();
+
+      store.startPomodoroTimer(BASE_TIME);
+      vi.advanceTimersByTime(3 * 60_000);
+      store.resetPomodoroTimer(Date.now());
+
+      const resetState = useLayoutStore.getState().productivity.pomodoro;
+      expect(resetState.status).toBe('idle');
+      expect(resetState.phase).toBe('focus');
+      expect(resetState.remainingMs).toBe(25 * 60_000);
+      expect(resetState.endAt).toBeNull();
+      expect(alarmsClear).toHaveBeenCalledWith(POMODORO_ALARM_NAME);
+    });
+
+    it('switches phases to shortBreak, longBreak, and focus while clearing alarm', () => {
+      const store = useLayoutStore.getState();
+
+      store.startPomodoroTimer(BASE_TIME);
+      alarmsClear.mockClear();
+
+      store.switchPomodoroPhase('shortBreak', BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'shortBreak',
+        status: 'idle',
+        remainingMs: 5 * 60_000,
+        endAt: null,
+      });
+      expect(alarmsClear).toHaveBeenCalledTimes(1);
+      expect(alarmsClear).toHaveBeenLastCalledWith(POMODORO_ALARM_NAME);
+
+      store.switchPomodoroPhase('longBreak', BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'longBreak',
+        status: 'idle',
+        remainingMs: 15 * 60_000,
+        endAt: null,
+      });
+      expect(alarmsClear).toHaveBeenCalledTimes(2);
+
+      store.switchPomodoroPhase('focus', BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'focus',
+        status: 'idle',
+        remainingMs: 25 * 60_000,
+        endAt: null,
+      });
+      expect(alarmsClear).toHaveBeenCalledTimes(3);
+    });
+
+    it('skips phases, tracks completedToday and longBreak cycle, and clears alarm', () => {
+      const store = useLayoutStore.getState();
+
+      // Cycle 1: focus -> shortBreak
+      store.startPomodoroTimer(BASE_TIME);
+      expect(store.skipPomodoroPhase(BASE_TIME)).toBe('focus');
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'shortBreak',
+        status: 'idle',
+        remainingMs: 5 * 60_000,
+        endAt: null,
+        completedToday: 1,
+        completedDate: '2026-05-15',
+        cycleCount: 1,
+      });
+      expect(alarmsClear).toHaveBeenCalledWith(POMODORO_ALARM_NAME);
+
+      // shortBreak -> focus (does not increment completedToday)
+      expect(store.skipPomodoroPhase(BASE_TIME)).toBe('shortBreak');
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'focus',
+        status: 'idle',
+        remainingMs: 25 * 60_000,
+        completedToday: 1,
+        cycleCount: 1,
+      });
+
+      // Advance to 4th focus completion -> transitions to longBreak and resets cycleCount to 0
+      useLayoutStore.setState((state) => ({
+        productivity: {
+          ...state.productivity,
+          pomodoro: {
+            ...state.productivity.pomodoro,
+            phase: 'focus',
+            cycleCount: 3,
+            completedToday: 3,
+            completedDate: '2026-05-15',
+          },
+        },
+      }));
+
+      expect(store.skipPomodoroPhase(BASE_TIME)).toBe('focus');
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'longBreak',
+        status: 'idle',
+        remainingMs: 15 * 60_000,
+        completedToday: 4,
+        cycleCount: 0,
+      });
+
+      // longBreak -> focus
+      expect(store.skipPomodoroPhase(BASE_TIME)).toBe('longBreak');
+      expect(useLayoutStore.getState().productivity.pomodoro.phase).toBe('focus');
+    });
+
+    it('updates pomodoro focus label without disturbing timer state', () => {
+      const store = useLayoutStore.getState();
+
+      store.setPomodoroFocusLabel('阅读技术文档');
+      expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('阅读技术文档');
+
+      store.setPomodoroFocusLabel('');
+      expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('');
+    });
+
+    it('reconciles expired running timer, clears alarm, and rolls over daily count on new day', () => {
+      const store = useLayoutStore.getState();
+
+      // Fresh idle state with no completedDate does not mutate or clear alarms
+      const beforeIdle = useLayoutStore.getState().productivity.pomodoro;
+      expect(store.reconcilePomodoroTimer(BASE_TIME)).toBeNull();
+      expect(useLayoutStore.getState().productivity.pomodoro).toBe(beforeIdle);
+      expect(alarmsClear).not.toHaveBeenCalled();
+
+      // Start focus timer; before expiration reconcile returns null and keeps running
+      store.startPomodoroTimer(BASE_TIME);
+      const midTime = BASE_TIME + 10 * 60_000;
+      vi.setSystemTime(midTime);
+      expect(store.reconcilePomodoroTimer(midTime)).toBeNull();
+      expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
+      expect(alarmsClear).not.toHaveBeenCalled();
+
+      // At/after endAt reconcile completes focus phase and clears alarm
+      const endTime = BASE_TIME + 25 * 60_000;
+      vi.setSystemTime(endTime);
+      expect(store.reconcilePomodoroTimer(endTime)).toBe('focus');
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        phase: 'shortBreak',
+        status: 'idle',
+        remainingMs: 5 * 60_000,
+        endAt: null,
+        completedToday: 1,
+        completedDate: '2026-05-15',
+        cycleCount: 1,
+      });
+      expect(alarmsClear).toHaveBeenCalledTimes(1);
+      expect(alarmsClear).toHaveBeenCalledWith(POMODORO_ALARM_NAME);
+
+      // Next day rollover resets completedToday to 0 without clearing alarms again
+      const nextDay = new Date(2026, 4, 16, 8, 0, 0).getTime();
+      vi.setSystemTime(nextDay);
+      expect(store.reconcilePomodoroTimer(nextDay)).toBeNull();
+      expect(useLayoutStore.getState().productivity.pomodoro).toMatchObject({
+        completedToday: 0,
+        completedDate: '2026-05-16',
+      });
+      expect(alarmsClear).toHaveBeenCalledTimes(1);
+    });
+  });
+});

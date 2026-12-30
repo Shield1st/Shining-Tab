@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { ShortcutWidget } from '../widgets/ShortcutWidget';
 import { ShortcutGlyph } from './ShortcutGlyph';
@@ -174,5 +174,68 @@ describe('ShortcutGlyph label height and flex-shrink protection', () => {
     );
     expect(previewRender.container.querySelector('[data-icon-mode="text"]')?.textContent).toBe('CI');
     expect(previewRender.container.querySelector('[data-icon-mode="emoji"]')?.textContent).toBe('📚');
+  });
+
+  it('sanitizes ShortcutWidget href, sets rel="noopener noreferrer", and blocks unsafe schemes', () => {
+    useLayoutStore.setState((state) => ({
+      isEditMode: false,
+      general: { ...state.general, openInNewTab: true },
+    }));
+
+    const safeRender = render(
+      <ShortcutWidget data={{ title: 'GitHub', url: 'https://github.com' }} />,
+    );
+    const safeAnchor = safeRender.container.querySelector('a') as HTMLAnchorElement;
+    expect(safeAnchor.getAttribute('href')).toBe('https://github.com');
+    expect(safeAnchor.getAttribute('target')).toBe('_blank');
+    expect(safeAnchor.getAttribute('rel')).toBe('noopener noreferrer');
+    safeRender.unmount();
+
+    for (const unsafeUrl of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd']) {
+      const unsafeRender = render(
+        <ShortcutWidget data={{ title: 'Unsafe', url: unsafeUrl }} />,
+      );
+      const unsafeAnchor = unsafeRender.container.querySelector('a') as HTMLAnchorElement;
+      expect(unsafeAnchor.getAttribute('href')).toBeNull();
+      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
+      fireEvent(unsafeAnchor, clickEvent);
+      expect(clickEvent.defaultPrevented).toBe(true);
+      unsafeRender.unmount();
+    }
+  });
+
+  it('ignores SVG and non-image base64Icon values in ShortcutIcon and falls back to letter avatar', () => {
+    const svgRender = render(
+      <ShortcutIcon
+        title="Vector"
+        iconMode="manual"
+        base64Icon="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
+      />,
+    );
+    expect(svgRender.container.querySelector('img')).toBeNull();
+    expect(svgRender.container.textContent).toBe('V');
+    svgRender.unmount();
+
+    const htmlRender = render(
+      <ShortcutIcon
+        title="Payload"
+        iconMode="manual"
+        base64Icon="data:text/html;base64,PGgxPkhlbGxvPC9oMT4="
+      />,
+    );
+    expect(htmlRender.container.querySelector('img')).toBeNull();
+    expect(htmlRender.container.textContent).toBe('P');
+    htmlRender.unmount();
+
+    const pngRender = render(
+      <ShortcutIcon
+        title="Raster"
+        iconMode="manual"
+        base64Icon="data:image/png;base64,iVBORw0KGgo="
+      />,
+    );
+    const img = pngRender.container.querySelector('img') as HTMLImageElement;
+    expect(img).not.toBeNull();
+    expect(img.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
   });
 });

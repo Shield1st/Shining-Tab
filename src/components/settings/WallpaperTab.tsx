@@ -34,9 +34,15 @@ export function WallpaperTab() {
   useEffect(() => {
     if (!sourceKey) return;
     let active = true;
-    void wallpaperEngine.list({ sourceKey }).then((list) => {
-      if (active) setPrepared(list.length);
-    });
+    void wallpaperEngine
+      .list({ sourceKey })
+      .then((list) => {
+        if (active) setPrepared(list.length);
+      })
+      .catch((error) => {
+        console.warn('[WallpaperTab] failed to list prepared wallpapers', error);
+        if (active) setPrepared(0);
+      });
     return () => {
       active = false;
     };

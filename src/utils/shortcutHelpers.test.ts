@@ -159,4 +159,47 @@ describe('shortcutHelpers', () => {
     const tintedEmoji = resolveShortcutBg('rose', 'emoji', 'Test');
     expect(tintedEmoji.className).toContain('from-rose-400');
   });
+
+  it('skips non-http(s) preferredIconUrl and siteUrl in getShortcutIconCandidates', () => {
+    expect(
+      getShortcutIconCandidates('https://example.com', 'javascript:alert(1)'),
+    ).toEqual([
+      getGoogleFaviconUrl('https://example.com'),
+      'https://example.com/favicon.ico',
+    ]);
+
+    expect(
+      getShortcutIconCandidates('https://example.com', 'data:image/svg+xml;base64,PHN2Zy8+'),
+    ).toEqual([
+      getGoogleFaviconUrl('https://example.com'),
+      'https://example.com/favicon.ico',
+    ]);
+
+    expect(getShortcutIconCandidates('javascript:alert(1)', 'file:///etc/passwd')).toEqual([]);
+    expect(getGoogleFaviconUrl('javascript:alert(1)')).toBeNull();
+  });
+
+  it('rejects image/svg+xml blobs and falls back to the next raster icon candidate', async () => {
+    const seen: string[] = [];
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+    const fetchMock = vi.fn(async (input: string) => {
+      seen.push(input);
+      if (seen.length === 1) {
+        return new Response(svgBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/svg+xml' },
+        });
+      }
+      return createImageResponse(validIconBytes);
+    });
+
+    const result = await fetchBestShortcutIcon('https://example.com', 'https://cdn.example.com/icon.svg', {
+      fetchImpl: fetchMock,
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBe('https://cdn.example.com/icon.svg');
+    expect(result).toMatch(/^data:image\/png;base64,/);
+  });
 });

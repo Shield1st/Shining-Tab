@@ -427,4 +427,14 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ isZenMode: true }, 5).isZenMode).toBe(true);
     expect(migrateLayoutState({ isZenMode: false }, 4).isZenMode).toBe(false);
   });
+
+  it('normalizes an empty persisted pages array to a single empty page', () => {
+    const migratedV5 = migrateLayoutState({ pages: [], currentPage: 2 }, 5);
+    expect(migratedV5.pages).toEqual([[]]);
+    expect(migratedV5.currentPage).toBe(0);
+
+    const migratedV4 = migrateLayoutState({ pages: [], currentPage: 1 }, 4);
+    expect(migratedV4.pages).toEqual([[]]);
+    expect(migratedV4.currentPage).toBe(0);
+  });
 });

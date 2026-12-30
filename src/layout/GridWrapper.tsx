@@ -268,17 +268,22 @@ export function GridWrapper() {
         return
       }
 
-      const newLayout = currentLayout.map((item) => {
+      const newLayout: LayoutItem[] = currentLayout.map((item) => {
         const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i)
 
-        return {
-          ...item,
-          type: original?.type || 'unknown',
-          data: original?.data,
-          pinned: original?.pinned,
+        const next: LayoutItem = {
+          i: item.i,
+          x: item.x,
+          y: item.y,
           w: item.w,
           h: item.h,
+          type: original?.type || 'unknown',
         }
+        if (typeof original?.minW === 'number') next.minW = original.minW
+        if (typeof original?.minH === 'number') next.minH = original.minH
+        if (typeof original?.pinned === 'boolean') next.pinned = original.pinned
+        if (original?.data !== undefined) next.data = original.data
+        return next
       })
 
       updateLayout(newLayout)

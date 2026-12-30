@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Check, Link2, ListPlus, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Link2, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type PomodoroPhase } from '../store/layoutStore';
@@ -12,7 +12,6 @@ import { SettingsBlock } from './settings/ui/SettingsBlock';
 import { Switch } from './settings/ui/Switch';
 import { HintText } from './settings/ui/HintText';
 import { inputClass, smallButtonClass } from './settings/ui/styles';
-import { appendChecklistLine, parseChecklistLines } from '../widgets/notes/markdownChecklist';
 import { formatPomodoroDisplay, getPhaseLabel } from '../widgets/pomodoro/pomodoroTimer';
 import { usePomodoroTicker } from '../hooks/usePomodoroTicker';
 import {
@@ -229,65 +228,18 @@ function TodoTabView() {
 function NotesTabView() {
   const notes = useLayoutStore((state) => state.productivity.notes);
   const setNotes = useLayoutStore((state) => state.setNotes);
-  const toggleNoteCheckbox = useLayoutStore((state) => state.toggleNoteCheckbox);
-
-  const checklistItems = useMemo(() => parseChecklistLines(notes), [notes]);
 
   return (
     <div className="flex flex-col gap-6">
-      {checklistItems.length > 0 && (
-        <SettingsSection title="清单快捷勾选" testId="notes-checklist-section">
-          <SettingsCard className="gap-1.5 p-2.5">
-            {checklistItems.map((item) => (
-              <button
-                key={item.lineIndex}
-                type="button"
-                data-testid={`note-checkbox-${item.lineIndex}`}
-                aria-pressed={item.checked}
-                onClick={() => toggleNoteCheckbox(item.lineIndex)}
-                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-white/70 dark:hover:bg-white/5"
-              >
-                <span
-                  className={clsx(
-                    'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
-                    item.checked
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                      : 'border-zinc-300 bg-white/80 text-transparent dark:border-zinc-600 dark:bg-zinc-800',
-                  )}
-                >
-                  <Check size={11} strokeWidth={3} />
-                </span>
-                <span
-                  className={clsx(
-                    'min-w-0 flex-1 break-words',
-                    item.checked
-                      ? 'text-zinc-400 line-through dark:text-zinc-500'
-                      : 'text-zinc-800 dark:text-zinc-100',
-                  )}
-                >
-                  {item.label || '未命名清单项'}
-                </span>
-              </button>
-            ))}
-          </SettingsCard>
-        </SettingsSection>
-      )}
-
       <SettingsSection title="快速便签" testId="productivity-section-notes">
         <SettingsBlock
-          hint="本地自动保存，支持使用 - [ ] 编写可勾选清单"
+          hint="本地自动保存，随时记录想法与草稿"
           footer={
-            <div className="mt-2 flex items-center justify-between">
-              <button
-                type="button"
-                data-testid="notes-insert-checkbox"
-                onClick={() => setNotes(appendChecklistLine(notes))}
-                className={smallButtonClass}
+            <div className="mt-2 flex items-center justify-end">
+              <span
+                data-testid="notes-char-count"
+                className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500"
               >
-                <ListPlus size={14} />
-                <span>插入清单项</span>
-              </button>
-              <span className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
                 {notes.length} 字
               </span>
             </div>
@@ -297,7 +249,7 @@ function NotesTabView() {
             data-testid="notes-textarea"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder={'随手记录想法或待办…\n例如：\n- [ ] 整理今日工作要点'}
+            placeholder="随手记下想法、链接或临时草稿…"
             rows={11}
             className={clsx(inputClass, 'min-h-[240px] resize-y leading-relaxed')}
           />

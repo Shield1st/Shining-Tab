@@ -383,7 +383,7 @@ function App() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden font-sans text-zinc-800 transition-colors duration-500 selection:bg-indigo-500/20">
+    <div className="relative min-h-screen overflow-x-hidden font-sans text-zinc-800 transition-colors duration-500 selection:bg-[var(--accent-soft)]">
       <WallpaperLayer />
 
       {isSettingsOpen && (
@@ -427,7 +427,7 @@ function App() {
             height: activeFolderExtractPreview.rect.height,
           }}
         >
-          <div className="absolute inset-0 rounded-[1.7rem] border border-dashed border-indigo-400/80 bg-white/18 shadow-[0_20px_36px_rgba(99,102,241,0.22)] backdrop-blur-lg dark:bg-indigo-500/10" />
+          <div className="absolute inset-0 rounded-[1.7rem] border border-dashed border-[var(--accent)] bg-[var(--accent-soft)] shadow-[0_20px_36px_var(--accent-soft)] backdrop-blur-lg" />
           <div className="absolute inset-1.5 rounded-[1.45rem] border border-white/30 bg-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] dark:border-white/10 dark:bg-black/10" />
           <div className="absolute inset-0 flex items-center justify-center">
             <ShortcutGlyph
@@ -492,7 +492,7 @@ function App() {
               title="退出专注模式"
               aria-label="退出专注模式"
               aria-pressed={true}
-              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-20 shadow-md backdrop-blur-xl transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+              className="flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-20 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:text-zinc-100"
             >
               <Minimize2 size={15} />
               <span>退出专注模式</span>
@@ -503,7 +503,8 @@ function App() {
                 <>
                   <button
                     onClick={() => setIsAddMenuOpen(!isAddMenuOpen)}
-                    className="flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500 px-4 py-2 text-white shadow-lg shadow-indigo-500/30 transition-all active:scale-95 hover:bg-indigo-400"
+                    data-testid="add-widget-trigger"
+                    className="flex items-center gap-2 rounded-full border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-white shadow-lg shadow-[var(--accent-soft)] transition-all active:scale-95 hover:brightness-110"
                   >
                     <Plus size={18} strokeWidth={2.5} />
                     <span className="text-sm font-semibold tracking-wide">添加</span>
@@ -534,16 +535,16 @@ function App() {
                       : `${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
                   }
                   className={clsx(
-                    'flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium tabular-nums shadow-md backdrop-blur-xl transition-all active:scale-95',
+                    'flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3.5 py-2 text-sm font-medium tabular-nums shadow-md backdrop-blur-[length:var(--glass-blur)] transition-all active:scale-95 hover:brightness-105',
                     pomodoroStatus === 'paused'
-                      ? 'border-white/30 bg-white/45 text-zinc-600 hover:bg-white/70 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45'
-                      : 'border-white/40 bg-white/60 text-zinc-700 hover:bg-white/80 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55',
+                      ? 'text-zinc-600 opacity-85 dark:text-zinc-300'
+                      : 'text-zinc-700 dark:text-zinc-100',
                   )}
                 >
                   {pomodoroStatus === 'paused' ? (
                     <Pause size={14} className="text-amber-500 dark:text-amber-400" />
                   ) : (
-                    <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
+                    <Timer size={15} className="text-[var(--accent)]" />
                   )}
                   <span>{formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}</span>
                   {pomodoroStatus === 'paused' && (
@@ -557,7 +558,10 @@ function App() {
                 </button>
               )}
 
-              <div className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40">
+              <div
+                data-testid="top-toolbar"
+                className="flex items-center gap-2 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-1 shadow-md backdrop-blur-[length:var(--glass-blur)]"
+              >
                 <button
                   type="button"
                   data-testid="zen-mode-trigger"
@@ -577,7 +581,7 @@ function App() {
                   className={clsx(
                     'rounded-full p-2.5 transition-all active:scale-95',
                     isProductivityOpen
-                      ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-700 dark:text-white'
+                      ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-700 dark:text-white'
                       : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
                   )}
                   title="效率面板"
@@ -591,7 +595,7 @@ function App() {
                   className={clsx(
                     'rounded-full p-2.5 transition-all active:scale-95',
                     isEditMode
-                      ? 'bg-white text-indigo-600 shadow-sm'
+                      ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-700 dark:text-white'
                       : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
                   )}
                   title={isEditMode ? 'Done' : 'Edit Layout'}
@@ -629,7 +633,7 @@ function App() {
             draggingFolderShortcut &&
               (activeFolderExtractPreview?.mode === 'invalid'
                 ? 'rounded-[2.5rem] ring-2 ring-dashed ring-rose-300/75 ring-offset-4 ring-offset-transparent'
-                : 'rounded-[2.5rem] ring-2 ring-dashed ring-indigo-400/70 ring-offset-4 ring-offset-transparent'),
+                : 'rounded-[2.5rem] ring-2 ring-dashed ring-[var(--accent)] ring-offset-4 ring-offset-transparent'),
           )}
           style={{ width: gridMetrics.width }}
           onDragOver={handleFolderShortcutDragOver}

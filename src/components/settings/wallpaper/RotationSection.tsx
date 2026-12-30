@@ -22,13 +22,13 @@ export function RotationSection() {
       {wallpaper.paused && (
         <div
           data-testid="paused-banner"
-          className="flex min-h-9 items-center justify-between gap-2 rounded-[10px] bg-indigo-500/10 px-3 py-2 text-xs text-indigo-600 dark:text-indigo-300"
+          className="flex min-h-9 items-center justify-between gap-2 rounded-[10px] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]"
         >
           <span>已固定当前壁纸</span>
           <button
             type="button"
             onClick={() => void togglePaused()}
-            className="rounded-md bg-indigo-600 px-2 py-1 text-white"
+            className="rounded-md bg-[var(--accent)] px-2 py-1 text-white"
           >
             取消固定
           </button>

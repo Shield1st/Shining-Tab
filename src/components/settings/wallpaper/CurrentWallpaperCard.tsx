@@ -91,7 +91,7 @@ export function CurrentWallpaperCard() {
               {wallpaper.paused && (
                 <span
                   data-testid="badge-paused"
-                  className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] text-indigo-500"
+                  className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] text-[var(--accent)]"
                 >
                   已固定
                 </span>

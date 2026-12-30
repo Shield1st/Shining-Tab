@@ -601,7 +601,7 @@ export function AddShortcutModal() {
                   'w-full rounded-xl border bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:bg-white focus:ring-2 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900',
                   urlError
                     ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/70'
-                    : 'border-transparent focus:border-indigo-500 focus:ring-indigo-500/20',
+                    : 'border-transparent focus:border-[var(--accent)] focus:ring-[var(--accent-soft)]',
                 )}
                 value={urlInput}
                 onChange={(event) => {
@@ -612,7 +612,7 @@ export function AddShortcutModal() {
               />
               {isFetching && (
                 <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
                 </div>
               )}
             </div>
@@ -631,7 +631,7 @@ export function AddShortcutModal() {
               <input
                 type="text"
                 placeholder="网站标题"
-                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
                 value={titleInput}
                 onChange={(event) => setTitleInput(event.target.value)}
               />
@@ -665,7 +665,7 @@ export function AddShortcutModal() {
               aria-label={isEditing ? '所在位置' : '添加到'}
               value={destination}
               onChange={(event) => setDestination(event.target.value)}
-              className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+              className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
             >
               <optgroup label="页面">
                 {pages.map((_, pageIndex) => (
@@ -707,7 +707,7 @@ export function AddShortcutModal() {
                     className={clsx(
                       'rounded-lg px-2 py-1.5 text-xs font-medium transition-all',
                       selected
-                        ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-900 dark:text-indigo-400'
+                        ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-900'
                         : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
                     )}
                   >
@@ -729,7 +729,7 @@ export function AddShortcutModal() {
                   }}
                   onClick={handleRefetchIcon}
                   disabled={!urlInput.trim() || isFetching}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
                 >
                   <RefreshCw size={12} />
                   重新抓取图标
@@ -756,7 +756,7 @@ export function AddShortcutModal() {
                       setIconMode('text');
                       setIconText(clampBadgeText(event.target.value, 4));
                     }}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -782,7 +782,7 @@ export function AddShortcutModal() {
                           className={clsx(
                             'h-6 w-6 rounded-full transition-transform hover:scale-110',
                             isSelected
-                              ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                              ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
                               : 'ring-1 ring-black/10 dark:ring-white/15',
                           )}
                         />
@@ -811,7 +811,7 @@ export function AddShortcutModal() {
                       setIconMode('emoji');
                       setIconEmoji(clampShortcutEmoji(event.target.value));
                     }}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div className="grid grid-cols-8 gap-1">
@@ -829,7 +829,7 @@ export function AddShortcutModal() {
                         className={clsx(
                           'flex h-7 items-center justify-center rounded-lg text-base transition-all hover:bg-white dark:hover:bg-zinc-700',
                           isSelected
-                            ? 'bg-white ring-2 ring-indigo-500 dark:bg-zinc-700'
+                            ? 'bg-white ring-2 ring-[var(--accent)] dark:bg-zinc-700'
                             : 'bg-transparent',
                         )}
                       >
@@ -856,7 +856,7 @@ export function AddShortcutModal() {
                       className={clsx(
                         'flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white/80 text-[10px] text-zinc-500 transition-transform hover:scale-110 dark:border-zinc-600 dark:bg-zinc-700/80 dark:text-zinc-300',
                         !iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID
-                          ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                          ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
                           : '',
                       )}
                     >
@@ -880,7 +880,7 @@ export function AddShortcutModal() {
                           className={clsx(
                             'h-6 w-6 rounded-full transition-transform hover:scale-110',
                             isSelected
-                              ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                              ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
                               : 'ring-1 ring-black/10 dark:ring-white/15',
                           )}
                         />
@@ -904,7 +904,7 @@ export function AddShortcutModal() {
                     }}
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isFetching}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
                   >
                     <Upload size={12} />
                     上传自定义图标
@@ -930,7 +930,7 @@ export function AddShortcutModal() {
           <button
             type="submit"
             disabled={!urlInput.trim()}
-            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
+            className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white shadow-lg shadow-[var(--accent-soft)] transition-all hover:brightness-110 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
           >
             {isEditing ? '保存修改' : '确认添加'}
           </button>

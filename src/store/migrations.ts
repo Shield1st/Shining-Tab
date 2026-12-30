@@ -85,6 +85,7 @@ export interface WallpaperSettings {
 export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
 export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
+export type CuratedThemePresetId = Exclude<ThemePresetId, 'custom'>;
 export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
 export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
 
@@ -93,6 +94,7 @@ export interface AppearanceSettings {
   showLabels: boolean;
   iconSize: IconSize;
   themePreset: ThemePresetId;
+  basePreset: CuratedThemePresetId;
   glassBlur: number;
   widgetRadius: WidgetRadiusId;
   accentColor: AccentColorId;
@@ -244,6 +246,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   showLabels: true,
   iconSize: 'md',
   themePreset: 'aurora',
+  basePreset: 'aurora',
   glassBlur: 24,
   widgetRadius: 'pill',
   accentColor: 'indigo',
@@ -316,6 +319,7 @@ const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorite
 const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
 const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
+const CURATED_THEME_PRESETS: CuratedThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper'];
 const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
 const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
 
@@ -456,11 +460,17 @@ export const migrateWallpaper = (raw: unknown): WallpaperSettings => {
 
 export const migrateAppearance = (raw: unknown): AppearanceSettings => {
   const appearance = isRecord(raw) ? raw : {};
+  const themePreset = pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset);
+  const basePreset: CuratedThemePresetId =
+    themePreset !== 'custom'
+      ? themePreset
+      : pick(appearance.basePreset, CURATED_THEME_PRESETS, DEFAULT_APPEARANCE.basePreset);
   return {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
     iconSize: pick(appearance.iconSize, ICON_SIZES, DEFAULT_APPEARANCE.iconSize),
-    themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
+    themePreset,
+    basePreset,
     glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
     widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
     accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),

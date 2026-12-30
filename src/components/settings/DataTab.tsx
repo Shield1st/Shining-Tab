@@ -572,7 +572,7 @@ export function DataTab() {
                 data-testid="backup-preview-confirm"
                 onClick={() => void handleConfirmRestore()}
                 disabled={confirmDisabled}
-                className="flex items-center justify-center rounded-[10px] bg-indigo-600 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                className="flex items-center justify-center rounded-[10px] bg-[var(--accent)] py-2 text-sm font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
               >
                 确认导入
               </button>
@@ -592,7 +592,7 @@ export function DataTab() {
             type="button"
             onClick={() => void handleExportBackup()}
             disabled={backupBusy}
-            className="flex items-center justify-center gap-2 rounded-[10px] bg-indigo-600 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+            className="flex items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] py-2.5 text-sm font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
           >
             <Download size={16} />
             <span>导出备份</span>
@@ -681,7 +681,7 @@ export function DataTab() {
                 data-testid="backup-paste-parse"
                 onClick={() => void handleParsePastedJson()}
                 disabled={backupBusy}
-                className="flex items-center justify-center rounded-[10px] bg-indigo-600 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                className="flex items-center justify-center rounded-[10px] bg-[var(--accent)] py-2 text-sm font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
               >
                 解析预览
               </button>
@@ -699,7 +699,7 @@ export function DataTab() {
           data-testid="bookmarks-import-button"
           onClick={() => bookmarksInputRef.current?.click()}
           disabled={backupBusy}
-          className="flex w-full items-center justify-center gap-2 rounded-[10px] bg-indigo-600 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] py-2.5 text-sm font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
         >
           <BookMarked size={16} />
           <span>导入书签 HTML</span>
@@ -782,7 +782,7 @@ export function DataTab() {
                   type="button"
                   data-testid="bookmarks-toggle-all"
                   onClick={handleToggleAllBookmarkFolders}
-                  className="text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+                  className="text-xs text-[var(--accent)] hover:underline"
                 >
                   {selectedBookmarkFolders.size === pendingBookmarks.parsed.folders.length
                     ? '取消全选'
@@ -808,7 +808,7 @@ export function DataTab() {
                           data-testid={`bookmarks-folder-checkbox-${folder.id}`}
                           checked={checked}
                           onChange={() => handleToggleBookmarkFolder(folder.id)}
-                          className="h-3.5 w-3.5 shrink-0 rounded accent-indigo-600"
+                          className="h-3.5 w-3.5 shrink-0 rounded accent-[var(--accent)]"
                         />
                         <span
                           title={displayName}
@@ -854,7 +854,7 @@ export function DataTab() {
                 data-testid="bookmarks-preview-confirm"
                 onClick={() => void handleConfirmBookmarksImport()}
                 disabled={backupBusy || selectedBookmarkFolders.size === 0}
-                className="flex items-center justify-center rounded-[10px] bg-indigo-600 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                className="flex items-center justify-center rounded-[10px] bg-[var(--accent)] py-2 text-sm font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
               >
                 确认导入
               </button>

@@ -40,7 +40,7 @@ export function FocusGlanceBar() {
   return (
     <div
       data-testid="focus-glance-bar"
-      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-full border border-white/40 bg-white/60 px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-colors dark:text-zinc-100"
     >
       {trimmedFocus.length > 0 && (
         <>
@@ -53,8 +53,8 @@ export function FocusGlanceBar() {
             className={clsx(
               'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
               dailyFocusCompleted
-                ? 'border-indigo-500 bg-indigo-500 text-white'
-                : 'border-zinc-400/70 bg-white/75 text-transparent hover:border-indigo-400 dark:border-zinc-500 dark:bg-zinc-800/80',
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                : 'border-zinc-400/70 bg-white/75 text-transparent hover:border-[var(--accent)] dark:border-zinc-500 dark:bg-zinc-800/80',
             )}
           >
             <Check size={11} strokeWidth={3} />
@@ -91,7 +91,7 @@ export function FocusGlanceBar() {
           data-testid="focus-glance-todo-chip"
           onClick={() => openProductivityTab('todo')}
           title={`还有 ${pendingTodoCount} 条未完成待办，点击查看`}
-          className="shrink-0 rounded-full bg-indigo-500/12 px-2 py-0.5 text-xs font-medium tabular-nums text-indigo-600 transition-colors hover:bg-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:hover:bg-indigo-400/25"
+          className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--accent)] transition-all hover:brightness-95"
         >
           待办 {pendingTodoCount}
         </button>

@@ -47,9 +47,10 @@ export function PageIndicator() {
     return (
         <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
             <motion.div
+                data-testid="page-indicator"
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
-                className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/60 dark:bg-black/40 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-lg"
+                className="flex items-center gap-3 px-4 py-2.5 rounded-[var(--widget-radius)] bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] shadow-lg"
             >
                 {/* Page Dots - only show if more than 1 page */}
                 {totalPages > 1 && (
@@ -61,7 +62,7 @@ export function PageIndicator() {
                                 className={clsx(
                                     "w-2.5 h-2.5 rounded-full transition-all duration-300",
                                     currentPage === index
-                                        ? "bg-indigo-500 scale-125 shadow-md"
+                                        ? "bg-[var(--accent)] scale-125 shadow-md"
                                         : "bg-zinc-400/50 dark:bg-white/30 hover:bg-zinc-500 dark:hover:bg-white/50"
                                 )}
                             />
@@ -104,7 +105,7 @@ export function PageIndicator() {
                                     "p-1.5 rounded-full transition-all",
                                     !canAddPage
                                         ? "cursor-not-allowed text-zinc-400/70 dark:text-white/25"
-                                        : "hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-500 active:scale-90"
+                                        : "hover:bg-[var(--accent-soft)] text-[var(--accent)] active:scale-90"
                                 )}
                                 title="添加新页面"
                             >

@@ -105,12 +105,13 @@ describe('migrateLayoutState', () => {
       showLabels: false,
       iconSize: 'lg',
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 24,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
 
-    // Valid custom theme fields are preserved.
+    // Valid curated preset infers matching basePreset even when omitted in legacy backups.
     expect(
       migrateAppearance({
         themePreset: 'jade',
@@ -120,9 +121,37 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'jade',
+      basePreset: 'jade',
       glassBlur: 18,
       widgetRadius: 'sharp',
       accentColor: 'emerald',
+    });
+
+    // Custom preset preserves valid basePreset and falls back to aurora when missing/invalid.
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'warm-paper',
+        glassBlur: 20,
+        widgetRadius: 'rounded',
+        accentColor: 'amber',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'warm-paper',
+      glassBlur: 20,
+      widgetRadius: 'rounded',
+      accentColor: 'amber',
+    });
+
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'custom',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'aurora',
     });
 
     // Out-of-range blur is clamped and invalid enums fall back to defaults.
@@ -135,6 +164,7 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 32,
       widgetRadius: 'pill',
       accentColor: 'indigo',

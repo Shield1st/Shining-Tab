@@ -92,7 +92,7 @@ export function FolderPreviewGrid({
           clsx(
             'relative overflow-hidden rounded-[1.55rem] border border-white/35 bg-[linear-gradient(180deg,rgba(255,255,255,0.42),rgba(255,255,255,0.16))] shadow-[0_20px_32px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-2xl dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.1),rgba(0,0,0,0.18))]',
             highlighted &&
-              'border-indigo-400/70 bg-[linear-gradient(180deg,rgba(224,231,255,0.72),rgba(199,210,254,0.32))] shadow-[0_24px_48px_rgba(99,102,241,0.24),inset_0_1px_0_rgba(255,255,255,0.3)] dark:bg-[linear-gradient(180deg,rgba(99,102,241,0.28),rgba(17,24,39,0.28))]',
+              'border-[var(--accent)] bg-[var(--accent-soft)] shadow-[0_24px_48px_var(--accent-soft),inset_0_1px_0_rgba(255,255,255,0.3)]',
             editMode && 'ring-1 ring-white/35 dark:ring-white/10',
             shellClassName,
           ),
@@ -117,7 +117,7 @@ export function FolderPreviewGrid({
       </div>
 
       {showCountBadge && count > 0 && (
-        <div className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full border border-white/35 bg-indigo-500/95 px-1.5 text-[10px] font-semibold text-white shadow-[0_10px_22px_rgba(79,70,229,0.38)]">
+        <div className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full border border-white/35 bg-[var(--accent)] px-1.5 text-[10px] font-semibold text-white shadow-[0_10px_22px_var(--accent-soft)]">
           {count > 99 ? '99+' : count}
         </div>
       )}

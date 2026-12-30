@@ -27,7 +27,9 @@ function resetState() {
   root.style.removeProperty('--fg-muted');
   root.style.removeProperty('--text-halo');
   root.style.removeProperty('--glass-bg');
+  root.style.removeProperty('--glass-bg-elevated');
   root.style.removeProperty('--glass-blur');
+  root.style.removeProperty('--glass-border');
   root.style.removeProperty('--widget-radius');
   root.style.removeProperty('--accent');
   root.style.removeProperty('--accent-soft');
@@ -168,14 +170,18 @@ describe('useTone', () => {
       isDark: true,
       tokens: {
         glassBg: 'rgba(12, 14, 24, 0.34)',
+        glassBgElevated: 'rgba(20, 22, 34, 0.82)',
         glassBlur: '24px',
+        glassBorder: 'rgba(255, 255, 255, 0.14)',
         widgetRadius: '32px',
         accent: '#615fff',
         accentSoft: 'rgba(97, 95, 255, 0.24)',
       },
     });
     expect(root.style.getPropertyValue('--glass-bg')).toBe('rgba(12, 14, 24, 0.34)');
+    expect(root.style.getPropertyValue('--glass-bg-elevated')).toBe('rgba(20, 22, 34, 0.82)');
     expect(root.style.getPropertyValue('--glass-blur')).toBe('24px');
+    expect(root.style.getPropertyValue('--glass-border')).toBe('rgba(255, 255, 255, 0.14)');
     expect(root.style.getPropertyValue('--widget-radius')).toBe('32px');
     expect(root.style.getPropertyValue('--accent')).toBe('#615fff');
     expect(root.style.getPropertyValue('--accent-soft')).toBe('rgba(97, 95, 255, 0.24)');
@@ -197,7 +203,9 @@ describe('useTone', () => {
       isDark: false,
       tokens: {
         glassBg: 'rgba(255, 255, 255, 0.62)',
+        glassBgElevated: 'rgba(255, 255, 255, 0.85)',
         glassBlur: '24px',
+        glassBorder: 'rgba(255, 255, 255, 0.52)',
         widgetRadius: '32px',
         accent: '#615fff',
         accentSoft: 'rgba(97, 95, 255, 0.16)',
@@ -262,7 +270,9 @@ describe('useTone', () => {
     expect(root.style.getPropertyValue('--accent')).toBe('#f43f5e');
     expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}').tokens).toEqual({
       glassBg: 'rgba(255, 255, 255, 0.62)',
+      glassBgElevated: 'rgba(255, 255, 255, 0.85)',
       glassBlur: '8px',
+      glassBorder: 'rgba(255, 255, 255, 0.52)',
       widgetRadius: '16px',
       accent: '#f43f5e',
       accentSoft: 'rgba(244, 63, 94, 0.16)',

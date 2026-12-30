@@ -10,11 +10,10 @@ interface FlipClockProps {
 interface FlipCardProps {
   value: string;
   label: string;
-  badge?: string;
   testId: string;
 }
 
-function FlipCard({ value, label, badge, testId }: FlipCardProps) {
+function FlipCard({ value, label, testId }: FlipCardProps) {
   const [pair, setPair] = useState({ current: value, prev: value, flipId: 0 });
 
   if (pair.current !== value) {
@@ -96,20 +95,6 @@ function FlipCard({ value, label, badge, testId }: FlipCardProps) {
         className="pointer-events-none absolute inset-x-0 top-1/2 z-20 h-px -translate-y-1/2"
         style={{ backgroundColor: 'var(--flip-card-hinge)' }}
       />
-
-      {/* Optional 12-hour meridiem badge tucked cleanly in top-left of the hour card */}
-      {badge && (
-        <span
-          data-testid="clock-flip-meridiem"
-          className="pointer-events-none absolute left-[0.28em] top-[0.18em] z-30 whitespace-nowrap font-medium leading-none"
-          style={{
-            fontSize: '0.24em',
-            color: 'var(--fg-muted)',
-          }}
-        >
-          {badge}
-        </span>
-      )}
     </div>
   );
 }
@@ -122,7 +107,9 @@ export function FlipClock({ now, settings }: FlipClockProps) {
   const lunar = settings.showLunar ? lunarText(now) : null;
 
   const cardFontSize = settings.showSeconds
-    ? 'min(12.2cqw, 42cqh)'
+    ? settings.hour24
+      ? 'min(12.2cqw, 42cqh)'
+      : 'min(11.4cqw, 40cqh)'
     : 'min(16.5cqw, 46cqh)';
 
   return (
@@ -143,10 +130,25 @@ export function FlipClock({ now, settings }: FlipClockProps) {
           lineHeight: 1,
         }}
       >
+        {text.meridiem && (
+          <span
+            data-testid="clock-flip-meridiem"
+            className="shrink-0 whitespace-nowrap rounded-md border px-1.5 py-1 font-medium leading-none"
+            style={{
+              fontSize: 'clamp(11px, 4.2cqw, 14px)',
+              color: 'var(--fg-muted)',
+              backgroundColor: 'var(--flip-card-bg)',
+              borderColor: 'var(--flip-card-border)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+            }}
+          >
+            {text.meridiem}
+          </span>
+        )}
         <FlipCard
           value={hours}
           label="小时"
-          badge={text.meridiem || undefined}
           testId="clock-flip-hours"
         />
         <span

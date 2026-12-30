@@ -210,6 +210,142 @@ export default async function flipAndWorldClock(t) {
   await addSubmenu.getByRole('menuitem', { name: '世界时钟', exact: true }).click();
   await t.page.getByTestId('world-clock-compact').waitFor({ state: 'visible' });
 
+  // 8. Verify 12-hour FlipClock meridiem pill (zero overlap, >= 11px, no overflow)
+  //    and 12-hour wide WorldClock with 5-char Chinese city name (伊斯坦布尔) at 12:59下午
+  await t.page.clock.setFixedTime(new Date('2026-11-16T09:59:00Z'));
+
+  const make12hState = ({ showSeconds, customColor = '', colorId = 'midnight' }) => ({
+    ...makeBaseState(),
+    pages: [
+      [
+        { i: 'clock', x: 2, y: 0, w: 4, h: 2, type: 'clock', pinned: true, data: { variant: 'flip' } },
+        { i: 'world-clock', x: 7, y: 0, w: 4, h: 2, type: 'world-clock', pinned: false, data: { variant: 'wide' } },
+      ],
+    ],
+    wallpaper: {
+      ...makeBaseState().wallpaper,
+      colorId,
+      customColor,
+    },
+    widgets: {
+      ...makeBaseState().widgets,
+      clock: { hour24: false, showSeconds, showLunar: true },
+      worldClock: {
+        cities: [
+          { id: 'europe-istanbul', name: '伊斯坦布尔', timeZone: 'Europe/Istanbul' },
+          { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+          { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+          { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+        ],
+      },
+    },
+  });
+
+  const viewports = [
+    { width: 1024, height: 700 },
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+  ];
+
+  for (const showSeconds of [false, true]) {
+    await t.clearAll();
+    await t.seedStorage({
+      [LAYOUT_KEY]: JSON.stringify({ state: make12hState({ showSeconds }), version: 5 }),
+    });
+    await t.reload();
+    await t.page.getByTestId('clock-flip').waitFor({ state: 'visible' });
+    await t.page.getByTestId('world-clock-wide').waitFor({ state: 'visible' });
+
+    for (const viewport of viewports) {
+      await t.page.setViewportSize(viewport);
+      await t.page.waitForTimeout(200);
+
+      await assertNoOverflow(t, 'clock-flip');
+
+      const flipMetrics = await t.page.evaluate(() => {
+        const meridiem = document.querySelector('[data-testid="clock-flip-meridiem"]');
+        const hours = document.querySelector('[data-testid="clock-flip-hours"]');
+        if (!meridiem || !hours) return null;
+        const mRect = meridiem.getBoundingClientRect();
+        const hRect = hours.getBoundingClientRect();
+        const overlaps =
+          mRect.left < hRect.right &&
+          mRect.right > hRect.left &&
+          mRect.top < hRect.bottom &&
+          mRect.bottom > hRect.top;
+        const fontSize = Number.parseFloat(getComputedStyle(meridiem).fontSize);
+        const insideHours = hours.contains(meridiem);
+        return { overlaps, fontSize, insideHours, mRect, hRect };
+      });
+
+      t.assert(flipMetrics !== null, `未找到 12h 翻页时钟元素 (${viewport.width}x${viewport.height}, showSeconds=${showSeconds})`);
+      t.assert(
+        !flipMetrics.insideHours,
+        `clock-flip-meridiem 不应嵌套在 clock-flip-hours 内 (${viewport.width}x${viewport.height})`,
+      );
+      t.assert(
+        !flipMetrics.overlaps,
+        `clock-flip-meridiem 与 clock-flip-hours 重叠 (${viewport.width}x${viewport.height}, showSeconds=${showSeconds}): ${JSON.stringify(flipMetrics)}`,
+      );
+      t.assert(
+        flipMetrics.fontSize >= 11,
+        `clock-flip-meridiem 字号应 >= 11px，实际 ${flipMetrics.fontSize}px (${viewport.width}x${viewport.height}, showSeconds=${showSeconds})`,
+      );
+
+      if (viewport.width >= 1280) {
+        await assertNoOverflow(t, 'world-clock-wide');
+        const istanbulMetrics = await t.page.evaluate(() => {
+          const item = document.querySelector('[data-testid="world-clock-item-europe-istanbul"]');
+          if (!item) return null;
+          const cityNameEl = item.querySelector('span');
+          if (!cityNameEl) return null;
+          const timeText = item.lastElementChild?.textContent ?? '';
+          return {
+            text: cityNameEl.textContent ?? '',
+            scrollWidth: cityNameEl.scrollWidth,
+            clientWidth: cityNameEl.clientWidth,
+            timeText,
+          };
+        });
+        t.assert(istanbulMetrics !== null, `未找到伊斯坦布尔城市项 (${viewport.width}x${viewport.height})`);
+        t.assert(
+          istanbulMetrics.text === '伊斯坦布尔',
+          `预期城市名为伊斯坦布尔，实际为 ${istanbulMetrics.text}`,
+        );
+        t.assert(
+          istanbulMetrics.timeText.includes('12:59') && istanbulMetrics.timeText.includes('下午'),
+          `预期伊斯坦布尔显示 12:59下午，实际为 ${istanbulMetrics.timeText}`,
+        );
+        t.assert(
+          istanbulMetrics.scrollWidth <= istanbulMetrics.clientWidth + 1,
+          `宽幅 12h 世界时钟截断了「伊斯坦布尔」(${viewport.width}x${viewport.height}): scrollWidth=${istanbulMetrics.scrollWidth} > clientWidth=${istanbulMetrics.clientWidth}`,
+        );
+      }
+
+      if (showSeconds && (viewport.width === 1024 || viewport.width === 1440)) {
+        await t.shot(`03-flip-12h-seconds-${viewport.width}x${viewport.height}-tone-light`);
+      }
+    }
+  }
+
+  // Verify dark tone (light wallpaper) contrast & layout for FlipClock meridiem pill + WorldClock
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1280, height: 800 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({
+      state: make12hState({ showSeconds: true, customColor: '#f4f4f5' }),
+      version: 5,
+    }),
+  });
+  await t.reload();
+  await t.page.getByTestId('clock-flip').waitFor({ state: 'visible' });
+  await t.page.getByTestId('world-clock-wide').waitFor({ state: 'visible' });
+  const tone = await t.page.evaluate(() => document.documentElement.getAttribute('data-tone'));
+  t.assert(tone === 'dark', `浅色壁纸下 data-tone 应为 dark，实际 ${tone}`);
+  await assertNoOverflow(t, 'clock-flip');
+  await assertNoOverflow(t, 'world-clock-wide');
+  await t.shot('04-flip-12h-world-clock-1280x800-tone-dark');
+
   t.assert(
     externalRequests.length === 0,
     `翻页时钟与世界时钟应 100% 离线运行，但检测到外部请求: ${externalRequests.join(', ')}`,

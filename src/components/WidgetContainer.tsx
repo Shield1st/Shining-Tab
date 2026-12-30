@@ -16,13 +16,14 @@ interface WidgetContainerProps {
   contentClassName?: string;  // For controlling content div styles
   style?: React.CSSProperties;
   pinned?: boolean;
+  transparent?: boolean;
   onMouseDown?: React.MouseEventHandler;
   onMouseUp?: React.MouseEventHandler;
   onTouchEnd?: React.TouchEventHandler;
 }
 
 export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
-  ({ id, type, children, title, className, contentClassName, style, pinned, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
+  ({ id, type, children, title, className, contentClassName, style, pinned, transparent = false, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
     const isEditMode = useLayoutStore((state) => state.isEditMode);
     const setEditMode = useLayoutStore((state) => state.setEditMode);
     const removeItem = useLayoutStore((state) => state.removeItem);
@@ -110,8 +111,12 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             'group relative rounded-[var(--widget-radius)] transition-[transform,background-color,border-color,box-shadow,opacity,filter] duration-300 ease-out',
             'h-full w-full',
             'overflow-visible', // Changed to visible so buttons can be outside
-            'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
-            !isEditMode && 'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
+            transparent
+              ? 'bg-transparent border-none shadow-none ring-0 backdrop-blur-none'
+              : 'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
+            !isEditMode &&
+              !transparent &&
+              'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
             isEditMode && 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-50',
             className
           )

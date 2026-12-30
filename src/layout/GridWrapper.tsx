@@ -529,9 +529,8 @@ export function GridWrapper() {
                   id={item.i}
                   type={item.type}
                   pinned={item.pinned}
+                  transparent={isTransparent}
                   className={clsx(
-                    isTransparent &&
-                      '!bg-transparent !border-none !shadow-none !ring-0 !backdrop-blur-none hover:scale-100 hover:bg-transparent dark:hover:bg-transparent',
                     isShortcutLike && '!overflow-visible',
                   )}
                   contentClassName={

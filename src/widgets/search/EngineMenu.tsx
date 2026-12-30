@@ -89,7 +89,7 @@ export function EngineMenu({ id, onSelect, onClose }: EngineMenuProps) {
       aria-label="搜索引擎"
       data-testid="search-engine-menu"
       onKeyDown={handleKeyDown}
-      className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80"
+      className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
     >
       {SEARCH_ENGINE_OPTIONS.map((option, index) => {
         const needsSettings = option.id === 'custom' && !customReady;

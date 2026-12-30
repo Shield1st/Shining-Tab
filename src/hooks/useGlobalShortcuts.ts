@@ -37,7 +37,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
 
       // 1. Escape: dismiss top-most overlay, or exit edit mode if no overlay is open.
       if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (isEscapeEventHandled(event)) return;
+        if (event.defaultPrevented || isEscapeEventHandled(event)) return;
 
         if (dismissTopOverlay(event)) {
           return;

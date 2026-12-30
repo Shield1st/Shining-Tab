@@ -16,6 +16,7 @@ export function Switch({
       id={id}
       data-testid={testId}
       type="checkbox"
+      role="switch"
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
       className={switchClass}

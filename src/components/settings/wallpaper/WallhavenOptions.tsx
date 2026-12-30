@@ -39,6 +39,7 @@ export function WallhavenOptions(props: SourceOptionsProps) {
         <input
           type="text"
           data-testid="wallhaven-keyword"
+          aria-label="精选 4K 自定义关键词"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           onBlur={commitKeyword}

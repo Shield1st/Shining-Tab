@@ -68,6 +68,7 @@ export function SearchTab() {
       {general.searchEngine === 'custom' && (
         <SettingsBlock
           label="自定义搜索 URL"
+          htmlFor="custom-search-url"
           hintTone={customTemplateValid || customTemplateEmpty ? 'muted' : 'warning'}
           hint={
             <span>
@@ -77,6 +78,7 @@ export function SearchTab() {
           }
         >
           <input
+            id="custom-search-url"
             type="text"
             value={general.customSearchTemplate}
             onChange={(event) => setGeneralConfig({ customSearchTemplate: event.target.value })}

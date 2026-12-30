@@ -55,8 +55,9 @@ export function LocalOptions({ locals, addLocalFiles }: LocalOptionsProps) {
             <button
               type="button"
               title="删除"
+              aria-label="删除本地图片"
               onClick={() => void removeImage(meta.id)}
-              className="absolute right-1 top-1 hidden h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white group-hover:flex"
+              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
             >
               <X size={12} />
             </button>

@@ -37,8 +37,9 @@ export function RecentStrip({ recent }: { recent: WallpaperMeta[] }) {
             <button
               type="button"
               title={meta.favorite ? '取消收藏' : '收藏'}
+              aria-label={meta.favorite ? '取消收藏' : '收藏'}
               onClick={() => void toggleFavorite(meta.id, !meta.favorite)}
-              className="absolute right-1 top-1 hidden h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white group-hover:flex"
+              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
             >
               <Heart
                 size={12}

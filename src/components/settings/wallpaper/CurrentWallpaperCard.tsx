@@ -7,6 +7,7 @@ import { getColorPreset } from '../../../wallpaper/colorPresets';
 import { cardSubtitle, dislikeLabel, mainInfo } from '../../../wallpaper/presentation';
 import { SettingsSection } from '../ui/SettingsSection';
 import { WallpaperThumb } from '../WallpaperThumb';
+import { markEscapeEventHandled } from '../../../utils/overlayGuard';
 
 const buttonClass =
   'flex items-center gap-1.5 rounded-[10px] bg-white/70 px-3 py-2 text-xs text-zinc-700 hover:bg-white disabled:cursor-default disabled:opacity-40 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15';
@@ -24,6 +25,7 @@ export function CurrentWallpaperCard() {
   } = useWallpaperRuntime();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -32,8 +34,11 @@ export function CurrentWallpaperCard() {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
+        markEscapeEventHandled(event);
         setMenuOpen(false);
+        moreButtonRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', onMouseDown);
@@ -116,15 +121,23 @@ export function CurrentWallpaperCard() {
             </button>
             <div ref={menuRef} className="relative">
               <button
+                ref={moreButtonRef}
                 type="button"
                 title="更多"
+                aria-label="更多"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
                 className={buttonClass}
               >
                 <MoreHorizontal size={14} />
               </button>
               {menuOpen && (
-                <div className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl border border-black/5 bg-white/95 p-1 text-sm text-zinc-700 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95 dark:text-zinc-200">
+                <div
+                  role="menu"
+                  aria-label="当前壁纸更多操作"
+                  className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl border border-black/5 bg-white/95 p-1 text-sm text-zinc-700 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95 dark:text-zinc-200"
+                >
                   <button
                     type="button"
                     onClick={() => {

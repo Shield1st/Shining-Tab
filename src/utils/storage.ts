@@ -263,6 +263,7 @@ const storage: StateStorage = {
   async removeItem(name) {
     pending.delete(name);
     removed.add(name);
+    lastKnown.set(name, null);
     schedule();
   },
 };

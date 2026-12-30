@@ -360,6 +360,65 @@ describe('summarizeBackup', () => {
     const summary = summarizeBackup(parseBackup(JSON.stringify(v1File())));
     expect(summary).toMatchObject({ localImageCount: 1, favoriteCount: 0 });
   });
+
+  it('counts both top-level shortcuts and nested folder shortcuts across pages', () => {
+    const base = v2File();
+    const file = {
+      ...base,
+      layoutStorage: {
+        ...base.layoutStorage,
+        state: {
+          ...base.layoutStorage.state,
+          pages: [
+            [
+              { i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+              { i: 'sc-1', x: 2, y: 0, w: 1, h: 1, type: 'shortcut', pinned: false },
+              {
+                i: 'folder-1',
+                x: 3,
+                y: 0,
+                w: 1,
+                h: 1,
+                type: 'folder',
+                pinned: false,
+                data: {
+                  title: '开发',
+                  items: [
+                    { id: 'f-1', title: 'GitHub', url: 'https://github.com' },
+                    { id: 'f-2', title: 'MDN', url: 'https://developer.mozilla.org' },
+                  ],
+                },
+              },
+            ],
+            [
+              { i: 'sc-2', x: 0, y: 0, w: 1, h: 1, type: 'shortcut', pinned: false },
+              {
+                i: 'folder-2',
+                x: 1,
+                y: 0,
+                w: 1,
+                h: 1,
+                type: 'folder',
+                pinned: false,
+                data: {
+                  title: '工具',
+                  items: [{ id: 'f-3', title: 'Vite', url: 'https://vite.dev' }],
+                },
+              },
+            ],
+          ],
+        },
+      },
+    };
+
+    const summary = summarizeBackup(parseBackup(JSON.stringify(file)));
+    expect(summary).toMatchObject({
+      pageCount: 2,
+      shortcutCount: 5,
+      localImageCount: 2,
+      favoriteCount: 1,
+    });
+  });
 });
 
 describe('createBackup', () => {
@@ -381,6 +440,28 @@ describe('createBackup', () => {
     expect(backup.wallpaperLibrary).toBe(library);
     expect(backup.layoutStorage.state).not.toHaveProperty('bingCache');
     expect(backup.layoutStorage.version).toBe(3);
+  });
+
+  it('uses fallbackEnvelope and strips cache fields when persisted storage is empty', async () => {
+    engineMocks.exportForBackup.mockResolvedValueOnce({ local: [], favorites: [] });
+
+    const backup = await createBackup(() => ({
+      state: {
+        pages: [[{ i: 'sc-live', x: 2, y: 0, w: 1, h: 1, type: 'shortcut' }]],
+        currentPage: 0,
+        bingCache: [{ startdate: '20260101' }],
+        unsplashCache: [{ id: 'u1' }],
+      },
+      version: 6,
+    }));
+
+    expect(backup.layoutStorage).toEqual({
+      state: {
+        pages: [[{ i: 'sc-live', x: 2, y: 0, w: 1, h: 1, type: 'shortcut' }]],
+        currentPage: 0,
+      },
+      version: 6,
+    });
   });
 });
 

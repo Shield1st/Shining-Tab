@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_APPEARANCE,
+  DEFAULT_GENERAL_CONFIG,
   DEFAULT_POMODORO_SETTINGS,
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
@@ -11,6 +12,7 @@ import {
   migrateWallpaper,
   migrateWidgets,
   normalizePageMeta,
+  normalizePages,
   resolveEngineQuery,
 } from './migrations';
 
@@ -1069,5 +1071,146 @@ describe('migrateLayoutState', () => {
       'sc-github': { count: 3, lastUsedAt: 1700000000000 },
       'sc-mdn': { count: 2, lastUsedAt: 1700000005000 },
     });
+  });
+
+  it('falls back to DEFAULT_GENERAL_CONFIG when migrateGeneral receives corrupt non-object inputs', () => {
+    expect(migrateGeneral(null)).toEqual(DEFAULT_GENERAL_CONFIG);
+    expect(migrateGeneral(undefined)).toEqual(DEFAULT_GENERAL_CONFIG);
+    expect(migrateGeneral('corrupt')).toEqual(DEFAULT_GENERAL_CONFIG);
+    expect(migrateGeneral(42)).toEqual(DEFAULT_GENERAL_CONFIG);
+  });
+
+  it('rejects NaN, Infinity, and incomplete weather city coordinates in migrateWidgets', () => {
+    expect(
+      migrateWidgets({
+        weather: { city: { name: '北京', latitude: Number.NaN, longitude: 116.4 } },
+      }).weather.city,
+    ).toBeNull();
+
+    expect(
+      migrateWidgets({
+        weather: { city: { name: '北京', latitude: 39.9, longitude: Number.POSITIVE_INFINITY } },
+      }).weather.city,
+    ).toBeNull();
+
+    expect(
+      migrateWidgets({
+        weather: { city: { name: '北京', latitude: Number.NEGATIVE_INFINITY, longitude: 116.4 } },
+      }).weather.city,
+    ).toBeNull();
+
+    expect(
+      migrateWidgets({
+        weather: { city: { latitude: 39.9, longitude: 116.4 } },
+      }).weather.city,
+    ).toBeNull();
+
+    expect(
+      migrateWidgets({
+        weather: {
+          city: {
+            name: '上海',
+            latitude: 31.23,
+            longitude: 121.47,
+            admin: '上海市',
+            country: '中国',
+          },
+        },
+      }).weather.city,
+    ).toEqual({
+      name: '上海',
+      latitude: 31.23,
+      longitude: 121.47,
+      admin: '上海市',
+      country: '中国',
+    });
+  });
+
+  it('handles non-array pages, NaN/Infinity item coordinates, and 3x2 weather forecast resize in normalizePages', () => {
+    const normalized = normalizePages([
+      null,
+      'not-a-page',
+      [
+        {
+          i: 'forecast-legacy',
+          x: 2,
+          y: 0,
+          w: 3,
+          h: 2,
+          type: 'weather',
+          data: { variant: 'forecast' },
+        },
+        {
+          i: 'nan-shortcut',
+          x: Number.NaN,
+          y: Number.POSITIVE_INFINITY,
+          w: Number.NaN,
+          h: Number.NEGATIVE_INFINITY,
+          minW: Number.NaN,
+          minH: Number.POSITIVE_INFINITY,
+          type: 'shortcut',
+        },
+      ],
+    ]) as Array<Array<Record<string, unknown>>>;
+
+    expect(normalized).toHaveLength(3);
+    expect(normalized[0]).toEqual([]);
+    expect(normalized[1]).toEqual([]);
+
+    const byId = Object.fromEntries(normalized[2].map((item) => [item.i as string, item]));
+    expect(byId['forecast-legacy']).toMatchObject({
+      i: 'forecast-legacy',
+      w: 4,
+      h: 2,
+      type: 'weather',
+      data: { variant: 'forecast' },
+    });
+    expect(byId['nan-shortcut']).toMatchObject({
+      i: 'nan-shortcut',
+      w: 1,
+      h: 1,
+      type: 'shortcut',
+    });
+    expect(Number.isFinite(byId['nan-shortcut'].x)).toBe(true);
+    expect(Number.isFinite(byId['nan-shortcut'].y)).toBe(true);
+    expect(byId['nan-shortcut']).not.toHaveProperty('minW');
+    expect(byId['nan-shortcut']).not.toHaveProperty('minH');
+  });
+
+  it('sanitizes corrupt inputs, NaN/Infinity v4→v5 coordinates, and NaN/fractional currentPage in migrateLayoutState', () => {
+    // Non-object persisted payloads fall back cleanly without throwing.
+    for (const corrupt of [null, undefined, 'bad', 123]) {
+      const migrated = migrateLayoutState(corrupt, 5);
+      expect(migrated.general).toEqual(DEFAULT_GENERAL_CONFIG);
+      expect(migrated.wallpaper).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+      expect(migrated.appearance).toEqual(DEFAULT_APPEARANCE);
+      expect(migrated.isZenMode).toBe(false);
+    }
+
+    // v4 -> v5 upgrade rejects NaN/Infinity x and w instead of producing NaN or mis-inferring search variant.
+    const upgraded = migrateLayoutState(
+      {
+        pages: [
+          [
+            { i: 'sc-nan', x: Number.NaN, y: 0, w: 1, h: 1, type: 'shortcut' },
+            { i: 'search-inf', x: Number.POSITIVE_INFINITY, y: 2, w: Number.POSITIVE_INFINITY, h: 1, type: 'search' },
+          ],
+        ],
+        currentPage: Number.NaN,
+      },
+      4,
+    );
+    const page0 = (upgraded.pages as Array<Record<string, unknown>>[])[0];
+    const byId = Object.fromEntries(page0.map((item) => [item.i as string, item]));
+    expect(byId['sc-nan'].x).toBe(2);
+    expect(byId['search-inf']).toMatchObject({ x: 2, data: { variant: 'short' } });
+    expect(upgraded.currentPage).toBe(0);
+
+    // currentPage sanitization: NaN, Infinity, negative, fractional, and out-of-range.
+    expect(migrateLayoutState({ pages: [[], []], currentPage: Number.NaN }, 6).currentPage).toBe(0);
+    expect(migrateLayoutState({ pages: [[], []], currentPage: Number.POSITIVE_INFINITY }, 6).currentPage).toBe(0);
+    expect(migrateLayoutState({ pages: [[], []], currentPage: -3 }, 6).currentPage).toBe(0);
+    expect(migrateLayoutState({ pages: [[], [], []], currentPage: 1.9 }, 6).currentPage).toBe(1);
+    expect(migrateLayoutState({ pages: [[], []], currentPage: 99 }, 6).currentPage).toBe(1);
   });
 });

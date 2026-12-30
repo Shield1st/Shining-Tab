@@ -10,6 +10,7 @@ import {
   DEFAULT_WIDGET_SETTINGS,
   PERSIST_VERSION,
   migrateLayoutState,
+  type AccentColorId,
   type AppearanceSettings,
   type CustomSearchEngine,
   type GeneralConfig,
@@ -17,8 +18,10 @@ import {
   type PomodoroSettings,
   type PomodoroState,
   type ProductivityState,
+  type ThemePresetId,
   type TodoItem,
   type WallpaperSettings,
+  type WidgetRadiusId,
   type WidgetSettings,
 } from './migrations';
 import {
@@ -50,6 +53,7 @@ export {
   DEFAULT_WIDGET_SETTINGS,
 };
 export type {
+  AccentColorId,
   AppearanceSettings,
   CustomSearchEngine,
   GeneralConfig,
@@ -57,8 +61,10 @@ export type {
   PomodoroSettings,
   PomodoroState,
   ProductivityState,
+  ThemePresetId,
   TodoItem,
   WallpaperSettings,
+  WidgetRadiusId,
   WidgetSettings,
 };
 

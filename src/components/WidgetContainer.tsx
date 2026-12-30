@@ -107,12 +107,12 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
         onTouchCancel={handlePointerUp}
         className={twMerge(
           clsx(
-            'group relative rounded-[2rem] transition-[transform,background-color,border-color,box-shadow,opacity] duration-300 ease-out',
+            'group relative rounded-[var(--widget-radius)] transition-[transform,background-color,border-color,box-shadow,opacity,filter] duration-300 ease-out',
             'h-full w-full',
             'overflow-visible', // Changed to visible so buttons can be outside
-            'bg-white/60 dark:bg-black/25 backdrop-blur-2xl border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
-            !isEditMode && 'hover:bg-white/70 dark:hover:bg-black/35 hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
-            isEditMode && 'ring-2 ring-indigo-500/50 cursor-grab active:cursor-grabbing z-50',
+            'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
+            !isEditMode && 'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
+            isEditMode && 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-50',
             className
           )
         )}
@@ -173,7 +173,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                             setAppearanceOpen(false);
                             changeVariant(id, variant.id, variant.w, variant.h);
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-indigo-500 hover:text-white dark:text-zinc-200"
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
                         >
                           <span
                             className={
@@ -201,7 +201,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                 className={clsx(
                   "no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800",
                   pinned
-                    ? "bg-indigo-500 text-white hover:bg-indigo-600"
+                    ? "bg-[var(--accent)] text-white hover:brightness-95"
                     : "bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
                 )}
                 title={pinned ? "取消固定" : "固定到所有页面"}

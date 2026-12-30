@@ -329,4 +329,136 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isZenMode).toBe(false);
   });
+
+  it('toggles AddWidgetMenu closed when clicking 添加 a second time and closes on Escape without exiting edit mode', async () => {
+    resetStore({ isEditMode: true });
+    render(<App />);
+
+    const addButton = screen.getByTestId('add-widget-button');
+
+    // First click opens AddWidgetMenu
+    fireEvent.mouseDown(addButton);
+    fireEvent.click(addButton);
+    expect(await screen.findByTestId('add-widget-menu')).toBeTruthy();
+
+    // Second click (mousedown + click) closes AddWidgetMenu instead of reopening it
+    fireEvent.mouseDown(addButton);
+    fireEvent.click(addButton);
+    expect(screen.queryByTestId('add-widget-menu')).toBeNull();
+    expect(useLayoutStore.getState().isEditMode).toBe(true);
+
+    // Reopen and press Escape -> closes menu without exiting edit mode
+    fireEvent.mouseDown(addButton);
+    fireEvent.click(addButton);
+    expect(await screen.findByTestId('add-widget-menu')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('add-widget-menu')).toBeNull();
+    expect(useLayoutStore.getState().isEditMode).toBe(true);
+  });
+
+  it('closes CurrentWallpaperCard overflow menu on outside click or Escape while keeping SettingsPanel open', () => {
+    resetStore({
+      isSettingsOpen: true,
+      wallpaper: { ...initialLayoutState.wallpaper, source: 'bing' },
+    });
+    useWallpaperRuntime.setState({
+      current: {
+        id: 'bing:20261230',
+        origin: 'bing',
+        sourceKey: 'bing:zh-cn',
+        title: '冬日湖面',
+        addedAt: 1,
+        lastShownAt: 1,
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+        avgColor: '#223344',
+      },
+      status: 'ready',
+      error: null,
+      busy: false,
+      canGoBack: true,
+      downloadOriginal: vi.fn().mockResolvedValue(undefined),
+      dislikeCurrent: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(<SettingsPanel />);
+
+    const moreButton = screen.getByRole('button', { name: '更多' });
+    fireEvent.click(moreButton);
+    expect(screen.getByRole('menu', { name: '当前壁纸更多操作' })).toBeTruthy();
+
+    // Clicking elsewhere in Settings closes only the overflow menu
+    fireEvent.mouseDown(screen.getByText('设置'));
+    expect(screen.queryByRole('menu', { name: '当前壁纸更多操作' })).toBeNull();
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+
+    // Reopen and press Escape -> closes only the overflow menu, keeps SettingsPanel open
+    fireEvent.click(moreButton);
+    expect(screen.getByRole('menu', { name: '当前壁纸更多操作' })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '当前壁纸更多操作' })).toBeNull();
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+
+    // Second Escape closes SettingsPanel
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+  });
+
+  it('closes AddShortcutModal on Escape while keeping ShortcutFolderPanel open', () => {
+    resetStore({
+      openFolderId: 'folder-1',
+      isAddShortcutOpen: true,
+    });
+    render(
+      <>
+        <ShortcutFolderPanel />
+        <AddShortcutModal />
+      </>,
+    );
+
+    expect(screen.getByRole('dialog', { name: '添加网页快捷方式' })).toBeTruthy();
+
+    // First Escape closes only AddShortcutModal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(false);
+    expect(useLayoutStore.getState().openFolderId).toBe('folder-1');
+
+    // Second Escape closes ShortcutFolderPanel
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().openFolderId).toBeNull();
+  });
+
+  it('renders AddShortcutModal and DeletePageDialog with aria-labelledby, close label, and DESIGN §7.1 glass tokens', () => {
+    resetStore({ isAddShortcutOpen: true, isDeletePageDialogOpen: true });
+    render(
+      <>
+        <AddShortcutModal />
+        <DeletePageDialog />
+      </>,
+    );
+
+    const shortcutDialog = screen.getByRole('dialog', { name: '添加网页快捷方式' });
+    const deleteDialog = screen.getByRole('dialog', { name: '删除页面' });
+
+    for (const dialog of [shortcutDialog, deleteDialog]) {
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      const labelledBy = dialog.getAttribute('aria-labelledby');
+      expect(labelledBy).toBeTruthy();
+      expect(document.getElementById(labelledBy!)).toBeTruthy();
+
+      const panel = dialog.querySelector('[data-glass-modal-panel]') as HTMLElement;
+      expect(panel).toBeTruthy();
+      expect(panel.className).toContain('bg-white/85');
+      expect(panel.className).toContain('backdrop-blur-2xl');
+      expect(panel.className).toContain('border-white/60');
+      expect(panel.className).toContain('rounded-[20px]');
+      expect(panel.className).toContain('dark:bg-zinc-900/80');
+      expect(panel.className).toContain('dark:border-white/10');
+    }
+
+    expect(screen.getAllByRole('button', { name: '关闭' })).toHaveLength(2);
+  });
 });

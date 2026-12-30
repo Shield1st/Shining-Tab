@@ -6,6 +6,7 @@ import { forwardRef, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { AnchoredPopover } from './AnchoredPopover';
+import { FLOATING_GLASS_SURFACE_CLASS } from './ui/GlassModal';
 
 interface WidgetContainerProps {
   id: string;
@@ -172,7 +173,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                     offset={6}
                     testId="widget-appearance-menu"
                     onMouseDown={(e) => e.stopPropagation()}
-                    className="no-drag w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
+                    className={`no-drag w-40 rounded-[20px] p-1 ${FLOATING_GLASS_SURFACE_CLASS}`}
                   >
                     {variants.map((variant) => (
                       <button
@@ -184,7 +185,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                           setAppearanceOpen(false);
                           changeVariant(id, variant.id, variant.w, variant.h);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
                       >
                         <span
                           className={

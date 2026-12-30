@@ -22,7 +22,7 @@ import {
   clampShortcutEmoji,
   fetchBestShortcutIcon,
 } from '../utils/shortcutHelpers';
-import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX } from '../utils/overlayGuard';
 import {
   SAFE_RASTER_ICON_ACCEPT,
   normalizeShortcutUrl,
@@ -31,6 +31,7 @@ import {
 } from '../utils/safeUrl';
 import { ShortcutIcon } from './ShortcutIcon';
 import { getPageDisplayName } from '../utils/workspacePages';
+import { GlassModal, GlassModalFooter } from './ui/GlassModal';
 
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
 export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
@@ -295,8 +296,6 @@ export function AddShortcutModal() {
     setPendingShortcutData,
     setPendingShortcutFolderId,
   ]);
-
-  useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);
 
   const handleSelectModeTab = (tab: ModalModeTab) => {
     if (tab === 'directory') {
@@ -666,45 +665,22 @@ export function AddShortcutModal() {
     void fetchMetadata(normalized);
   };
 
-  if (!isAddShortcutOpen) return null;
-
   return (
-    <div
-      style={{ zIndex: Z_INDEX.modal }}
-      className="fixed inset-0 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
-      data-overlay-surface
+    <GlassModal
+      open={isAddShortcutOpen}
+      onClose={handleClose}
+      layer="add-shortcut-modal"
+      zIndex={Z_INDEX.modal}
+      title={isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
+      maxWidthClassName={effectiveModeTab === 'directory' ? 'max-w-lg' : 'max-w-md'}
+      bodyClassName="p-0"
     >
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
-
-      <div
-        className={clsx(
-          'relative z-10 max-h-[calc(100vh-2rem)] w-full overflow-y-auto rounded-2xl border border-white/20 bg-white p-5 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900',
-          effectiveModeTab === 'directory' ? 'max-w-lg' : 'max-w-md',
-        )}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold text-zinc-800 dark:text-zinc-100">
-            {isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
-          </h3>
-          <button
-            type="button"
-            onClick={handleClose}
-            title="关闭"
-            aria-label="关闭"
-            className="rounded-full p-1 text-zinc-500 transition-colors hover:bg-black/5 dark:text-zinc-400 dark:hover:bg-white/10"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {showModeTabs && (
+      {showModeTabs && (
+        <div className="px-6 pb-3">
           <div
             role="tablist"
             aria-label="添加方式"
-            className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800"
+            className="grid grid-cols-2 gap-1 rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.07]"
           >
             {MODAL_MODE_TABS.map((tab) => {
               const selected = effectiveModeTab === tab.id;
@@ -721,7 +697,7 @@ export function AddShortcutModal() {
                   className={clsx(
                     'rounded-lg px-3 py-1.5 text-xs font-medium transition-all',
                     selected
-                      ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-900 dark:text-[var(--accent)]'
+                      ? 'bg-white/90 text-[var(--accent)] shadow-sm dark:bg-zinc-800 dark:text-[var(--accent)]'
                       : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
                   )}
                 >
@@ -730,10 +706,12 @@ export function AddShortcutModal() {
               );
             })}
           </div>
-        )}
+        </div>
+      )}
 
-        {effectiveModeTab === 'directory' ? (
-          <div className="space-y-3">
+      {effectiveModeTab === 'directory' ? (
+        <>
+          <div className="space-y-3 px-6 pb-4">
             <div className="relative">
               <Search
                 size={15}
@@ -745,7 +723,7 @@ export function AddShortcutModal() {
                 placeholder="搜索常用网站"
                 value={directoryQuery}
                 onChange={(event) => setDirectoryQuery(event.target.value)}
-                className="w-full rounded-xl border border-transparent bg-zinc-100 py-2 pl-9 pr-8 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+                className="w-full rounded-xl border border-white/70 bg-white/60 py-2 pl-9 pr-8 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/90 focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80"
               />
               {directoryQuery && (
                 <button
@@ -772,7 +750,7 @@ export function AddShortcutModal() {
                       'rounded-full px-3 py-1 text-xs font-medium transition-all',
                       active
                         ? 'bg-[var(--accent)] text-white shadow-sm'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-zinc-100',
+                        : 'border border-slate-200/70 bg-white/60 text-zinc-600 hover:bg-white/85 hover:text-zinc-900 dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-300 dark:hover:bg-white/15 dark:hover:text-zinc-100',
                     )}
                   >
                     {option.label}
@@ -793,13 +771,13 @@ export function AddShortcutModal() {
                       <div
                         key={site.id}
                         data-curated-site-id={site.id}
-                        className="flex items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-2.5 py-2 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-800/40 dark:hover:border-zinc-700"
+                        className="flex items-center gap-2.5 rounded-xl border border-white/60 bg-white/55 px-2.5 py-2 transition-colors hover:border-slate-300/80 dark:border-white/10 dark:bg-white/[0.05] dark:hover:border-white/20"
                       >
                         <ShortcutIcon
                           title={site.title}
                           url={site.url}
                           iconMode="auto"
-                          className="h-8 w-8 border border-zinc-200/80 bg-white p-1 dark:border-zinc-700 dark:bg-zinc-900"
+                          className="h-8 w-8 border border-white/70 bg-white/85 p-1 dark:border-white/10 dark:bg-zinc-900/80"
                           imageClassName="h-full w-full rounded-lg object-contain"
                           letterClassName="text-sm font-bold"
                         />
@@ -807,7 +785,7 @@ export function AddShortcutModal() {
                           <div className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-100">
                             {site.title}
                           </div>
-                          <div className="truncate text-[11px] text-zinc-400 dark:text-zinc-500">
+                          <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
                             {hostname}
                           </div>
                         </div>
@@ -839,7 +817,7 @@ export function AddShortcutModal() {
                   })}
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 py-8 text-center dark:border-zinc-800">
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/70 py-8 text-center dark:border-white/15">
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     未找到匹配的常用网站
                   </p>
@@ -858,372 +836,383 @@ export function AddShortcutModal() {
                 </div>
               )}
             </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-xs text-zinc-400 dark:text-zinc-500">
-                点击“添加”可连续加入当前页
-              </span>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="rounded-xl bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-              >
-                完成
-              </button>
-            </div>
           </div>
-        ) : (
-        <form onSubmit={handleAddShortcut} className="space-y-3.5">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              网址链接 (URL)
-            </label>
-            <div className="relative">
-              <input
-                autoFocus
-                type="text"
-                placeholder="例如: bilibili.com"
-                aria-invalid={Boolean(urlError)}
-                className={clsx(
-                  'w-full rounded-xl border bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:bg-white focus:ring-2 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900',
-                  urlError
-                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/70'
-                    : 'border-transparent focus:border-[var(--accent)] focus:ring-[var(--accent-soft)]',
+
+          <GlassModalFooter>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              点击“添加”可连续加入当前页
+            </span>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="rounded-xl border border-slate-200/65 bg-white/60 px-4 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-white/85 dark:border-white/10 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15"
+            >
+              完成
+            </button>
+          </GlassModalFooter>
+        </>
+      ) : (
+        <form onSubmit={handleAddShortcut}>
+          <div className="space-y-3.5 px-6 pb-5">
+            <div>
+              <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600 dark:text-zinc-300">
+                网址链接 (URL)
+              </label>
+              <div className="relative">
+                <input
+                  autoFocus
+                  type="text"
+                  placeholder="例如: bilibili.com"
+                  aria-invalid={Boolean(urlError)}
+                  className={clsx(
+                    'w-full rounded-xl border bg-white/60 px-3.5 py-2.5 text-sm text-zinc-800 outline-none transition-all focus:bg-white/90 focus:ring-4 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80',
+                    urlError
+                      ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/70'
+                      : 'border-white/70 focus:border-[var(--accent)] focus:ring-[var(--accent-soft)] dark:border-white/10',
+                  )}
+                  value={urlInput}
+                  onChange={(event) => {
+                    setUrlInput(event.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  onBlur={handleUrlBlur}
+                />
+                {isFetching && (
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+                  </div>
                 )}
-                value={urlInput}
-                onChange={(event) => {
-                  setUrlInput(event.target.value);
-                  if (urlError) setUrlError(null);
-                }}
-                onBlur={handleUrlBlur}
-              />
-              {isFetching && (
-                <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
-                </div>
+              </div>
+              {urlError && (
+                <p role="alert" className="mt-1 text-xs text-red-500 dark:text-red-400">
+                  {urlError}
+                </p>
               )}
             </div>
-            {urlError && (
-              <p role="alert" className="mt-1 text-xs text-red-500 dark:text-red-400">
-                {urlError}
-              </p>
-            )}
-          </div>
 
-          <div className="flex items-end gap-3">
-            <div className="flex-1">
-              <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                标题 (可选)
+            <div className="flex items-end gap-3">
+              <div className="flex-1">
+                <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600 dark:text-zinc-300">
+                  标题 (可选)
+                </label>
+                <input
+                  type="text"
+                  placeholder="网站标题"
+                  className="w-full rounded-xl border border-white/70 bg-white/60 px-3.5 py-2.5 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/90 focus:ring-4 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80"
+                  value={titleInput}
+                  onChange={(event) => setTitleInput(event.target.value)}
+                />
+              </div>
+              <div className="shrink-0">
+                <ShortcutIcon
+                  title={titleInput}
+                  url={urlInput}
+                  base64Icon={base64Icon}
+                  iconMode={iconMode}
+                  iconText={iconText}
+                  iconBgColor={iconBgColor}
+                  iconEmoji={iconEmoji}
+                  className="h-11 w-11 border border-dashed border-slate-300/80 bg-white/55 p-1 dark:border-white/15 dark:bg-white/[0.07]"
+                  imageClassName="h-full w-full rounded-lg object-contain"
+                  letterClassName="text-xl font-bold shadow-sm"
+                  showEmptyPlaceholder={true}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="shortcut-destination-select"
+                className="mb-1.5 block text-[12.5px] font-medium text-zinc-600 dark:text-zinc-300"
+              >
+                {isEditing ? '所在位置' : '添加到'}
               </label>
-              <input
-                type="text"
-                placeholder="网站标题"
-                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
-                value={titleInput}
-                onChange={(event) => setTitleInput(event.target.value)}
-              />
-            </div>
-            <div className="shrink-0">
-              <ShortcutIcon
-                title={titleInput}
-                url={urlInput}
-                base64Icon={base64Icon}
-                iconMode={iconMode}
-                iconText={iconText}
-                iconBgColor={iconBgColor}
-                iconEmoji={iconEmoji}
-                className="h-11 w-11 border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800"
-                imageClassName="h-full w-full rounded-lg object-contain"
-                letterClassName="text-xl font-bold shadow-sm"
-                showEmptyPlaceholder={true}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="shortcut-destination-select"
-              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
-            >
-              {isEditing ? '所在位置' : '添加到'}
-            </label>
-            <select
-              id="shortcut-destination-select"
-              aria-label={isEditing ? '所在位置' : '添加到'}
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-              className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
-            >
-              <optgroup label="页面">
-                {pages.map((_, pageIndex) => (
-                  <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
-                    {getPageDisplayName(pageIndex, pageMeta)}
-                  </option>
-                ))}
-              </optgroup>
-              {folderOptions.length > 0 && (
-                <optgroup label="文件夹">
-                  {folderOptions.map((folder) => (
-                    <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
-                      {getPageDisplayName(folder.pageIndex, pageMeta)} · {folder.title}
+              <select
+                id="shortcut-destination-select"
+                aria-label={isEditing ? '所在位置' : '添加到'}
+                value={destination}
+                onChange={(event) => setDestination(event.target.value)}
+                className="w-full rounded-xl border border-white/70 bg-white/60 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/90 focus:ring-4 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80"
+              >
+                <optgroup label="页面">
+                  {pages.map((_, pageIndex) => (
+                    <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
+                      {getPageDisplayName(pageIndex, pageMeta)}
                     </option>
                   ))}
                 </optgroup>
-              )}
-            </select>
-          </div>
-
-          <div className="space-y-2.5">
-            <div
-              role="tablist"
-              aria-label="图标样式"
-              className="grid grid-cols-4 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800"
-            >
-              {ICON_EDITOR_TABS.map((tab) => {
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onMouseDown={() => {
-                      skipNextUrlBlurFetchRef.current = true;
-                    }}
-                    onClick={() => handleSelectIconTab(tab.id)}
-                    className={clsx(
-                      'rounded-lg px-2 py-1.5 text-xs font-medium transition-all',
-                      selected
-                        ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-900'
-                        : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+                {folderOptions.length > 0 && (
+                  <optgroup label="文件夹">
+                    {folderOptions.map((folder) => (
+                      <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
+                        {getPageDisplayName(folder.pageIndex, pageMeta)} · {folder.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </div>
 
-            {activeTab === 'auto' && (
-              <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  自动获取网站图标，失败时回退首字母
-                </span>
-                <button
-                  type="button"
-                  onMouseDown={() => {
-                    skipNextUrlBlurFetchRef.current = true;
-                  }}
-                  onClick={handleRefetchIcon}
-                  disabled={!urlInput.trim() || isFetching}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-                >
-                  <RefreshCw size={12} />
-                  重新抓取图标
-                </button>
-              </div>
-            )}
-
-            {activeTab === 'text' && (
-              <div className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="shortcut-badge-text"
-                    className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
-                  >
-                    徽标文字
-                  </label>
-                  <input
-                    id="shortcut-badge-text"
-                    type="text"
-                    maxLength={4}
-                    placeholder="1-4 字，如 CI"
-                    value={iconText}
-                    onChange={(event) => {
-                      setIconMode('text');
-                      setIconText(clampBadgeText(event.target.value, 4));
-                    }}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                    背景色
-                  </span>
-                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
-                    {BADGE_COLOR_PRESETS.map((preset) => {
-                      const isSelected = iconBgColor === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          aria-label={preset.label}
-                          title={preset.label}
-                          onClick={() => {
-                            setIconMode('text');
-                            setIconBgColor(preset.id);
-                          }}
-                          style={{ background: preset.swatchStyle }}
-                          className={clsx(
-                            'h-6 w-6 rounded-full transition-transform hover:scale-110',
-                            isSelected
-                              ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
-                              : 'ring-1 ring-black/10 dark:ring-white/15',
-                          )}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'emoji' && (
-              <div className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="shortcut-emoji-input"
-                    className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
-                  >
-                    自定义
-                  </label>
-                  <input
-                    id="shortcut-emoji-input"
-                    type="text"
-                    placeholder="输入或粘贴 Emoji"
-                    value={iconEmoji}
-                    onChange={(event) => {
-                      setIconMode('emoji');
-                      setIconEmoji(clampShortcutEmoji(event.target.value));
-                    }}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                  />
-                </div>
-                <div className="grid grid-cols-8 gap-1">
-                  {SHORTCUT_EMOJI_PRESETS.map((emoji) => {
-                    const isSelected = iconEmoji === emoji;
-                    return (
-                      <button
-                        key={emoji}
-                        type="button"
-                        aria-label={`选择 Emoji ${emoji}`}
-                        onClick={() => {
-                          setIconMode('emoji');
-                          setIconEmoji(emoji);
-                        }}
-                        className={clsx(
-                          'flex h-7 items-center justify-center rounded-lg text-base transition-all hover:bg-white dark:hover:bg-zinc-700',
-                          isSelected
-                            ? 'bg-white ring-2 ring-[var(--accent)] dark:bg-zinc-700'
-                            : 'bg-transparent',
-                        )}
-                      >
-                        {emoji}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                    背景色
-                  </span>
-                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
+            <div className="space-y-2.5">
+              <div
+                role="tablist"
+                aria-label="图标样式"
+                className="grid grid-cols-4 gap-1 rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.07]"
+              >
+                {ICON_EDITOR_TABS.map((tab) => {
+                  const selected = activeTab === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
-                      role="radio"
-                      aria-checked={!iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID}
-                      aria-label="毛玻璃"
-                      title="毛玻璃"
-                      onClick={() => {
-                        setIconMode('emoji');
-                        setIconBgColor(EMOJI_GLASS_BG_ID);
+                      role="tab"
+                      aria-selected={selected}
+                      onMouseDown={() => {
+                        skipNextUrlBlurFetchRef.current = true;
                       }}
+                      onClick={() => handleSelectIconTab(tab.id)}
                       className={clsx(
-                        'flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white/80 text-[10px] text-zinc-500 transition-transform hover:scale-110 dark:border-zinc-600 dark:bg-zinc-700/80 dark:text-zinc-300',
-                        !iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID
-                          ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
-                          : '',
+                        'rounded-lg px-2 py-1.5 text-xs font-medium transition-all',
+                        selected
+                          ? 'bg-white/90 text-[var(--accent)] shadow-sm dark:bg-zinc-800'
+                          : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
                       )}
                     >
-                      透
+                      {tab.label}
                     </button>
-                    {BADGE_COLOR_PRESETS.map((preset) => {
-                      const isSelected = iconBgColor === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          aria-label={preset.label}
-                          title={preset.label}
-                          onClick={() => {
-                            setIconMode('emoji');
-                            setIconBgColor(preset.id);
-                          }}
-                          style={{ background: preset.swatchStyle }}
-                          className={clsx(
-                            'h-6 w-6 rounded-full transition-transform hover:scale-110',
-                            isSelected
-                              ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
-                              : 'ring-1 ring-black/10 dark:ring-white/15',
-                          )}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
+                  );
+                })}
               </div>
-            )}
 
-            {activeTab === 'manual' && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/40">
+              {activeTab === 'auto' && (
+                <div className="flex items-center justify-between rounded-xl border border-white/60 bg-white/45 px-3 py-2 dark:border-white/10 dark:bg-white/[0.05]">
                   <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {base64Icon ? '已选择自定义图片' : '支持 PNG / JPG / WebP / GIF / ICO（≤ 512 KB）'}
+                    自动获取网站图标，失败时回退首字母
                   </span>
                   <button
                     type="button"
                     onMouseDown={() => {
                       skipNextUrlBlurFetchRef.current = true;
                     }}
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isFetching}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                    onClick={handleRefetchIcon}
+                    disabled={!urlInput.trim() || isFetching}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/75 bg-white/65 px-3 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:bg-white/90 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15"
                   >
-                    <Upload size={12} />
-                    上传自定义图标
+                    <RefreshCw size={12} />
+                    重新抓取图标
                   </button>
                 </div>
-                {iconError && (
-                  <p role="alert" className="text-xs text-red-500 dark:text-red-400">
-                    {iconError}
-                  </p>
-                )}
-              </div>
-            )}
+              )}
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={SAFE_RASTER_ICON_ACCEPT}
-              className="hidden"
-              onChange={handleCustomIconUpload}
-            />
+              {activeTab === 'text' && (
+                <div className="space-y-2.5 rounded-xl border border-white/60 bg-white/45 p-3 dark:border-white/10 dark:bg-white/[0.05]">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="shortcut-badge-text"
+                      className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                    >
+                      徽标文字
+                    </label>
+                    <input
+                      id="shortcut-badge-text"
+                      type="text"
+                      maxLength={4}
+                      placeholder="1-4 字，如 CI"
+                      value={iconText}
+                      onChange={(event) => {
+                        setIconMode('text');
+                        setIconText(clampBadgeText(event.target.value, 4));
+                      }}
+                      className="w-full rounded-lg border border-white/70 bg-white/75 px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-zinc-900/70 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      背景色
+                    </span>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
+                      {BADGE_COLOR_PRESETS.map((preset) => {
+                        const isSelected = iconBgColor === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            aria-label={preset.label}
+                            title={preset.label}
+                            onClick={() => {
+                              setIconMode('text');
+                              setIconBgColor(preset.id);
+                            }}
+                            style={{ background: preset.swatchStyle }}
+                            className={clsx(
+                              'h-6 w-6 rounded-full transition-transform hover:scale-110',
+                              isSelected
+                                ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
+                                : 'ring-1 ring-black/10 dark:ring-white/15',
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'emoji' && (
+                <div className="space-y-2.5 rounded-xl border border-white/60 bg-white/45 p-3 dark:border-white/10 dark:bg-white/[0.05]">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="shortcut-emoji-input"
+                      className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                    >
+                      自定义
+                    </label>
+                    <input
+                      id="shortcut-emoji-input"
+                      type="text"
+                      placeholder="输入或粘贴 Emoji"
+                      value={iconEmoji}
+                      onChange={(event) => {
+                        setIconMode('emoji');
+                        setIconEmoji(clampShortcutEmoji(event.target.value));
+                      }}
+                      className="w-full rounded-lg border border-white/70 bg-white/75 px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-zinc-900/70 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div className="grid grid-cols-8 gap-1">
+                    {SHORTCUT_EMOJI_PRESETS.map((emoji) => {
+                      const isSelected = iconEmoji === emoji;
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          aria-label={`选择 Emoji ${emoji}`}
+                          onClick={() => {
+                            setIconMode('emoji');
+                            setIconEmoji(emoji);
+                          }}
+                          className={clsx(
+                            'flex h-7 items-center justify-center rounded-lg text-base transition-all hover:bg-white/80 dark:hover:bg-zinc-700',
+                            isSelected
+                              ? 'bg-white/90 ring-2 ring-[var(--accent)] dark:bg-zinc-700'
+                              : 'bg-transparent',
+                          )}
+                        >
+                          {emoji}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      背景色
+                    </span>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID}
+                        aria-label="毛玻璃"
+                        title="毛玻璃"
+                        onClick={() => {
+                          setIconMode('emoji');
+                          setIconBgColor(EMOJI_GLASS_BG_ID);
+                        }}
+                        className={clsx(
+                          'flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white/80 text-[10px] text-zinc-500 transition-transform hover:scale-110 dark:border-zinc-600 dark:bg-zinc-700/80 dark:text-zinc-300',
+                          !iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID
+                            ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
+                            : '',
+                        )}
+                      >
+                        透
+                      </button>
+                      {BADGE_COLOR_PRESETS.map((preset) => {
+                        const isSelected = iconBgColor === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            aria-label={preset.label}
+                            title={preset.label}
+                            onClick={() => {
+                              setIconMode('emoji');
+                              setIconBgColor(preset.id);
+                            }}
+                            style={{ background: preset.swatchStyle }}
+                            className={clsx(
+                              'h-6 w-6 rounded-full transition-transform hover:scale-110',
+                              isSelected
+                                ? 'ring-2 ring-[var(--accent)] ring-offset-2 dark:ring-offset-zinc-900'
+                                : 'ring-1 ring-black/10 dark:ring-white/15',
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'manual' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between rounded-xl border border-white/60 bg-white/45 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.05]">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                      {base64Icon ? '已选择自定义图片' : '支持 PNG / JPG / WebP / GIF / ICO（≤ 512 KB）'}
+                    </span>
+                    <button
+                      type="button"
+                      onMouseDown={() => {
+                        skipNextUrlBlurFetchRef.current = true;
+                      }}
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isFetching}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/75 bg-white/65 px-3 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--accent)] hover:bg-white/90 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15"
+                    >
+                      <Upload size={12} />
+                      上传自定义图标
+                    </button>
+                  </div>
+                  {iconError && (
+                    <p role="alert" className="text-xs text-red-500 dark:text-red-400">
+                      {iconError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={SAFE_RASTER_ICON_ACCEPT}
+                className="hidden"
+                onChange={handleCustomIconUpload}
+              />
+            </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={!urlInput.trim()}
-            className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white shadow-lg shadow-[var(--accent-soft)] transition-all hover:brightness-110 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
-          >
-            {isEditing ? '保存修改' : '确认添加'}
-          </button>
+          <GlassModalFooter>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="rounded-xl border border-slate-200/65 bg-white/60 px-4 py-2 text-[13px] font-medium text-zinc-600 transition-colors hover:bg-white/85 dark:border-white/10 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={!urlInput.trim()}
+              className="rounded-xl bg-[var(--accent)] px-5 py-2 text-[13px] font-medium text-white shadow-sm shadow-[var(--accent-soft)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:bg-zinc-200/80 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-zinc-800"
+            >
+              {isEditing ? '保存修改' : '确认添加'}
+            </button>
+          </GlassModalFooter>
         </form>
-        )}
-      </div>
-    </div>
+      )}
+    </GlassModal>
   );
 }

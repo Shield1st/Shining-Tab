@@ -1,5 +1,5 @@
 import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause, Maximize2, Minimize2, Command } from 'lucide-react'
-import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
+import { Suspense, lazy, memo, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
 import { GridWrapper } from './layout/GridWrapper'
@@ -95,6 +95,11 @@ function captureFolderDragRects(): FolderDragRectCache {
   }
 }
 
+const ToneSync = memo(function ToneSync() {
+  useTone()
+  return null
+})
+
 function App() {
   const {
     isEditMode,
@@ -182,7 +187,6 @@ function App() {
   // null until the first post-hydration snapshot: the persisted settings are not a user change.
   const settingsRef = useRef<{ source: string; query: string } | null>(null)
   const gridMetrics = useGridMetrics()
-  useTone()
   const pomodoroRemainingMs = usePomodoroTicker()
   usePomodoroAmbientAudio()
 
@@ -419,11 +423,16 @@ function App() {
   if (!hasHydrated) {
     // Transparent on purpose: the hint colour painted on <html> by main.tsx must stay visible
     // during hydration (DESIGN §1.1 / B2).
-    return <div className="min-h-screen" />
+    return (
+      <div className="min-h-screen">
+        <ToneSync />
+      </div>
+    )
   }
 
   return (
     <div className="relative min-h-screen overflow-x-hidden font-sans text-zinc-800 transition-colors duration-500 selection:bg-[var(--accent-soft)]">
+      <ToneSync />
       <WallpaperLayer />
 
       {isSettingsOpen && (

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Profiler } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
@@ -277,5 +278,87 @@ describe('useTone', () => {
       accent: '#f43f5e',
       accentSoft: 'rgba(244, 63, 94, 0.16)',
     });
+  });
+
+  it('does not re-render or write localStorage when wallpaper.blur changes', () => {
+    useLayoutStore.setState({
+      wallpaper: { ...initialLayoutState.wallpaper, source: 'color', colorId: 'mist', blur: 0 },
+      appearance: { ...initialLayoutState.appearance, labelStyle: 'auto' },
+    });
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const onRender = vi.fn();
+
+    render(
+      <Profiler id="tone-harness" onRender={onRender}>
+        <ToneHarness />
+      </Profiler>,
+    );
+    const initialRenders = onRender.mock.calls.length;
+    setItemSpy.mockClear();
+
+    act(() => {
+      useLayoutStore.getState().setWallpaperSettings({ blur: 12 });
+    });
+    act(() => {
+      useLayoutStore.getState().setWallpaperSettings({ blur: 24 });
+    });
+
+    expect(onRender).toHaveBeenCalledTimes(initialRenders);
+    expect(setItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
+
+  it('deduplicates localStorage hint writes when wallpaper.dim changes without changing resolved tone', () => {
+    useLayoutStore.setState({
+      wallpaper: { ...initialLayoutState.wallpaper, source: 'bing', dim: 10 },
+      appearance: { ...initialLayoutState.appearance, labelStyle: 'auto' },
+    });
+    useWallpaperRuntime.setState({
+      current: {
+        id: 'bing:20261230',
+        origin: 'bing',
+        sourceKey: 'bing:zh-CN',
+        width: 1920,
+        height: 1080,
+        avgColor: '#f4f6f8',
+        lumaCenter: 0.85,
+        addedAt: Date.now(),
+        lastShownAt: Date.now(),
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+      },
+      status: 'ready',
+    });
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    render(<ToneHarness />);
+
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+    setItemSpy.mockClear();
+
+    // Small dim adjustments on a bright wallpaper keep resolved tone='dark', isDark=false, avgColor='#f4f6f8'.
+    act(() => {
+      useLayoutStore.getState().setWallpaperSettings({ dim: 15 });
+    });
+    act(() => {
+      useLayoutStore.getState().setWallpaperSettings({ dim: 20 });
+    });
+
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // High dim crosses the luminance threshold and flips tone to 'light' / isDark=true -> writes once.
+    act(() => {
+      useLayoutStore.getState().setWallpaperSettings({ dim: 80 });
+    });
+
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}')).toMatchObject({
+      avgColor: '#f4f6f8',
+      tone: 'light',
+      isDark: true,
+    });
+    setItemSpy.mockRestore();
   });
 });

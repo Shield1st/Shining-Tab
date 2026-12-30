@@ -2,7 +2,7 @@ import { X, Pin, LayoutTemplate, Edit2 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
-import { forwardRef, useRef, useState } from 'react';
+import { forwardRef, memo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { AnchoredPopover } from './AnchoredPopover';
@@ -17,27 +17,44 @@ interface WidgetContainerProps {
   style?: React.CSSProperties;
   pinned?: boolean;
   transparent?: boolean;
+  currentVariant?: string;
   onMouseDown?: React.MouseEventHandler;
   onMouseUp?: React.MouseEventHandler;
   onTouchEnd?: React.TouchEventHandler;
 }
 
-export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
-  ({ id, type, children, title, className, contentClassName, style, pinned, transparent = false, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
-    const isEditMode = useLayoutStore((state) => state.isEditMode);
-    const setEditMode = useLayoutStore((state) => state.setEditMode);
-    const removeItem = useLayoutStore((state) => state.removeItem);
-    const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
-    const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId);
-    const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut);
-    const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut);
-    const togglePinned = useLayoutStore((state) => state.togglePinned);
-    const changeVariant = useLayoutStore((state) => state.changeVariant);
-    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const appearanceButtonRef = useRef<HTMLButtonElement>(null);
-    const currentVariant = useLayoutStore(
-      (state) => state.pages.flat().find((item) => item.i === id)?.data?.variant ?? 'default',
-    );
+export const WidgetContainer = memo(
+  forwardRef<HTMLDivElement, WidgetContainerProps>(
+    (
+      {
+        id,
+        type,
+        children,
+        title,
+        className,
+        contentClassName,
+        style,
+        pinned,
+        transparent = false,
+        currentVariant = 'default',
+        onMouseDown,
+        onMouseUp,
+        onTouchEnd,
+        ...props
+      },
+      ref,
+    ) => {
+      const isEditMode = useLayoutStore((state) => state.isEditMode);
+      const setEditMode = useLayoutStore((state) => state.setEditMode);
+      const removeItem = useLayoutStore((state) => state.removeItem);
+      const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
+      const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId);
+      const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut);
+      const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut);
+      const togglePinned = useLayoutStore((state) => state.togglePinned);
+      const changeVariant = useLayoutStore((state) => state.changeVariant);
+      const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+      const appearanceButtonRef = useRef<HTMLButtonElement>(null);
     const [appearanceOpen, setAppearanceOpen] = useState(false);
     if (!isEditMode && appearanceOpen) {
       setAppearanceOpen(false);
@@ -265,7 +282,8 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
         </div>
       </div>
     );
-  }
+    },
+  ),
 );
 
 WidgetContainer.displayName = 'WidgetContainer';

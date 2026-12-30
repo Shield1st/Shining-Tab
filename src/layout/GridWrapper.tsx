@@ -464,6 +464,7 @@ export function GridWrapper() {
                   type={item.type}
                   pinned={item.pinned}
                   transparent={isTransparent}
+                  currentVariant={item.data?.variant ?? 'default'}
                   className={clsx(
                     isShortcutLike && '!overflow-visible',
                   )}

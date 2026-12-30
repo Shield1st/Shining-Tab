@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { X, Upload, RefreshCw, Search, Plus, Check } from 'lucide-react';
 import clsx from 'clsx';
+import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import {
@@ -79,7 +80,31 @@ export function AddShortcutModal() {
     setPendingShortcutData,
     pendingShortcutFolderId,
     setPendingShortcutFolderId,
-  } = useLayoutStore();
+  } = useLayoutStore(
+    useShallow((state) => ({
+      pages: state.pages,
+      pageMeta: state.pageMeta,
+      currentPage: state.currentPage,
+      isAddShortcutOpen: state.isAddShortcutOpen,
+      toggleAddShortcut: state.toggleAddShortcut,
+      addItem: state.addItem,
+      addShortcutToFolder: state.addShortcutToFolder,
+      editItem: state.editItem,
+      updateFolderShortcut: state.updateFolderShortcut,
+      moveShortcutToPage: state.moveShortcutToPage,
+      moveShortcutToFolder: state.moveShortcutToFolder,
+      editingWidgetId: state.editingWidgetId,
+      setEditingWidgetId: state.setEditingWidgetId,
+      editingFolderShortcut: state.editingFolderShortcut,
+      setEditingFolderShortcut: state.setEditingFolderShortcut,
+      pendingAddPosition: state.pendingAddPosition,
+      setPendingAddPosition: state.setPendingAddPosition,
+      pendingShortcutData: state.pendingShortcutData,
+      setPendingShortcutData: state.setPendingShortcutData,
+      pendingShortcutFolderId: state.pendingShortcutFolderId,
+      setPendingShortcutFolderId: state.setPendingShortcutFolderId,
+    })),
+  );
 
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');

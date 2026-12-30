@@ -277,6 +277,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  'time-progress': { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };

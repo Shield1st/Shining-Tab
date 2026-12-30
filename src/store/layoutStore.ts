@@ -119,7 +119,7 @@ export interface LayoutItemData {
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'world-clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
+export type WidgetType = 'clock' | 'world-clock' | 'search' | 'weather' | 'calendar' | 'time-progress' | 'shortcut' | 'folder' | string;
 
 export interface LayoutItem {
   i: string;
@@ -382,6 +382,8 @@ function getItemLabel(item: LayoutItem): string {
       return '天气';
     case 'calendar':
       return '日历';
+    case 'time-progress':
+      return '时间进度';
     case 'folder':
       return '文件夹';
     case 'shortcut':

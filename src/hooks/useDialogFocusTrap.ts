@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -40,23 +40,50 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   });
 }
 
+export interface UseDialogFocusTrapOptions {
+  /**
+   * When true, suspends the Tab keydown trap (e.g. while a higher-priority nested modal
+   * is open) without restoring focus to the original trigger.
+   */
+  paused?: boolean;
+}
+
 /**
  * Lightweight native dialog focus trap:
  * - Moves focus into the dialog container when opened.
  * - Wraps Tab / Shift+Tab within visible focusable elements inside the dialog.
- * - Restores focus to the previously focused element when closed.
+ * - Suspends Tab trapping when `paused` is true without triggering focus restoration.
+ * - Restores focus to the previously focused element only when `active` transitions true -> false.
  */
 export function useDialogFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   active: boolean,
+  options?: UseDialogFocusTrapOptions,
 ): void {
+  const paused = Boolean(options?.paused);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!active) return;
     const container = containerRef.current;
     if (!container) return;
 
-    const previousActive =
+    previousActiveRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    return () => {
+      const previousActive = previousActiveRef.current;
+      previousActiveRef.current = null;
+      if (previousActive && previousActive.isConnected) {
+        previousActive.focus();
+      }
+    };
+  }, [containerRef, active]);
+
+  useEffect(() => {
+    if (!active || paused) return;
+    const container = containerRef.current;
+    if (!container) return;
 
     if (!container.contains(document.activeElement)) {
       const focusables = getFocusableElements(container);
@@ -99,9 +126,6 @@ export function useDialogFocusTrap(
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (previousActive && previousActive.isConnected) {
-        previousActive.focus();
-      }
     };
-  }, [containerRef, active]);
+  }, [containerRef, active, paused]);
 }

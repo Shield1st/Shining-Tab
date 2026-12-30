@@ -835,4 +835,38 @@ describe('selective overwrite and rollback snapshot', () => {
     expect(await getRollbackSnapshot()).toBeNull();
     expect(await rollbackLastRestore()).toBe(false);
   });
+
+  it('preserves customSearchEngines across backup export and restore', async () => {
+    engineMocks.exportForBackup.mockResolvedValue({ local: [], favorites: [] });
+
+    const customEngines = [
+      { id: 'gh', name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+      { id: 'bili', name: 'Bilibili', keyword: 'bili', template: 'https://search.bilibili.com/all?keyword=%s' },
+    ];
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [[{ i: 'search', x: 4, y: 2, w: 8, h: 1, type: 'search', pinned: true }]],
+          currentPage: 0,
+          general: {
+            searchEngine: 'google',
+            customSearchTemplate: 'https://www.google.com/search?q=%s',
+            customSearchEngines: customEngines,
+            openInNewTab: true,
+          },
+        },
+        version: 5,
+      }),
+    );
+
+    const exported = await createBackup(() => ({ state: { pages: [[]] }, version: 5 }));
+    const parsed = parseBackup(JSON.stringify(exported));
+
+    storageMock.values.clear();
+    await restoreBackup(parsed, { mode: 'overwrite', saveSnapshot: false });
+
+    const restored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(restored.state.general.customSearchEngines).toEqual(customEngines);
+  });
 });

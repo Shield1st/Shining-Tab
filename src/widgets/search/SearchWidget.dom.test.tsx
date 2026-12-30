@@ -222,4 +222,57 @@ describe('SearchWidget and EngineMenu', () => {
     expect(useLayoutStore.getState().general.searchEngine).toBe('baidu');
     expect(document.activeElement).toBe(input);
   });
+
+  it('displays an inline glassmorphic badge for built-in and custom prefixes and submits without changing default engine', async () => {
+    act(() => {
+      useLayoutStore.setState((state) => ({
+        general: {
+          ...state.general,
+          searchEngine: 'google',
+          customSearchEngines: [
+            {
+              id: 'gh',
+              name: 'GitHub',
+              keyword: 'gh',
+              template: 'https://github.com/search?q=%s',
+            },
+          ],
+        },
+      }));
+    });
+
+    render(<SearchWidget />);
+    const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
+
+    // No badge by default
+    expect(screen.queryByTestId('search-prefix-badge')).toBeNull();
+
+    // Built-in prefix !b shows Bing badge and submits stripped query
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '!b hello world' } });
+    const bingBadge = screen.getByTestId('search-prefix-badge');
+    expect(bingBadge.textContent).toContain('Bing');
+    expect(bingBadge.className).toContain('backdrop-blur-md');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith('https://www.bing.com/search?q=hello%20world', '_blank');
+    expect(useLayoutStore.getState().general.searchEngine).toBe('google');
+
+    // Custom engine prefix gh shows GitHub badge and submits formatted template URL
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'gh react' } });
+    expect(screen.getByTestId('search-prefix-badge').textContent).toContain('GitHub');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith('https://github.com/search?q=react', '_blank');
+    expect(useLayoutStore.getState().general.searchEngine).toBe('google');
+
+    // Prefix without query disables submit and does not open a URL
+    openSpy.mockClear();
+    fireEvent.change(input, { target: { value: 'g ' } });
+    expect(screen.getByTestId('search-prefix-badge').textContent).toContain('Google');
+    expect((screen.getByTestId('search-submit') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).not.toHaveBeenCalled();
+  });
 });

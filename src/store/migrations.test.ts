@@ -5,6 +5,7 @@ import {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   migrateAppearance,
+  migrateGeneral,
   migrateLayoutState,
   migrateProductivity,
   migrateWallpaper,
@@ -228,5 +229,75 @@ describe('migrateLayoutState', () => {
     const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
     expect(migrated).not.toHaveProperty('isProductivityOpen');
     expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
+  });
+
+  it('migrates legacy GeneralConfig safely and seeds customSearchEngines from non-default customSearchTemplate', () => {
+    // Legacy v5 state with a valid non-default customSearchTemplate seeds one backward-compatible entry
+    const legacyWithCustom = migrateGeneral({
+      searchEngine: 'custom',
+      customSearchTemplate: 'https://kagi.com/search?q=%s',
+      openInNewTab: false,
+    });
+    expect(legacyWithCustom).toEqual({
+      searchEngine: 'custom',
+      customSearchTemplate: 'https://kagi.com/search?q=%s',
+      openInNewTab: false,
+      customSearchEngines: [
+        {
+          id: 'legacy-custom',
+          name: '自定义引擎',
+          keyword: 'custom',
+          template: 'https://kagi.com/search?q=%s',
+        },
+      ],
+    });
+
+    // Legacy state with default template or empty template does not seed redundant entries
+    expect(
+      migrateGeneral({
+        searchEngine: 'google',
+        customSearchTemplate: 'https://www.google.com/search?q=%s',
+        openInNewTab: true,
+      }).customSearchEngines,
+    ).toEqual([]);
+    expect(
+      migrateGeneral({
+        searchEngine: 'custom',
+        customSearchTemplate: '',
+        openInNewTab: true,
+      }).customSearchEngines,
+    ).toEqual([]);
+
+    // Explicit empty array stays empty (user deleted all custom engines)
+    expect(
+      migrateGeneral({
+        searchEngine: 'custom',
+        customSearchTemplate: 'https://kagi.com/search?q=%s',
+        customSearchEngines: [],
+        openInNewTab: true,
+      }).customSearchEngines,
+    ).toEqual([]);
+
+    // Sanitizes invalid templates, invalid keywords, and duplicate keywords/ids
+    const sanitized = migrateGeneral({
+      searchEngine: 'google',
+      customSearchTemplate: 'https://www.google.com/search?q=%s',
+      openInNewTab: true,
+      customSearchEngines: [
+        { id: 'gh', name: 'GitHub', keyword: ' GH ', template: 'https://github.com/search?q=%s' },
+        { id: 'gh-dup', name: 'GitHub 2', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+        { id: 'xss', name: 'Bad', keyword: 'bad', template: 'javascript:alert(%s)' },
+        { id: 'nospace', name: 'Space', keyword: 'a b', template: 'https://example.com/?q=%s' },
+        { id: 'noplaceholder', name: 'NoS', keyword: 'nos', template: 'https://example.com/' },
+      ],
+    });
+    expect(sanitized.customSearchEngines).toEqual([
+      {
+        id: 'gh',
+        name: 'GitHub',
+        keyword: 'gh',
+        template: 'https://github.com/search?q=%s',
+      },
+    ]);
   });
 });

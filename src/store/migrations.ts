@@ -8,8 +8,14 @@ import type { RotationMode, WallpaperSourceId } from '../wallpaper/types';
 import {
   DEFAULT_CUSTOM_SEARCH_TEMPLATE,
   isSearchEngineId,
+  isValidCustomSearchTemplate,
+  isValidSearchKeyword,
+  normalizeSearchKeyword,
+  type CustomSearchEngine,
   type SearchEngineId,
 } from '../utils/searchEngine';
+
+export type { CustomSearchEngine };
 
 export const PERSIST_VERSION = 5;
 /** v5 widened the grid from 12 to 16 columns; older layouts are shifted right to stay centred. */
@@ -88,6 +94,7 @@ export interface AppearanceSettings {
 export interface GeneralConfig {
   searchEngine: SearchEngineId;
   customSearchTemplate: string;
+  customSearchEngines: CustomSearchEngine[];
   openInNewTab: boolean;
 }
 
@@ -215,6 +222,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
   searchEngine: 'google',
   customSearchTemplate: DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+  customSearchEngines: [],
   openInNewTab: true,
 };
 
@@ -284,17 +292,71 @@ const clampNumber = (value: unknown, min: number, max: number, fallback: number)
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 
-const migrateGeneral = (raw: unknown): GeneralConfig => {
+const migrateCustomSearchEngines = (
+  raw: unknown,
+  legacyTemplate: string,
+): CustomSearchEngine[] => {
+  if (Array.isArray(raw)) {
+    const engines: CustomSearchEngine[] = [];
+    const seenIds = new Set<string>();
+    const seenKeywords = new Set<string>();
+
+    for (const entry of raw) {
+      if (!isRecord(entry)) continue;
+      const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+      const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+      const keyword = typeof entry.keyword === 'string' ? normalizeSearchKeyword(entry.keyword) : '';
+      const template = typeof entry.template === 'string' ? entry.template.trim() : '';
+
+      if (!id || !name || !isValidSearchKeyword(keyword) || !isValidCustomSearchTemplate(template)) {
+        continue;
+      }
+      if (seenIds.has(id) || seenKeywords.has(keyword)) continue;
+
+      seenIds.add(id);
+      seenKeywords.add(keyword);
+      engines.push({ id, name, keyword, template });
+    }
+
+    return engines;
+  }
+
+  const trimmedLegacy = legacyTemplate.trim();
+  if (
+    trimmedLegacy &&
+    trimmedLegacy !== DEFAULT_CUSTOM_SEARCH_TEMPLATE &&
+    isValidCustomSearchTemplate(trimmedLegacy)
+  ) {
+    return [
+      {
+        id: 'legacy-custom',
+        name: '自定义引擎',
+        keyword: 'custom',
+        template: trimmedLegacy,
+      },
+    ];
+  }
+
+  return [];
+};
+
+export const migrateGeneral = (raw: unknown): GeneralConfig => {
   const general = isRecord(raw) ? raw : {};
+  const customSearchTemplate =
+    typeof general.customSearchTemplate === 'string'
+      ? general.customSearchTemplate
+      : DEFAULT_CUSTOM_SEARCH_TEMPLATE;
+
   return {
     searchEngine:
       typeof general.searchEngine === 'string' && isSearchEngineId(general.searchEngine)
         ? general.searchEngine
         : DEFAULT_GENERAL_CONFIG.searchEngine,
-    customSearchTemplate:
-      typeof general.customSearchTemplate === 'string'
-        ? general.customSearchTemplate
-        : DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+    customSearchTemplate,
+    customSearchEngines: migrateCustomSearchEngines(
+      general.customSearchEngines,
+      customSearchTemplate,
+    ),
     openInNewTab:
       typeof general.openInNewTab === 'boolean' ? general.openInNewTab : DEFAULT_GENERAL_CONFIG.openInNewTab,
   };

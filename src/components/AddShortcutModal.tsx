@@ -1,42 +1,87 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { X } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { X, Upload, RefreshCw } from 'lucide-react';
+import clsx from 'clsx';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedText } from '../utils/fetchResilience';
-import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
+import {
+  BADGE_COLOR_PRESETS,
+  EMOJI_GLASS_BG_ID,
+  SHORTCUT_EMOJI_PRESETS,
+  clampBadgeText,
+  clampShortcutEmoji,
+  fetchBestShortcutIcon,
+} from '../utils/shortcutHelpers';
 import { useOverlayEscape } from '../utils/overlayGuard';
 import { ShortcutIcon } from './ShortcutIcon';
 
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
 export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
 
+type IconEditorTab = 'auto' | 'text' | 'emoji' | 'manual';
+
+const ICON_EDITOR_TABS: readonly { id: IconEditorTab; label: string }[] = [
+  { id: 'auto', label: '自动图标' },
+  { id: 'text', label: '文字徽标' },
+  { id: 'emoji', label: 'Emoji' },
+  { id: 'manual', label: '上传图片' },
+] as const;
+
 export function AddShortcutModal() {
   const {
+    pages,
+    currentPage,
     isAddShortcutOpen,
     toggleAddShortcut,
     addItem,
+    addShortcutToFolder,
     editItem,
     updateFolderShortcut,
+    moveShortcutToPage,
+    moveShortcutToFolder,
     editingWidgetId,
     setEditingWidgetId,
     editingFolderShortcut,
     setEditingFolderShortcut,
-    getVisibleLayout,
     pendingAddPosition,
     setPendingAddPosition,
     pendingShortcutData,
     setPendingShortcutData,
   } = useLayoutStore();
+
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [base64Icon, setBase64Icon] = useState('');
   const [iconMode, setIconMode] = useState<ShortcutIconMode>('auto');
+  const [iconText, setIconText] = useState('');
+  const [iconBgColor, setIconBgColor] = useState('');
+  const [iconEmoji, setIconEmoji] = useState('');
+  const [destination, setDestination] = useState(() => `page:${currentPage}`);
   const [isFetching, setIsFetching] = useState(false);
   const [pendingFetchUrl, setPendingFetchUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const skipNextUrlBlurFetchRef = useRef(false);
   const fetchControllerRef = useRef<AbortController | null>(null);
   const fetchTokenRef = useRef(0);
+
+  const isEditing = Boolean(editingWidgetId || editingFolderShortcut);
+  const activeTab: IconEditorTab = iconMode === 'letter' ? 'text' : iconMode;
+
+  const folderOptions = useMemo(() => {
+    const folders: { id: string; title: string; pageIndex: number }[] = [];
+    pages.forEach((page, pageIndex) => {
+      page.forEach((item) => {
+        if (item.type === 'folder') {
+          folders.push({
+            id: item.i,
+            title: item.data?.title?.trim() || '文件夹',
+            pageIndex,
+          });
+        }
+      });
+    });
+    return folders;
+  }, [pages]);
 
   const cancelActiveFetch = useCallback(() => {
     fetchTokenRef.current += 1;
@@ -69,33 +114,60 @@ export function AddShortcutModal() {
     if (!isAddShortcutOpen) return;
 
     const timerId = window.setTimeout(() => {
+      const storePages = useLayoutStore.getState().pages;
+      const storeCurrentPage = useLayoutStore.getState().currentPage;
+
       if (editingFolderShortcut) {
-        const folderItem = getVisibleLayout().find(
-          (layoutItem) =>
-            layoutItem.i === editingFolderShortcut.folderId && layoutItem.type === 'folder',
-        );
-        const folderShortcut = folderItem?.data?.items?.find(
-          (item) => item.id === editingFolderShortcut.shortcutId,
-        );
+        let folderShortcut = null;
+        for (const page of storePages) {
+          const folderItem = page.find(
+            (layoutItem) =>
+              layoutItem.i === editingFolderShortcut.folderId && layoutItem.type === 'folder',
+          );
+          if (folderItem) {
+            folderShortcut =
+              folderItem.data?.items?.find((item) => item.id === editingFolderShortcut.shortcutId) ??
+              null;
+            break;
+          }
+        }
 
         if (folderShortcut) {
           setUrlInput(folderShortcut.url || '');
           setTitleInput(folderShortcut.title || '');
           setBase64Icon(folderShortcut.base64Icon || '');
           setIconMode(folderShortcut.iconMode ?? 'auto');
+          setIconText(folderShortcut.iconText || '');
+          setIconBgColor(folderShortcut.iconBgColor || '');
+          setIconEmoji(folderShortcut.iconEmoji || '');
         }
+        setDestination(`folder:${editingFolderShortcut.folderId}`);
         setPendingFetchUrl(null);
         return;
       }
 
       if (editingWidgetId) {
-        const item = getVisibleLayout().find((layoutItem) => layoutItem.i === editingWidgetId);
-        if (item?.data) {
-          setUrlInput(item.data.url || '');
-          setTitleInput(item.data.title || '');
-          setBase64Icon(item.data.base64Icon || '');
-          setIconMode(item.data.iconMode ?? 'auto');
+        let foundItem = null;
+        let foundPageIndex = storeCurrentPage;
+        for (let pageIndex = 0; pageIndex < storePages.length; pageIndex += 1) {
+          const match = storePages[pageIndex].find((layoutItem) => layoutItem.i === editingWidgetId);
+          if (match) {
+            foundItem = match;
+            foundPageIndex = pageIndex;
+            break;
+          }
         }
+
+        if (foundItem?.data) {
+          setUrlInput(foundItem.data.url || '');
+          setTitleInput(foundItem.data.title || '');
+          setBase64Icon(foundItem.data.base64Icon || '');
+          setIconMode(foundItem.data.iconMode ?? 'auto');
+          setIconText(foundItem.data.iconText || '');
+          setIconBgColor(foundItem.data.iconBgColor || '');
+          setIconEmoji(foundItem.data.iconEmoji || '');
+        }
+        setDestination(`page:${foundPageIndex}`);
         setPendingFetchUrl(null);
         return;
       }
@@ -105,6 +177,10 @@ export function AddShortcutModal() {
         setTitleInput(pendingShortcutData.title || '');
         setBase64Icon('');
         setIconMode('auto');
+        setIconText('');
+        setIconBgColor('');
+        setIconEmoji('');
+        setDestination(`page:${storeCurrentPage}`);
         setPendingFetchUrl(pendingShortcutData.url || null);
         return;
       }
@@ -113,13 +189,17 @@ export function AddShortcutModal() {
       setTitleInput('');
       setBase64Icon('');
       setIconMode('auto');
+      setIconText('');
+      setIconBgColor('');
+      setIconEmoji('');
+      setDestination(`page:${storeCurrentPage}`);
       setPendingFetchUrl(null);
     }, 0);
 
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [editingFolderShortcut, editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
+  }, [editingFolderShortcut, editingWidgetId, isAddShortcutOpen, pendingShortcutData]);
 
   const handleClose = useCallback(() => {
     cancelActiveFetch();
@@ -148,6 +228,34 @@ export function AddShortcutModal() {
     return /^https?:\/\//i.test(url) ? url : `https://${url}`;
   };
 
+  const handleSelectIconTab = (tab: IconEditorTab) => {
+    if (tab !== 'auto') {
+      cancelActiveFetch();
+      setIsFetching(false);
+    }
+
+    if (tab === 'text') {
+      setIconMode('text');
+      if (!iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID) {
+        setIconBgColor(BADGE_COLOR_PRESETS[0].id);
+      }
+      return;
+    }
+
+    if (tab === 'emoji') {
+      setIconMode('emoji');
+      if (!iconEmoji) {
+        setIconEmoji(SHORTCUT_EMOJI_PRESETS[0]);
+      }
+      if (!iconBgColor) {
+        setIconBgColor(EMOJI_GLASS_BG_ID);
+      }
+      return;
+    }
+
+    setIconMode(tab);
+  };
+
   const handleAddShortcut = (event: React.FormEvent) => {
     event.preventDefault();
     if (!urlInput) return;
@@ -163,12 +271,33 @@ export function AddShortcutModal() {
       }
     }
 
+    const normalizedIconText =
+      iconMode === 'text' ? clampBadgeText(iconText, 4) || undefined : undefined;
+    const normalizedIconEmoji =
+      iconMode === 'emoji'
+        ? clampShortcutEmoji(iconEmoji) || SHORTCUT_EMOJI_PRESETS[0]
+        : undefined;
+    const normalizedIconBgColor =
+      iconMode === 'text' || iconMode === 'emoji' ? iconBgColor || undefined : undefined;
+
     const widgetData = {
       title: fallbackTitle,
       url: finalUrl,
-      base64Icon: iconMode === 'letter' ? undefined : base64Icon || undefined,
+      base64Icon:
+        iconMode === 'auto' || iconMode === 'manual' ? base64Icon || undefined : undefined,
       iconMode,
+      iconText: normalizedIconText,
+      iconBgColor: normalizedIconBgColor,
+      iconEmoji: normalizedIconEmoji,
     };
+
+    const targetFolderId = destination.startsWith('folder:')
+      ? destination.slice('folder:'.length)
+      : null;
+    const parsedPageIndex = destination.startsWith('page:')
+      ? Number.parseInt(destination.slice('page:'.length), 10)
+      : currentPage;
+    const targetPageIndex = Number.isFinite(parsedPageIndex) ? parsedPageIndex : currentPage;
 
     if (editingFolderShortcut) {
       updateFolderShortcut(
@@ -176,23 +305,77 @@ export function AddShortcutModal() {
         editingFolderShortcut.shortcutId,
         widgetData,
       );
+
+      if (targetFolderId && targetFolderId !== editingFolderShortcut.folderId) {
+        const moved = moveShortcutToFolder(
+          {
+            type: 'folder-shortcut',
+            folderId: editingFolderShortcut.folderId,
+            shortcutId: editingFolderShortcut.shortcutId,
+          },
+          targetFolderId,
+        );
+        if (!moved) return;
+      } else if (!targetFolderId) {
+        const moved = moveShortcutToPage(
+          {
+            type: 'folder-shortcut',
+            folderId: editingFolderShortcut.folderId,
+            shortcutId: editingFolderShortcut.shortcutId,
+          },
+          targetPageIndex,
+        );
+        if (!moved) return;
+      }
     } else if (editingWidgetId) {
+      const storePages = useLayoutStore.getState().pages;
+      const sourcePageIndex = storePages.findIndex((page) =>
+        page.some((item) => item.i === editingWidgetId),
+      );
       editItem(editingWidgetId, widgetData);
+
+      if (targetFolderId) {
+        const moved = moveShortcutToFolder(
+          { type: 'layout-item', itemId: editingWidgetId },
+          targetFolderId,
+        );
+        if (!moved) return;
+      } else if (sourcePageIndex !== -1 && targetPageIndex !== sourcePageIndex) {
+        const moved = moveShortcutToPage(
+          { type: 'layout-item', itemId: editingWidgetId },
+          targetPageIndex,
+        );
+        if (!moved) return;
+      }
     } else {
       const id = `shortcut-${Date.now()}`;
-      const size = DEFAULT_ITEM_SIZES.shortcut;
-      const position = pendingAddPosition ?? { x: 0, y: Infinity };
-      const added = addItem({
-        i: id,
-        x: position.x,
-        y: position.y,
-        w: size.w,
-        h: size.h,
-        type: 'shortcut',
-        data: widgetData,
-      });
+      if (targetFolderId) {
+        const added = addShortcutToFolder(targetFolderId, {
+          id,
+          ...widgetData,
+        });
+        if (!added) return;
+      } else {
+        const size = DEFAULT_ITEM_SIZES.shortcut;
+        const position =
+          targetPageIndex === currentPage && pendingAddPosition
+            ? pendingAddPosition
+            : { x: 0, y: Infinity };
+        const added = addItem(
+          {
+            i: id,
+            x: position.x,
+            y: position.y,
+            w: size.w,
+            h: size.h,
+            type: 'shortcut',
+            data: widgetData,
+          },
+          targetPageIndex,
+        );
 
-      if (!added) return;
+        if (!added) return;
+      }
     }
 
     handleClose();
@@ -274,13 +457,6 @@ export function AddShortcutModal() {
     }
   };
 
-  const handleUseLetterFallback = () => {
-    cancelActiveFetch();
-    setIsFetching(false);
-    setBase64Icon('');
-    setIconMode('letter');
-  };
-
   const handleCustomIconUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -340,25 +516,27 @@ export function AddShortcutModal() {
   if (!isAddShortcutOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[220] flex items-center justify-center" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/20 bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mb-6 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-zinc-800 dark:text-zinc-100">
-            {editingWidgetId || editingFolderShortcut ? '编辑快捷方式' : '添加网页快捷方式'}
+      <div className="relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/20 bg-white p-5 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-semibold text-zinc-800 dark:text-zinc-100">
+            {isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
           </h3>
           <button
+            type="button"
             onClick={handleClose}
+            aria-label="关闭"
             className="rounded-full p-1 text-zinc-500 transition-colors hover:bg-black/5 dark:text-zinc-400 dark:hover:bg-white/10"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleAddShortcut} className="space-y-4">
+        <form onSubmit={handleAddShortcut} className="space-y-3.5">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
               网址链接 (URL)
             </label>
             <div className="relative">
@@ -366,7 +544,7 @@ export function AddShortcutModal() {
                 autoFocus
                 type="text"
                 placeholder="例如: bilibili.com"
-                className="w-full rounded-xl border border-transparent bg-zinc-100 px-4 py-2.5 text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
                 value={urlInput}
                 onChange={(event) => setUrlInput(event.target.value)}
                 onBlur={handleUrlBlur}
@@ -379,15 +557,15 @@ export function AddShortcutModal() {
             </div>
           </div>
 
-          <div className="flex items-end gap-4">
+          <div className="flex items-end gap-3">
             <div className="flex-1">
-              <label className="mb-1.5 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
                 标题 (可选)
               </label>
               <input
                 type="text"
                 placeholder="网站标题"
-                className="w-full rounded-xl border border-transparent bg-zinc-100 px-4 py-2.5 text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+                className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
                 value={titleInput}
                 onChange={(event) => setTitleInput(event.target.value)}
               />
@@ -398,6 +576,9 @@ export function AddShortcutModal() {
                 url={urlInput}
                 base64Icon={base64Icon}
                 iconMode={iconMode}
+                iconText={iconText}
+                iconBgColor={iconBgColor}
+                iconEmoji={iconEmoji}
                 className="h-11 w-11 border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800"
                 imageClassName="h-full w-full rounded-lg object-contain"
                 letterClassName="text-xl font-bold shadow-sm"
@@ -406,39 +587,264 @@ export function AddShortcutModal() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onMouseDown={() => {
-                skipNextUrlBlurFetchRef.current = true;
-              }}
-              onClick={handleRefetchIcon}
-              disabled={!urlInput || isFetching}
-              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+          <div>
+            <label
+              htmlFor="shortcut-destination-select"
+              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
             >
-              重新抓取图标
-            </button>
-            <button
-              type="button"
-              onMouseDown={() => {
-                skipNextUrlBlurFetchRef.current = true;
-              }}
-              onClick={handleUseLetterFallback}
-              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+              {isEditing ? '所在位置' : '添加到'}
+            </label>
+            <select
+              id="shortcut-destination-select"
+              aria-label={isEditing ? '所在位置' : '添加到'}
+              value={destination}
+              onChange={(event) => setDestination(event.target.value)}
+              className="w-full rounded-xl border border-transparent bg-zinc-100 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
             >
-              使用首字母
-            </button>
-            <button
-              type="button"
-              onMouseDown={() => {
-                skipNextUrlBlurFetchRef.current = true;
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isFetching}
-              className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+              <optgroup label="页面">
+                {pages.map((_, pageIndex) => (
+                  <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
+                    第 {pageIndex + 1} 页
+                  </option>
+                ))}
+              </optgroup>
+              {folderOptions.length > 0 && (
+                <optgroup label="文件夹">
+                  {folderOptions.map((folder) => (
+                    <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
+                      第 {folder.pageIndex + 1} 页 · {folder.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div className="space-y-2.5">
+            <div
+              role="tablist"
+              aria-label="图标样式"
+              className="grid grid-cols-4 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800"
             >
-              上传自定义图标
-            </button>
+              {ICON_EDITOR_TABS.map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onMouseDown={() => {
+                      skipNextUrlBlurFetchRef.current = true;
+                    }}
+                    onClick={() => handleSelectIconTab(tab.id)}
+                    className={clsx(
+                      'rounded-lg px-2 py-1.5 text-xs font-medium transition-all',
+                      selected
+                        ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-900 dark:text-indigo-400'
+                        : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeTab === 'auto' && (
+              <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  自动获取网站图标，失败时回退首字母
+                </span>
+                <button
+                  type="button"
+                  onMouseDown={() => {
+                    skipNextUrlBlurFetchRef.current = true;
+                  }}
+                  onClick={handleRefetchIcon}
+                  disabled={!urlInput || isFetching}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                >
+                  <RefreshCw size={12} />
+                  重新抓取图标
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'text' && (
+              <div className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="shortcut-badge-text"
+                    className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                  >
+                    徽标文字
+                  </label>
+                  <input
+                    id="shortcut-badge-text"
+                    type="text"
+                    maxLength={4}
+                    placeholder="1-4 字，如 CI"
+                    value={iconText}
+                    onChange={(event) => {
+                      setIconMode('text');
+                      setIconText(clampBadgeText(event.target.value, 4));
+                    }}
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    背景色
+                  </span>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
+                    {BADGE_COLOR_PRESETS.map((preset) => {
+                      const isSelected = iconBgColor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={preset.label}
+                          title={preset.label}
+                          onClick={() => {
+                            setIconMode('text');
+                            setIconBgColor(preset.id);
+                          }}
+                          style={{ background: preset.swatchStyle }}
+                          className={clsx(
+                            'h-6 w-6 rounded-full transition-transform hover:scale-110',
+                            isSelected
+                              ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                              : 'ring-1 ring-black/10 dark:ring-white/15',
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'emoji' && (
+              <div className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="shortcut-emoji-input"
+                    className="shrink-0 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                  >
+                    自定义
+                  </label>
+                  <input
+                    id="shortcut-emoji-input"
+                    type="text"
+                    placeholder="输入或粘贴 Emoji"
+                    value={iconEmoji}
+                    onChange={(event) => {
+                      setIconMode('emoji');
+                      setIconEmoji(clampShortcutEmoji(event.target.value));
+                    }}
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </div>
+                <div className="grid grid-cols-8 gap-1">
+                  {SHORTCUT_EMOJI_PRESETS.map((emoji) => {
+                    const isSelected = iconEmoji === emoji;
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        aria-label={`选择 Emoji ${emoji}`}
+                        onClick={() => {
+                          setIconMode('emoji');
+                          setIconEmoji(emoji);
+                        }}
+                        className={clsx(
+                          'flex h-7 items-center justify-center rounded-lg text-base transition-all hover:bg-white dark:hover:bg-zinc-700',
+                          isSelected
+                            ? 'bg-white ring-2 ring-indigo-500 dark:bg-zinc-700'
+                            : 'bg-transparent',
+                        )}
+                      >
+                        {emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    背景色
+                  </span>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="背景色">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID}
+                      aria-label="毛玻璃"
+                      title="毛玻璃"
+                      onClick={() => {
+                        setIconMode('emoji');
+                        setIconBgColor(EMOJI_GLASS_BG_ID);
+                      }}
+                      className={clsx(
+                        'flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white/80 text-[10px] text-zinc-500 transition-transform hover:scale-110 dark:border-zinc-600 dark:bg-zinc-700/80 dark:text-zinc-300',
+                        !iconBgColor || iconBgColor === EMOJI_GLASS_BG_ID
+                          ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                          : '',
+                      )}
+                    >
+                      透
+                    </button>
+                    {BADGE_COLOR_PRESETS.map((preset) => {
+                      const isSelected = iconBgColor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={preset.label}
+                          title={preset.label}
+                          onClick={() => {
+                            setIconMode('emoji');
+                            setIconBgColor(preset.id);
+                          }}
+                          style={{ background: preset.swatchStyle }}
+                          className={clsx(
+                            'h-6 w-6 rounded-full transition-transform hover:scale-110',
+                            isSelected
+                              ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900'
+                              : 'ring-1 ring-black/10 dark:ring-white/15',
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'manual' && (
+              <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {base64Icon ? '已选择自定义图片' : '支持 PNG / JPG / SVG / WebP'}
+                </span>
+                <button
+                  type="button"
+                  onMouseDown={() => {
+                    skipNextUrlBlurFetchRef.current = true;
+                  }}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isFetching}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                >
+                  <Upload size={12} />
+                  上传自定义图标
+                </button>
+              </div>
+            )}
+
             <input
               ref={fileInputRef}
               type="file"
@@ -451,9 +857,9 @@ export function AddShortcutModal() {
           <button
             type="submit"
             disabled={!urlInput}
-            className="mt-2 w-full rounded-xl bg-indigo-600 py-2.5 font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
+            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
           >
-            {editingWidgetId || editingFolderShortcut ? '保存修改' : '确认添加'}
+            {isEditing ? '保存修改' : '确认添加'}
           </button>
         </form>
       </div>

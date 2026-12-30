@@ -869,4 +869,153 @@ describe('selective overwrite and rollback snapshot', () => {
     const restored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
     expect(restored.state.general.customSearchEngines).toEqual(customEngines);
   });
+
+  it('preserves custom iconMode, iconText, iconBgColor, and iconEmoji across overwrite, selective, and merge restores', async () => {
+    engineMocks.exportForBackup.mockResolvedValue({ local: [], favorites: [] });
+
+    const richPages: LayoutItem[][] = [
+      [
+        {
+          i: 'sc-badge',
+          x: 2,
+          y: 2,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: {
+            title: 'Build CI',
+            url: 'https://ci.example.com',
+            iconMode: 'text',
+            iconText: 'CI',
+            iconBgColor: 'emerald',
+          },
+        },
+        {
+          i: 'folder-rich',
+          x: 3,
+          y: 2,
+          w: 1,
+          h: 1,
+          type: 'folder',
+          data: {
+            title: '工具',
+            items: [
+              {
+                id: 'f-emoji',
+                title: 'Reading',
+                url: 'https://read.example.com',
+                iconMode: 'emoji',
+                iconEmoji: '📚',
+                iconBgColor: 'amber',
+              },
+              {
+                id: 'f-badge',
+                title: 'Deploy',
+                url: 'https://deploy.example.com',
+                iconMode: 'text',
+                iconText: 'OPS',
+                iconBgColor: 'rose',
+              },
+            ],
+          },
+        },
+      ],
+    ];
+
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: { pages: richPages, currentPage: 0 },
+        version: 5,
+      }),
+    );
+
+    const exported = await createBackup(() => ({ state: { pages: [[]] }, version: 5 }));
+    const parsed = parseBackup(JSON.stringify(exported));
+
+    // 1) Full overwrite restore
+    storageMock.values.clear();
+    await restoreBackup(parsed, { mode: 'overwrite', saveSnapshot: false });
+    const overwriteStored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(overwriteStored.state.pages[0][0].data).toMatchObject({
+      iconMode: 'text',
+      iconText: 'CI',
+      iconBgColor: 'emerald',
+    });
+    expect(overwriteStored.state.pages[0][1].data.items[0]).toMatchObject({
+      iconMode: 'emoji',
+      iconEmoji: '📚',
+      iconBgColor: 'amber',
+    });
+
+    // 2) Selective overwrite restore (layout only)
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [[]],
+          currentPage: 0,
+          general: { searchEngine: 'bing', customSearchTemplate: '', openInNewTab: false },
+        },
+        version: 5,
+      }),
+    );
+    await restoreBackup(parsed, {
+      mode: 'overwrite',
+      scope: { layout: true, settings: false, wallpapers: false },
+      saveSnapshot: false,
+    });
+    const selectiveStored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(selectiveStored.state.pages[0][0].data).toMatchObject({
+      iconMode: 'text',
+      iconText: 'CI',
+      iconBgColor: 'emerald',
+    });
+    expect(selectiveStored.state.pages[0][1].data.items[1]).toMatchObject({
+      iconMode: 'text',
+      iconText: 'OPS',
+      iconBgColor: 'rose',
+    });
+
+    // 3) Merge restore into existing page
+    const { pages: mergedPages } = mergeShortcutPages(
+      [
+        [
+          {
+            i: 'sc-existing',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: 'Home', url: 'https://home.example.com', iconMode: 'letter' },
+          },
+        ],
+      ],
+      richPages,
+    );
+    const mergedBadge = mergedPages[0].find((item) => item.i === 'sc-badge');
+    const mergedFolder = mergedPages[0].find((item) => item.i === 'folder-rich');
+    expect(mergedBadge?.data).toMatchObject({
+      iconMode: 'text',
+      iconText: 'CI',
+      iconBgColor: 'emerald',
+    });
+    expect(mergedFolder?.data?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'f-emoji',
+          iconMode: 'emoji',
+          iconEmoji: '📚',
+          iconBgColor: 'amber',
+        }),
+        expect.objectContaining({
+          id: 'f-badge',
+          iconMode: 'text',
+          iconText: 'OPS',
+          iconBgColor: 'rose',
+        }),
+      ]),
+    );
+  });
 });

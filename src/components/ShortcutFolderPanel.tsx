@@ -129,7 +129,6 @@ function FolderShortcutButton({
   const removeShortcutFromFolder = useLayoutStore((state) => state.removeShortcutFromFolder)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const didTriggerLongPressRef = useRef(false)
-  const title = item.title?.trim() || item.url?.trim() || '网站'
 
   useEffect(
     () => () => {
@@ -236,13 +235,16 @@ function FolderShortcutButton({
             iconUrl={item.iconUrl}
             base64Icon={item.base64Icon}
             iconMode={item.iconMode}
+            iconText={item.iconText}
+            iconBgColor={item.iconBgColor}
+            iconEmoji={item.iconEmoji}
             className="pt-1.5"
             iconWrapperClassName={clsx(
               'rounded-[1rem]',
               !isEditMode && 'group-hover/shortcut:bg-white/[0.06] group-hover/shortcut:shadow-[0_10px_24px_rgba(255,255,255,0.06)]',
             )}
             iconClassName="h-12 w-12"
-            iconLetterClassName={clsx('text-[1.45rem] font-bold', getGradientFromTitle(title))}
+            iconLetterClassName="text-[1.45rem] font-bold"
             labelContainerClassName="bg-white/55 dark:bg-black/28"
             labelMaxWidthClassName="max-w-[80px]"
           />
@@ -256,9 +258,12 @@ function FolderShortcutButton({
               iconUrl={item.iconUrl}
               base64Icon={item.base64Icon}
               iconMode={item.iconMode}
+              iconText={item.iconText}
+              iconBgColor={item.iconBgColor}
+              iconEmoji={item.iconEmoji}
               className="scale-[0.88] opacity-45"
               iconClassName="h-11 w-11"
-              iconLetterClassName={clsx('text-[1.35rem] font-bold', getGradientFromTitle(title))}
+              iconLetterClassName="text-[1.35rem] font-bold"
               labelContainerClassName="bg-white/55 dark:bg-black/28"
               labelMaxWidthClassName="max-w-[72px]"
               interactive={false}

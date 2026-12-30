@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BADGE_COLOR_PRESETS,
+  EMOJI_GLASS_BG_ID,
+  SHORTCUT_EMOJI_PRESETS,
+  clampBadgeText,
+  clampShortcutEmoji,
   fetchBestShortcutIcon,
   getGoogleFaviconUrl,
+  getShortcutBadgeText,
   getShortcutIconCandidates,
+  resolveShortcutBg,
 } from './shortcutHelpers';
 
 const validIconBytes = new Uint8Array(128).fill(1);
@@ -120,5 +127,36 @@ describe('shortcutHelpers', () => {
 
     expect(result).toBeNull();
     expect(seen).toHaveLength(1);
+  });
+
+  it('clamps badge text to 1-4 characters and falls back to title initial when empty', () => {
+    expect(clampBadgeText('  CI/CD  ')).toBe('CI/C');
+    expect(clampBadgeText('构建平台测试')).toBe('构建平台');
+    expect(clampBadgeText('  ')).toBe('');
+    expect(getShortcutBadgeText('OPS', 'Operations')).toBe('OPS');
+    expect(getShortcutBadgeText('', 'GitHub')).toBe('G');
+  });
+
+  it('clamps custom emoji input to a single grapheme cluster and exposes curated presets', () => {
+    expect(BADGE_COLOR_PRESETS.length).toBeGreaterThanOrEqual(8);
+    expect(SHORTCUT_EMOJI_PRESETS.length).toBeGreaterThanOrEqual(16);
+    expect(clampShortcutEmoji(' 🚀📚 ')).toBe('🚀');
+    expect(clampShortcutEmoji('🛠️🔥')).toBe('🛠️');
+    expect(clampShortcutEmoji('')).toBe('');
+  });
+
+  it('resolves preset gradients, hex colors, and emoji glass backdrop', () => {
+    const emerald = resolveShortcutBg('emerald', 'text', 'Test');
+    expect(emerald.className).toContain('bg-gradient-to-br');
+    expect(emerald.className).toContain('from-emerald-400');
+
+    const hex = resolveShortcutBg('#112233', 'text', 'Test');
+    expect(hex.style).toEqual({ backgroundColor: '#112233' });
+
+    const glass = resolveShortcutBg(EMOJI_GLASS_BG_ID, 'emoji', 'Test');
+    expect(glass.className).toContain('backdrop-blur-md');
+
+    const tintedEmoji = resolveShortcutBg('rose', 'emoji', 'Test');
+    expect(tintedEmoji.className).toContain('from-rose-400');
   });
 });

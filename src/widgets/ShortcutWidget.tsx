@@ -8,11 +8,23 @@ interface ShortcutWidgetProps {
     iconUrl?: string
     base64Icon?: string
     iconMode?: ShortcutIconMode
+    iconText?: string
+    iconBgColor?: string
+    iconEmoji?: string
   }
 }
 
 export function ShortcutWidget({ data }: ShortcutWidgetProps) {
-  const { title = 'New Site', url = '', iconUrl, base64Icon, iconMode } = data || {}
+  const {
+    title = 'New Site',
+    url = '',
+    iconUrl,
+    base64Icon,
+    iconMode,
+    iconText,
+    iconBgColor,
+    iconEmoji,
+  } = data || {}
   const { isEditMode, general } = useLayoutStore()
 
   const handleClick = (event: React.MouseEvent) => {
@@ -36,6 +48,9 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
         iconUrl={iconUrl}
         base64Icon={base64Icon}
         iconMode={iconMode}
+        iconText={iconText}
+        iconBgColor={iconBgColor}
+        iconEmoji={iconEmoji}
         labelVariant="wallpaper"
       />
     </a>

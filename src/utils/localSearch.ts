@@ -39,6 +39,9 @@ export interface ShortcutSearchItem {
   iconUrl?: string;
   base64Icon?: string;
   iconMode?: ShortcutIconMode;
+  iconText?: string;
+  iconBgColor?: string;
+  iconEmoji?: string;
   pageIndex: number;
   pageNumber: number;
   pinned?: boolean;
@@ -178,6 +181,9 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
           iconUrl: item.data?.iconUrl,
           base64Icon: item.data?.base64Icon,
           iconMode: item.data?.iconMode,
+          iconText: item.data?.iconText,
+          iconBgColor: item.data?.iconBgColor,
+          iconEmoji: item.data?.iconEmoji,
           pageIndex,
           pageNumber,
           pinned: item.pinned,
@@ -211,6 +217,9 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
             iconUrl: child.iconUrl,
             base64Icon: child.base64Icon,
             iconMode: child.iconMode,
+            iconText: child.iconText,
+            iconBgColor: child.iconBgColor,
+            iconEmoji: child.iconEmoji,
             pageIndex,
             pageNumber,
             pinned: item.pinned,

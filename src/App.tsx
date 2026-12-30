@@ -1,4 +1,4 @@
-import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause } from 'lucide-react'
+import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause, Maximize2, Minimize2 } from 'lucide-react'
 import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
@@ -9,6 +9,7 @@ import { ContextMenuHost } from './components/ContextMenuHost'
 import { CommandPalette } from './components/CommandPalette'
 import { PageIndicator } from './components/PageIndicator'
 import { FocusGlanceBar } from './components/FocusGlanceBar'
+import { ZenHeroClock } from './components/ZenHeroClock'
 import { ShortcutGlyph } from './components/ShortcutGlyph'
 import { WallpaperLayer } from './components/wallpaper/WallpaperLayer'
 import { WallpaperControls } from './components/wallpaper/WallpaperControls'
@@ -83,6 +84,8 @@ function App() {
   const {
     isEditMode,
     toggleEditMode,
+    isZenMode,
+    toggleZenMode,
     isSettingsOpen,
     toggleSettings,
     isProductivityOpen,
@@ -104,6 +107,8 @@ function App() {
     useShallow((state) => ({
       isEditMode: state.isEditMode,
       toggleEditMode: state.toggleEditMode,
+      isZenMode: state.isZenMode,
+      toggleZenMode: state.toggleZenMode,
       isSettingsOpen: state.isSettingsOpen,
       toggleSettings: state.toggleSettings,
       isProductivityOpen: state.isProductivityOpen,
@@ -412,106 +417,145 @@ function App() {
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-center gap-4">
-          {isEditMode && (
+          {isZenMode ? (
+            <button
+              type="button"
+              data-testid="zen-mode-trigger"
+              onClick={toggleZenMode}
+              title="退出专注模式"
+              aria-label="退出专注模式"
+              aria-pressed={true}
+              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-20 shadow-md backdrop-blur-xl transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+            >
+              <Minimize2 size={15} />
+              <span>退出专注模式</span>
+            </button>
+          ) : (
             <>
-              <button
-                onClick={() => setIsAddMenuOpen(!isAddMenuOpen)}
-                className="flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500 px-4 py-2 text-white shadow-lg shadow-indigo-500/30 transition-all active:scale-95 hover:bg-indigo-400"
-              >
-                <Plus size={18} strokeWidth={2.5} />
-                <span className="text-sm font-semibold tracking-wide">添加</span>
-              </button>
+              {isEditMode && (
+                <>
+                  <button
+                    onClick={() => setIsAddMenuOpen(!isAddMenuOpen)}
+                    className="flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500 px-4 py-2 text-white shadow-lg shadow-indigo-500/30 transition-all active:scale-95 hover:bg-indigo-400"
+                  >
+                    <Plus size={18} strokeWidth={2.5} />
+                    <span className="text-sm font-semibold tracking-wide">添加</span>
+                  </button>
 
-              {isAddMenuOpen && (
-                <Suspense fallback={null}>
-                  <AddWidgetMenu onClose={() => setIsAddMenuOpen(false)} />
-                </Suspense>
+                  {isAddMenuOpen && (
+                    <Suspense fallback={null}>
+                      <AddWidgetMenu onClose={() => setIsAddMenuOpen(false)} />
+                    </Suspense>
+                  )}
+                </>
               )}
+
+              {(pomodoroStatus === 'running' || pomodoroStatus === 'paused') && (
+                <button
+                  type="button"
+                  data-testid="pomodoro-toolbar-pill"
+                  data-status={pomodoroStatus}
+                  onClick={() => openProductivityTab('pomodoro')}
+                  title={
+                    pomodoroStatus === 'paused'
+                      ? `${getPhaseLabel(pomodoroPhase)}已暂停，点击继续`
+                      : `${getPhaseLabel(pomodoroPhase)}进行中，点击查看`
+                  }
+                  aria-label={
+                    pomodoroStatus === 'paused'
+                      ? `${getPhaseLabel(pomodoroPhase)}已暂停，剩余 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
+                      : `${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
+                  }
+                  className={clsx(
+                    'flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium tabular-nums shadow-md backdrop-blur-xl transition-all active:scale-95',
+                    pomodoroStatus === 'paused'
+                      ? 'border-white/30 bg-white/45 text-zinc-600 hover:bg-white/70 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45'
+                      : 'border-white/40 bg-white/60 text-zinc-700 hover:bg-white/80 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55',
+                  )}
+                >
+                  {pomodoroStatus === 'paused' ? (
+                    <Pause size={14} className="text-amber-500 dark:text-amber-400" />
+                  ) : (
+                    <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
+                  )}
+                  <span>{formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}</span>
+                  {pomodoroStatus === 'paused' && (
+                    <span
+                      data-testid="pomodoro-paused-label"
+                      className="text-xs font-normal text-zinc-500 dark:text-zinc-400"
+                    >
+                      已暂停
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <div className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40">
+                <button
+                  type="button"
+                  data-testid="zen-mode-trigger"
+                  onClick={toggleZenMode}
+                  className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
+                  title="专注模式"
+                  aria-label="专注模式"
+                  aria-pressed={false}
+                >
+                  <Maximize2 size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="productivity-trigger"
+                  onClick={toggleProductivity}
+                  className={clsx(
+                    'rounded-full p-2.5 transition-all active:scale-95',
+                    isProductivityOpen
+                      ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-700 dark:text-white'
+                      : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
+                  )}
+                  title="效率面板"
+                  aria-label="效率面板"
+                >
+                  <ListTodo size={18} />
+                </button>
+
+                <button
+                  onClick={toggleEditMode}
+                  className={clsx(
+                    'rounded-full p-2.5 transition-all active:scale-95',
+                    isEditMode
+                      ? 'bg-white text-indigo-600 shadow-sm'
+                      : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
+                  )}
+                  title={isEditMode ? 'Done' : 'Edit Layout'}
+                >
+                  {isEditMode ? <Check size={18} strokeWidth={3} /> : <Edit2 size={18} />}
+                </button>
+
+                <button
+                  onClick={toggleSettings}
+                  className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
+                  title="Settings"
+                >
+                  <Settings size={18} />
+                </button>
+              </div>
             </>
           )}
-
-          {(pomodoroStatus === 'running' || pomodoroStatus === 'paused') && (
-            <button
-              type="button"
-              data-testid="pomodoro-toolbar-pill"
-              data-status={pomodoroStatus}
-              onClick={() => openProductivityTab('pomodoro')}
-              title={
-                pomodoroStatus === 'paused'
-                  ? `${getPhaseLabel(pomodoroPhase)}已暂停，点击继续`
-                  : `${getPhaseLabel(pomodoroPhase)}进行中，点击查看`
-              }
-              aria-label={
-                pomodoroStatus === 'paused'
-                  ? `${getPhaseLabel(pomodoroPhase)}已暂停，剩余 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
-                  : `${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
-              }
-              className={clsx(
-                'flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium tabular-nums shadow-md backdrop-blur-xl transition-all active:scale-95',
-                pomodoroStatus === 'paused'
-                  ? 'border-white/30 bg-white/45 text-zinc-600 hover:bg-white/70 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45'
-                  : 'border-white/40 bg-white/60 text-zinc-700 hover:bg-white/80 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55',
-              )}
-            >
-              {pomodoroStatus === 'paused' ? (
-                <Pause size={14} className="text-amber-500 dark:text-amber-400" />
-              ) : (
-                <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
-              )}
-              <span>{formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}</span>
-              {pomodoroStatus === 'paused' && (
-                <span
-                  data-testid="pomodoro-paused-label"
-                  className="text-xs font-normal text-zinc-500 dark:text-zinc-400"
-                >
-                  已暂停
-                </span>
-              )}
-            </button>
-          )}
-
-          <div className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40">
-            <button
-              type="button"
-              data-testid="productivity-trigger"
-              onClick={toggleProductivity}
-              className={clsx(
-                'rounded-full p-2.5 transition-all active:scale-95',
-                isProductivityOpen
-                  ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-700 dark:text-white'
-                  : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
-              )}
-              title="效率面板"
-              aria-label="效率面板"
-            >
-              <ListTodo size={18} />
-            </button>
-
-            <button
-              onClick={toggleEditMode}
-              className={clsx(
-                'rounded-full p-2.5 transition-all active:scale-95',
-                isEditMode
-                  ? 'bg-white text-indigo-600 shadow-sm'
-                  : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
-              )}
-              title={isEditMode ? 'Done' : 'Edit Layout'}
-            >
-              {isEditMode ? <Check size={18} strokeWidth={3} /> : <Edit2 size={18} />}
-            </button>
-
-            <button
-              onClick={toggleSettings}
-              className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
-              title="Settings"
-            >
-              <Settings size={18} />
-            </button>
-          </div>
         </div>
       </header>
 
-      <main className="relative">
+      <ZenHeroClock visible={isZenMode} />
+
+      <main
+        data-testid="workspace-grid-layer"
+        aria-hidden={isZenMode}
+        inert={isZenMode}
+        className={clsx(
+          'relative transition-opacity duration-300 motion-reduce:transition-none',
+          isZenMode ? 'pointer-events-none select-none opacity-0' : 'opacity-100',
+        )}
+      >
         <div
           className={clsx(
             'mx-auto transition-all',

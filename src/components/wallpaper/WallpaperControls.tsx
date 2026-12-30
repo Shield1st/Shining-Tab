@@ -13,6 +13,7 @@ export function WallpaperControls() {
   const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
   const paused = useLayoutStore((state) => state.wallpaper.paused);
   const isEditMode = useLayoutStore((state) => state.isEditMode);
+  const isZenMode = useLayoutStore((state) => state.isZenMode);
   const current = useWallpaperRuntime((state) => state.current);
   const status = useWallpaperRuntime((state) => state.status);
   const busy = useWallpaperRuntime((state) => state.busy);
@@ -55,7 +56,14 @@ export function WallpaperControls() {
     <div
       ref={rootRef}
       data-testid="wallpaper-controls"
-      className="group fixed bottom-4 right-4 z-50 flex items-center gap-1 rounded-full bg-black/25 p-1.5 text-white shadow-sm backdrop-blur-md"
+      className={clsx(
+        'group fixed bottom-4 right-4 z-50 flex items-center gap-1 rounded-full bg-black/25 p-1.5 text-white shadow-sm backdrop-blur-md',
+        isZenMode &&
+          clsx(
+            'transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none',
+            menuOpen ? 'opacity-100' : 'opacity-15',
+          ),
+      )}
     >
       {loading ? (
         <div

@@ -92,7 +92,10 @@ function formatError(error) {
 }
 
 async function waitForApp(page, timeout = 20_000) {
-  await page.waitForSelector('button[title="Settings"]', { state: 'visible', timeout });
+  await page.waitForSelector('button[title="Settings"], [data-testid="zen-mode-trigger"]', {
+    state: 'visible',
+    timeout,
+  });
 }
 
 async function runScenario(name, options) {

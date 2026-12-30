@@ -17,7 +17,10 @@ export function ContextMenuHost() {
 
   useEffect(() => {
     return useLayoutStore.subscribe((state, previous) => {
-      if (state.isCommandPaletteOpen && !previous.isCommandPaletteOpen) {
+      if (
+        (state.isCommandPaletteOpen && !previous.isCommandPaletteOpen) ||
+        (state.isZenMode && !previous.isZenMode)
+      ) {
         setVisible(false);
       }
     });
@@ -25,6 +28,11 @@ export function ContextMenuHost() {
 
   useEffect(() => {
     const handleContextMenu = (event: MouseEvent) => {
+      if (useLayoutStore.getState().isZenMode) {
+        setVisible(false);
+        return;
+      }
+
       const target = event.target as HTMLElement | null;
       if (!target) return;
 

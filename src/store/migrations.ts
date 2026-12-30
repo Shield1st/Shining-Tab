@@ -661,6 +661,7 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
   const widgets = migrateWidgets(state.widgets);
   const result: Rec = {
     ...state,
+    isZenMode: bool(state.isZenMode, false),
     general: migrateGeneral(state.general),
     wallpaper: migrateWallpaper(state.wallpaper),
     appearance: migrateAppearance(state.appearance),

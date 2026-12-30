@@ -13,6 +13,7 @@ export function FocusGlanceBar() {
   const {
     showFocusGlance,
     isEditMode,
+    isZenMode,
     dailyFocus,
     dailyFocusCompleted,
     todos,
@@ -21,6 +22,7 @@ export function FocusGlanceBar() {
     useShallow((state) => ({
       showFocusGlance: state.widgets.showFocusGlance,
       isEditMode: state.isEditMode,
+      isZenMode: state.isZenMode,
       dailyFocus: state.productivity.dailyFocus,
       dailyFocusCompleted: state.productivity.dailyFocusCompleted,
       todos: state.productivity.todos,
@@ -28,7 +30,7 @@ export function FocusGlanceBar() {
     })),
   );
 
-  if (!showFocusGlance || isEditMode) return null;
+  if (!showFocusGlance || isEditMode || isZenMode) return null;
 
   const trimmedFocus = dailyFocus.trim();
   const pendingTodoCount = todos.reduce((count, todo) => (todo.completed ? count : count + 1), 0);

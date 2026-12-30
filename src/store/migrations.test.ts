@@ -368,4 +368,11 @@ describe('migrateLayoutState', () => {
       showHolidays: true,
     });
   });
+
+  it('defaults isZenMode to false for legacy backups and invalid values while preserving true', () => {
+    expect(migrateLayoutState({}, 5).isZenMode).toBe(false);
+    expect(migrateLayoutState({ isZenMode: 'yes' }, 5).isZenMode).toBe(false);
+    expect(migrateLayoutState({ isZenMode: true }, 5).isZenMode).toBe(true);
+    expect(migrateLayoutState({ isZenMode: false }, 4).isZenMode).toBe(false);
+  });
 });

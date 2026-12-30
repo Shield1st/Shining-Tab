@@ -137,6 +137,7 @@ interface LayoutState {
   currentPage: number;
 
   isEditMode: boolean;
+  isZenMode: boolean;
   isSettingsOpen: boolean;
   isProductivityOpen: boolean;
   isAddShortcutOpen: boolean;
@@ -160,6 +161,8 @@ interface LayoutState {
   updateLayout: (newLayout: LayoutItem[]) => void;
   setEditMode: (isEditMode: boolean) => void;
   toggleEditMode: () => void;
+  setZenMode: (enabled: boolean) => void;
+  toggleZenMode: () => void;
   toggleSettings: () => void;
   toggleProductivity: () => void;
   setProductivityOpen: (isOpen: boolean) => void;
@@ -365,6 +368,7 @@ export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 const partializeLayoutState = (state: LayoutState) => ({
   pages: state.pages,
+  isZenMode: state.isZenMode,
   wallpaper: state.wallpaper,
   appearance: state.appearance,
   widgets: state.widgets,
@@ -431,6 +435,7 @@ export const useLayoutStore = create<LayoutState>()(
       pages: [DEFAULT_PAGE],
       currentPage: 0,
       isEditMode: false,
+      isZenMode: false,
       isSettingsOpen: false,
       isProductivityOpen: false,
       isAddShortcutOpen: false,
@@ -498,8 +503,36 @@ export const useLayoutStore = create<LayoutState>()(
         set({ pages: newPages });
       },
 
-      setEditMode: (isEditMode) => set({ isEditMode }),
-      toggleEditMode: () => set((state) => ({ isEditMode: !state.isEditMode })),
+      setEditMode: (isEditMode) =>
+        set((state) =>
+          isEditMode ? { isEditMode: true, isZenMode: false } : { isEditMode: false, isZenMode: state.isZenMode },
+        ),
+      toggleEditMode: () =>
+        set((state) =>
+          state.isEditMode ? { isEditMode: false } : { isEditMode: true, isZenMode: false },
+        ),
+      setZenMode: (enabled) =>
+        set(() =>
+          enabled
+            ? {
+                isZenMode: true,
+                isEditMode: false,
+                contextMenuTarget: null,
+                openFolderId: null,
+              }
+            : { isZenMode: false },
+        ),
+      toggleZenMode: () =>
+        set((state) =>
+          state.isZenMode
+            ? { isZenMode: false }
+            : {
+                isZenMode: true,
+                isEditMode: false,
+                contextMenuTarget: null,
+                openFolderId: null,
+              },
+        ),
       toggleSettings: () =>
         set((state) =>
           state.isSettingsOpen

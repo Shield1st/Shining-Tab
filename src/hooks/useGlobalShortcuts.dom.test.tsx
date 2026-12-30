@@ -205,4 +205,66 @@ describe('useGlobalShortcuts', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isEditMode).toBe(false);
   });
+
+  it('toggles Zen mode on Alt+Z (key or KeyZ code) outside editable elements and overlays', () => {
+    const { getByTestId } = render(<Harness />);
+    const otherInput = getByTestId('other-input');
+
+    fireEvent.keyDown(window, { key: 'z', altKey: true });
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // macOS Option+Z emits 'Ω' with code 'KeyZ'
+    fireEvent.keyDown(window, { key: 'Ω', code: 'KeyZ', altKey: true });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+
+    // Ignored when input is focused
+    fireEvent.keyDown(otherInput, { key: 'z', altKey: true });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+
+    // Ignored when blocking overlay is open
+    useLayoutStore.setState({ isSettingsOpen: true });
+    fireEvent.keyDown(window, { key: 'z', altKey: true });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+  });
+
+  it('exits Zen mode on Escape after overlays, blocks page-stepping and /, and keeps Cmd/Ctrl+K and Cmd/Ctrl+, working', () => {
+    render(<Harness />);
+    const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]')!;
+    useLayoutStore.setState({ isZenMode: true, currentPage: 1 });
+
+    // Page-stepping and / are disabled while in Zen mode
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: '1', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Cmd/Ctrl+K and Cmd/Ctrl+, still work in Zen mode
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(true);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
+
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Overlay Escape is dismissed before exiting Zen mode
+    const dismissed = vi.fn();
+    let unregister: () => void = () => {};
+    unregister = registerOverlay('command-palette', () => {
+      dismissed();
+      unregister();
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // Next Escape exits Zen mode
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+  });
 });

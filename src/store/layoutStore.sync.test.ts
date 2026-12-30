@@ -287,4 +287,120 @@ describe('layoutStore cross-tab storage sync and local currentPage', () => {
       vi.resetModules();
     }
   });
+
+  it('persists default state on fresh install and migrates legacy v4 storage to current version on initial hydration', async () => {
+    const chromeStore = new Map<string, string>();
+    const chromeMock = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: chromeStore.get(key) })),
+          set: vi.fn(async (items: Record<string, string>) => {
+            for (const [k, v] of Object.entries(items)) chromeStore.set(k, v);
+          }),
+          remove: vi.fn(async (key: string) => {
+            chromeStore.delete(key);
+          }),
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+    };
+
+    vi.stubGlobal('chrome', chromeMock);
+    vi.resetModules();
+
+    try {
+      // 1. Fresh install: storage is empty -> initial hydration persists default state.
+      const freshStoreModule = await import('./layoutStore');
+      const freshStorageModule = await import('../utils/storage');
+      await flushMicrotasks();
+      await freshStorageModule.flushPending();
+
+      const freshRaw = chromeStore.get(LAYOUT_STORAGE_KEY);
+      expect(typeof freshRaw).toBe('string');
+      const freshParsed = JSON.parse(freshRaw!) as { version: number; state: Record<string, unknown> };
+      expect(freshParsed.version).toBe(PERSIST_VERSION);
+      expect('currentPage' in freshParsed.state).toBe(false);
+
+      // Switching pages after fresh install still emits zero storage writes.
+      chromeMock.storage.local.set.mockClear();
+      freshStoreModule.useLayoutStore.getState().setCurrentPage(0);
+      vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS);
+      await freshStorageModule.flushPending();
+      expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
+
+      // 2. Legacy v4 payload -> initial hydration persists migrated v5 payload.
+      vi.resetModules();
+      chromeStore.clear();
+      chromeMock.storage.local.set.mockClear();
+      chromeStore.set(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          state: {
+            pages: [[{ i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+            currentPage: 0,
+            general: { ...DEFAULT_GENERAL_CONFIG },
+            wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS },
+            appearance: { ...DEFAULT_APPEARANCE },
+            widgets: { ...DEFAULT_WIDGET_SETTINGS },
+          },
+          version: 4,
+        }),
+      );
+
+      await import('./layoutStore');
+      const migratedStorageModule = await import('../utils/storage');
+      await flushMicrotasks();
+      await migratedStorageModule.flushPending();
+
+      const migratedRaw = chromeStore.get(LAYOUT_STORAGE_KEY);
+      expect(typeof migratedRaw).toBe('string');
+      const migratedParsed = JSON.parse(migratedRaw!) as {
+        version: number;
+        state: { pages: LayoutItem[][] };
+      };
+      expect(migratedParsed.version).toBe(PERSIST_VERSION);
+      expect(migratedParsed.state.pages[0][0].x).toBe(2);
+
+      // 3. v5 payload with deprecated fields (e.g. widgets.weather.style) -> normalized on initial hydration.
+      vi.resetModules();
+      chromeStore.clear();
+      chromeMock.storage.local.set.mockClear();
+      chromeStore.set(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          state: {
+            pages: [[{ i: 'weather', x: 2, y: 0, w: 2, h: 2, type: 'weather', pinned: true }]],
+            currentPage: 0,
+            general: { ...DEFAULT_GENERAL_CONFIG },
+            wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS },
+            appearance: { ...DEFAULT_APPEARANCE },
+            widgets: {
+              ...DEFAULT_WIDGET_SETTINGS,
+              weather: { locationMode: 'city', city: null, style: 'minimal' },
+            },
+            productivity: { ...DEFAULT_PRODUCTIVITY_STATE },
+          },
+          version: PERSIST_VERSION,
+        }),
+      );
+
+      await import('./layoutStore');
+      const normalizedStorageModule = await import('../utils/storage');
+      await flushMicrotasks();
+      await normalizedStorageModule.flushPending();
+
+      const normalizedRaw = chromeStore.get(LAYOUT_STORAGE_KEY);
+      expect(typeof normalizedRaw).toBe('string');
+      const normalizedParsed = JSON.parse(normalizedRaw!) as {
+        state: { widgets: { weather: Record<string, unknown> } };
+      };
+      expect('style' in normalizedParsed.state.widgets.weather).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
 });

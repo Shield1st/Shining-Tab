@@ -372,9 +372,39 @@ const partializeLayoutState = (state: LayoutState) => ({
  * even if the stored blob still carried legacy keys such as `currentPage`.
  */
 let lastRehydratedJson: string | null = null;
+let lastRawFromStorage: string | null = null;
+
+const rawMatchesCanonicalIgnoringCurrentPage = (
+  raw: string | null,
+  canonicalJson: string,
+): boolean => {
+  if (raw === null) return false;
+  if (raw === canonicalJson) return true;
+  try {
+    const parsed = JSON.parse(raw) as { state?: Record<string, unknown>; version?: unknown } | null;
+    if (
+      !parsed ||
+      parsed.version !== PERSIST_VERSION ||
+      !parsed.state ||
+      typeof parsed.state !== 'object' ||
+      !('currentPage' in parsed.state)
+    ) {
+      return false;
+    }
+    const { currentPage: _ignored, ...restState } = parsed.state;
+    void _ignored;
+    return JSON.stringify({ ...parsed, state: restState }) === canonicalJson;
+  } catch {
+    return false;
+  }
+};
 
 const layoutStorage: StateStorage = {
-  getItem: (name) => storage.getItem(name),
+  getItem: async (name) => {
+    const raw = await storage.getItem(name);
+    lastRawFromStorage = typeof raw === 'string' ? raw : null;
+    return raw;
+  },
   setItem: (name, value) => {
     if (lastRehydratedJson !== null && value === lastRehydratedJson) {
       return;
@@ -384,6 +414,7 @@ const layoutStorage: StateStorage = {
   },
   removeItem: (name) => {
     lastRehydratedJson = null;
+    lastRawFromStorage = null;
     return storage.removeItem(name);
   },
 };
@@ -1134,12 +1165,20 @@ export const useLayoutStore = create<LayoutState>()(
       partialize: partializeLayoutState,
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        lastRehydratedJson = JSON.stringify({
+        const canonicalJson = JSON.stringify({
           state: partializeLayoutState(state),
           version: PERSIST_VERSION,
         });
         if (!state.hasHydrated) {
+          lastRehydratedJson = rawMatchesCanonicalIgnoringCurrentPage(
+            lastRawFromStorage,
+            canonicalJson,
+          )
+            ? canonicalJson
+            : null;
           state.setHydrated(true);
+        } else {
+          lastRehydratedJson = canonicalJson;
         }
       },
       migrate: migrateLayoutState,

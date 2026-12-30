@@ -402,7 +402,7 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       commandId: 'open-settings-widgets',
       title: '打开组件设置',
       subtitle: '设置 · 组件',
-      keywords: ['组件', '时钟', '世界时钟', '时区', '天气', '日历', '设置', 'widgets', 'clock', 'world clock', 'weather', 'calendar', 'settings'],
+      keywords: ['组件', '时钟', '世界时钟', '时区', '天气', '日历', '时间进度', '进度', '设置', 'widgets', 'clock', 'world clock', 'weather', 'calendar', 'time progress', 'progress', 'settings'],
       settingsTab: 'widgets',
     },
     {

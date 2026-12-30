@@ -8,6 +8,7 @@ import {
   Cloud,
   Calendar,
   CalendarClock,
+  Hourglass,
   ListTodo,
   StickyNote,
   Timer,
@@ -871,6 +872,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <CalendarClock size={16} className={iconClass} />
               <span>倒数日</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('time-progress')}
+              className={`${itemClass} group`}
+            >
+              <Hourglass size={16} className={iconClass} />
+              <span>时间进度</span>
             </button>
             <button
               type="button"

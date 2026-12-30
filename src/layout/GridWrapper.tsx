@@ -7,7 +7,6 @@ import 'react-resizable/css/styles.css'
 import clsx from 'clsx'
 import {
   useLayoutStore,
-  type FolderShortcutItem,
   type LayoutItem,
 } from '../store/layoutStore'
 import { DEFAULT_ITEM_SIZES } from '../store/migrations'
@@ -22,6 +21,7 @@ import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { CalendarWidget } from '../widgets/calendar/CalendarWidget'
 import { CountdownWidget } from '../widgets/countdown/CountdownWidget'
+import { TimeProgressWidget } from '../widgets/time-progress/TimeProgressWidget'
 import { TodoWidget } from '../widgets/todo/TodoWidget'
 import { NoteWidget } from '../widgets/notes/NoteWidget'
 import { PomodoroWidget } from '../widgets/pomodoro/PomodoroWidget'
@@ -33,6 +33,10 @@ import {
   type MergePreviewAnchorRect,
   type MergeTargetCache,
 } from './dragMergeCache'
+import {
+  areMergePreviewRectsEqual,
+  buildMergePreviewPayload,
+} from './gridMergeHelpers'
 
 const GRID_CONTAINER_PADDING: [number, number] = [0, 0]
 
@@ -40,77 +44,6 @@ interface MergePreviewState {
   sourceId: string
   targetId: string | null
   targetRect: MergePreviewAnchorRect | null
-}
-
-function areMergePreviewRectsEqual(
-  previousRect: MergePreviewAnchorRect | null,
-  nextRect: MergePreviewAnchorRect | null,
-): boolean {
-  if (!previousRect || !nextRect) {
-    return previousRect === nextRect
-  }
-
-  return (
-    previousRect.left === nextRect.left &&
-    previousRect.top === nextRect.top &&
-    previousRect.width === nextRect.width &&
-    previousRect.height === nextRect.height
-  )
-}
-
-function toFolderShortcutItem(item: LayoutItem): FolderShortcutItem | null {
-  if (item.type !== 'shortcut') {
-    return null
-  }
-
-  return {
-    id: item.i,
-    title: item.data?.title,
-    url: item.data?.url,
-    iconUrl: item.data?.iconUrl,
-    base64Icon: item.data?.base64Icon,
-    iconMode: item.data?.iconMode,
-  }
-}
-
-function buildMergePreviewPayload(
-  visibleLayout: LayoutItem[],
-  sourceId: string,
-  targetId: string,
-): {
-  items: FolderShortcutItem[]
-  count: number
-} | null {
-  const sourceItem = visibleLayout.find((item) => item.i === sourceId)
-  const targetItem = visibleLayout.find((item) => item.i === targetId)
-
-  if (!sourceItem || !targetItem || sourceItem.type !== 'shortcut') {
-    return null
-  }
-
-  const sourceShortcut = toFolderShortcutItem(sourceItem)
-  if (!sourceShortcut) {
-    return null
-  }
-
-  if (targetItem.type === 'shortcut') {
-    const targetShortcut = toFolderShortcutItem(targetItem)
-    if (!targetShortcut) {
-      return null
-    }
-
-    return {
-      items: [targetShortcut, sourceShortcut],
-      count: 2,
-    }
-  }
-
-  const targetFolderItems = Array.isArray(targetItem.data?.items) ? targetItem.data.items : []
-
-  return {
-    items: [sourceShortcut, ...targetFolderItems].slice(0, 4),
-    count: targetFolderItems.length + 1,
-  }
 }
 
 export function GridWrapper() {
@@ -458,6 +391,8 @@ export function GridWrapper() {
         return <CalendarWidget id={item.i} />
       case 'countdown':
         return <CountdownWidget id={item.i} />
+      case 'time-progress':
+        return <TimeProgressWidget id={item.i} />
       case 'todo':
         return <TodoWidget id={item.i} />
       case 'note':

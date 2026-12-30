@@ -50,7 +50,7 @@ import { ShortcutIcon } from './ShortcutIcon';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import {
   buildSearchUrl,
-  getSearchEngineLabel,
+  getActiveSearchEngineLabel,
   isLikelyUrl,
   normalizeUrl,
   parseSearchPrefix,
@@ -357,7 +357,7 @@ export function CommandPalette() {
         id: 'web-fallback',
         mode: 'search',
         title: `使用 ${prefixMatch.label} 搜索「${prefixMatch.query}」`,
-        subtitle: `快捷前缀 ${prefixMatch.keyword} · 临时切换搜索引擎`,
+        subtitle: `快捷前缀 !${prefixMatch.keyword} · 临时切换搜索引擎`,
         url: searchUrl,
         engineLabel: prefixMatch.label,
         engineId: prefixMatch.engine,
@@ -380,7 +380,7 @@ export function CommandPalette() {
     const searchUrl = buildSearchUrl(general, trimmedQuery);
     if (!searchUrl) return null;
 
-    const engineLabel = getSearchEngineLabel(general.searchEngine);
+    const engineLabel = getActiveSearchEngineLabel(general);
     return {
       kind: 'web-fallback',
       id: 'web-fallback',

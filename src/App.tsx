@@ -19,6 +19,7 @@ import { onStorageWriteError } from './utils/storage'
 import { useWallpaperRuntime } from './wallpaper/runtime'
 import { useTone } from './hooks/useTone'
 import { usePomodoroTicker } from './hooks/usePomodoroTicker'
+import { usePomodoroAmbientAudio } from './hooks/usePomodoroAmbientAudio'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { Z_INDEX, useOverlayEscape } from './utils/overlayGuard'
 import { openProductivityTab } from './components/productivityNavigation'
@@ -188,6 +189,7 @@ function App() {
   const gridMetrics = useGridMetrics()
   useTone()
   const pomodoroRemainingMs = usePomodoroTicker()
+  usePomodoroAmbientAudio()
 
   // Precise subscription: layout changes re-render, wallpaper slider writes do not.
   const visibleLayout = useLayoutStore(useShallow((state) => state.getVisibleLayout()))

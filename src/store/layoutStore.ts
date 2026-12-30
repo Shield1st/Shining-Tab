@@ -23,6 +23,7 @@ import {
   type PageIcon,
   type PageMeta,
   type PageSwitcherPosition,
+  type PomodoroAmbientSound,
   type PomodoroPhase,
   type PomodoroSettings,
   type PomodoroState,
@@ -73,6 +74,7 @@ export type {
   PageIcon,
   PageMeta,
   PageSwitcherPosition,
+  PomodoroAmbientSound,
   PomodoroPhase,
   PomodoroSettings,
   PomodoroState,
@@ -133,6 +135,7 @@ export type WidgetType =
   | 'weather'
   | 'calendar'
   | 'countdown'
+  | 'time-progress'
   | 'todo'
   | 'note'
   | 'pomodoro'
@@ -413,6 +416,8 @@ function getItemLabel(item: LayoutItem): string {
       return '日历';
     case 'countdown':
       return '倒数日';
+    case 'time-progress':
+      return '时间进度';
     case 'todo':
       return '待办清单';
     case 'note':

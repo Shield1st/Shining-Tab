@@ -304,11 +304,17 @@ describe('useSuggestions', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('duckduckgo.com/ac/?q=privacy');
     expect(result.current).toEqual(['privacy tools', 'privacy policy']);
 
-    // Custom engine prefix never sends suggestion requests
-    rerender({ query: 'gh react' });
+    // Custom engine prefix with ! never sends suggestion requests
+    rerender({ query: '!gh react' });
     await advance(300);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual([]);
+
+    // Bare "g react" does NOT strip prefix and queries active engine normally
+    rerender({ query: 'g react' });
+    await advance(150);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('q=g%20react');
 
     unmount();
   });

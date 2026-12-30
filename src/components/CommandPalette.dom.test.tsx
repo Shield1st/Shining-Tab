@@ -520,6 +520,35 @@ describe('CommandPalette', () => {
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
   });
 
+  it('opens from the top-right toolbar trigger with platform-aware tooltip and renders Simplified Chinese placeholder', () => {
+    const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const { unmount } = render(<App />);
+
+    const macTrigger = screen.getByTestId('command-palette-trigger');
+    expect(macTrigger.getAttribute('title')).toBe('命令面板 (⌘K)');
+    expect(macTrigger.getAttribute('aria-label')).toBe('命令面板 (⌘K)');
+
+    fireEvent.click(macTrigger);
+    expect(screen.getByTestId('command-palette')).toBeTruthy();
+
+    const input = screen.getByTestId('command-palette-input') as HTMLInputElement;
+    expect(input.placeholder).toBe('搜索快捷方式、命令，或输入 待办 / 专注 / 算式…');
+    expect(input.placeholder).not.toContain('todo');
+    expect(input.placeholder).not.toContain('focus');
+
+    // Clicking trigger again toggles palette closed
+    fireEvent.click(macTrigger);
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    unmount();
+
+    // Non-macOS platform shows Ctrl+K
+    platformSpy.mockReturnValue('Win32');
+    render(<App />);
+    const winTrigger = screen.getByTestId('command-palette-trigger');
+    expect(winTrigger.getAttribute('title')).toBe('命令面板 (Ctrl+K)');
+    expect(winTrigger.getAttribute('aria-label')).toBe('命令面板 (Ctrl+K)');
+  });
+
   it('surfaces named workspace switch commands with icons and replaces 第 N 页 badges with workspace names', () => {
     useLayoutStore.setState({
       currentPage: 0,

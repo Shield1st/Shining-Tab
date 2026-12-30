@@ -220,8 +220,8 @@ export default async function regressionHydration(t) {
       const parsed = JSON.parse(current[key]);
       parsed.state.wallpaper.rotation = 'session';
       await chrome.storage.local.set({ [key]: JSON.stringify(parsed) });
-      // Non-session modes (e.g. rotation='tab') skip isNewBrowserSession() on load, so seed
-      // the active-session marker explicitly instead of racing the initial bootstrap load.
+      // Earlier loads ran in `tab` mode (which skips isNewBrowserSession), so mark the current
+      // browser session as already started before testing mid-session reload persistence.
       await chrome.storage.session.set({ shiningSessionStarted: Date.now() });
     },
     LAYOUT_KEY,

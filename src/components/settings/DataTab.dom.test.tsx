@@ -49,6 +49,7 @@ import {
   clearRollbackSnapshot,
   getRollbackSnapshot,
   LAYOUT_STORAGE_KEY,
+  MAX_BACKUP_FILE_BYTES,
   saveRollbackSnapshot,
   type BackupFile,
 } from '../../utils/backup';
@@ -363,5 +364,27 @@ describe('DataTab', () => {
     const bookmarkConfirmBtn = screen.getByTestId('bookmarks-preview-confirm');
     expect(bookmarkConfirmBtn.className).toContain('bg-[var(--accent)]');
     expect(bookmarkConfirmBtn.className).not.toMatch(/\bindigo-/);
+  });
+
+  it('rejects oversized backup files before calling file.text() and shows a Simplified Chinese error', async () => {
+    const { container } = render(<DataTab />);
+
+    const fileInput = container.querySelector('input[type="file"][accept*="json"]') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+
+    const oversizedFile = new File(['{}'], 'huge-backup.json', { type: 'application/json' });
+    Object.defineProperty(oversizedFile, 'size', { value: MAX_BACKUP_FILE_BYTES + 1 });
+    const textSpy = vi.fn(async () => '{}');
+    Object.defineProperty(oversizedFile, 'text', { value: textSpy });
+
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+    });
+
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('backup-message').textContent).toBe(
+      '导入失败：备份文件过大（最大支持 100 MB）',
+    );
+    expect(screen.queryByTestId('backup-preview-card')).toBeNull();
   });
 });

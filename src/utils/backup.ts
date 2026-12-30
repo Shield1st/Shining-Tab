@@ -2,10 +2,12 @@ import { del, get, set } from 'idb-keyval';
 import storage, { flushPending } from './storage';
 import { deleteImage } from './imageStorage';
 import { wallpaperEngine } from '../wallpaper';
+import { MAX_LOCAL_BYTES } from '../wallpaper/engine';
 import { isRemoteSource, type WallpaperBackup, type WallpaperMeta } from '../wallpaper/types';
 import { GRID_COLS, GRID_ROWS, placeNewItem } from '../layout/placement';
 import { migrateLayoutState, normalizePageMeta, PERSIST_VERSION } from '../store/migrations';
 import type { FolderShortcutItem, LayoutItem } from '../store/layoutStore';
+import { isAllowedWallpaperMime, sanitizeHttpUrl } from './safeUrl';
 
 /**
  * Backup / restore of all user data.
@@ -21,10 +23,24 @@ import type { FolderShortcutItem, LayoutItem } from '../store/layoutStore';
 export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 export const LAST_BACKUP_AT_KEY = 'shining-last-backup-at';
 export const ROLLBACK_SNAPSHOT_KEY = 'shining-backup-rollback-snapshot';
+/** Maximum allowed backup file / JSON text size (100 MB). */
+export const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024;
 const LOCAL_WALLPAPER_KEY = 'local-wallpaper';
 const BACKUP_APP_ID = 'shining-tab';
 const BACKUP_FORMAT_VERSION = 2;
 const MAX_PAGES = 5;
+
+const ALLOWED_PERSISTED_STATE_KEYS = [
+  'pages',
+  'pageMeta',
+  'currentPage',
+  'isZenMode',
+  'wallpaper',
+  'appearance',
+  'widgets',
+  'productivity',
+  'general',
+] as const;
 
 // Re-downloadable image caches; dropped to keep backups small.
 const CACHE_FIELDS = ['bingCache', 'unsplashCache'] as const;
@@ -114,24 +130,56 @@ const getExtensionVersion = (): string => {
 const isValidLayoutVersion = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
-const validateDataUrl = (dataUrl: unknown): string => {
+const validateDataUrl = (dataUrl: unknown): { dataUrl: string; mimeType: string } => {
   if (typeof dataUrl !== 'string') throw new Error('备份文件中的图片数据无效');
-  const match = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(dataUrl);
+  const match = /^data:([^;,]+);base64,(.+)$/s.exec(dataUrl);
   if (!match) throw new Error('备份文件中的图片数据无效');
-  const [, , isBase64, payload] = match;
-  if (!payload) throw new Error('备份文件中的图片数据无效');
-  try {
-    if (isBase64) {
-      const binary = atob(payload);
-      if (binary.length === 0) throw new Error('备份文件中的图片数据无效');
-    } else {
-      const decoded = decodeURIComponent(payload);
-      if (decoded.length === 0) throw new Error('备份文件中的图片数据无效');
-    }
-  } catch {
+  const [, rawMime, rawPayload] = match;
+  const mimeType = rawMime.trim().toLowerCase();
+  if (!isAllowedWallpaperMime(mimeType)) {
     throw new Error('备份文件中的图片数据无效');
   }
-  return dataUrl;
+  const payload = rawPayload.replace(/\s+/g, '');
+  if (!payload) throw new Error('备份文件中的图片数据无效');
+  const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
+  const estimatedBytes = Math.floor((payload.length * 3) / 4) - padding;
+  if (estimatedBytes <= 0) throw new Error('备份文件中的图片数据无效');
+  if (estimatedBytes > MAX_LOCAL_BYTES) {
+    throw new Error('备份文件中的图片不能超过 40MB');
+  }
+  try {
+    const binary = atob(payload);
+    if (binary.length === 0) throw new Error('备份文件中的图片数据无效');
+    if (binary.length > MAX_LOCAL_BYTES) {
+      throw new Error('备份文件中的图片不能超过 40MB');
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === '备份文件中的图片不能超过 40MB') {
+      throw error;
+    }
+    throw new Error('备份文件中的图片数据无效');
+  }
+  return { dataUrl, mimeType };
+};
+
+const pickPersistedStateSlices = (
+  rawState: Record<string, unknown>,
+  layoutVersion: number,
+): Record<string, unknown> => {
+  const sanitized: Record<string, unknown> = {};
+  for (const key of ALLOWED_PERSISTED_STATE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(rawState, key) && rawState[key] !== undefined) {
+      sanitized[key] = rawState[key];
+    }
+  }
+  if (
+    layoutVersion < 2 &&
+    Object.prototype.hasOwnProperty.call(rawState, 'layout') &&
+    rawState.layout !== undefined
+  ) {
+    sanitized.layout = rawState.layout;
+  }
+  return sanitized;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -179,13 +227,24 @@ const normalizeWallpaperMeta = (value: unknown): WallpaperMeta => {
   if (typeof value.title === 'string') normalized.title = value.title;
   if (typeof value.author === 'string') normalized.author = value.author;
   if (typeof value.copyright === 'string') normalized.copyright = value.copyright;
-  if (typeof value.pageUrl === 'string') normalized.pageUrl = value.pageUrl;
-  if (typeof value.downloadUrl === 'string') normalized.downloadUrl = value.downloadUrl;
-  if (typeof value.downloadLocation === 'string') normalized.downloadLocation = value.downloadLocation;
+  if (typeof value.pageUrl === 'string') {
+    const safePageUrl = sanitizeHttpUrl(value.pageUrl);
+    if (safePageUrl) normalized.pageUrl = safePageUrl;
+  }
+  if (typeof value.downloadUrl === 'string') {
+    const safeDownloadUrl = sanitizeHttpUrl(value.downloadUrl);
+    if (safeDownloadUrl) normalized.downloadUrl = safeDownloadUrl;
+  }
+  if (typeof value.downloadLocation === 'string') {
+    const safeDownloadLocation = sanitizeHttpUrl(value.downloadLocation);
+    if (safeDownloadLocation) normalized.downloadLocation = safeDownloadLocation;
+  }
   if (isFiniteNumber(value.width)) normalized.width = value.width;
   if (isFiniteNumber(value.height)) normalized.height = value.height;
   if (isFiniteNumber(value.bytes)) normalized.bytes = value.bytes;
-  if (typeof value.mimeType === 'string') normalized.mimeType = value.mimeType;
+  if (typeof value.mimeType === 'string' && isAllowedWallpaperMime(value.mimeType)) {
+    normalized.mimeType = value.mimeType.split(';')[0].trim().toLowerCase();
+  }
   if (typeof value.publishedAt === 'string') normalized.publishedAt = value.publishedAt;
   if (typeof value.avgColor === 'string') normalized.avgColor = value.avgColor;
   if (isFiniteNumber(value.lumaCenter)) normalized.lumaCenter = value.lumaCenter;
@@ -201,7 +260,7 @@ const normalizeLibrary = (raw: unknown): WallpaperBackup => {
   for (const entry of raw.local) {
     if (!isRecord(entry)) throw new Error('备份文件中的壁纸元数据无效');
     const meta = normalizeWallpaperMeta(entry.meta);
-    const dataUrl = validateDataUrl(entry.dataUrl);
+    const { dataUrl } = validateDataUrl(entry.dataUrl);
     local.push({ meta, dataUrl });
   }
   const favorites = raw.favorites.map((entry) => normalizeWallpaperMeta(entry));
@@ -422,6 +481,10 @@ export const saveBackupToDisk = async (backup: BackupFile): Promise<boolean> => 
 };
 
 export const parseBackup = (text: string): BackupFile => {
+  if (typeof text !== 'string' || text.length > MAX_BACKUP_FILE_BYTES) {
+    const maxMb = Math.round(MAX_BACKUP_FILE_BYTES / (1024 * 1024));
+    throw new Error(`备份文件过大（最大支持 ${maxMb} MB）`);
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -457,16 +520,16 @@ export const parseBackup = (text: string): BackupFile => {
   let localWallpaper: BackupFile['localWallpaper'] = null;
   if (wallpaper !== null && wallpaper !== undefined) {
     if (typeof wallpaper === 'string') {
-      const dataUrl = validateDataUrl(wallpaper);
-      const mimeMatch = /^data:([^;,]+)/.exec(dataUrl);
+      const { dataUrl, mimeType } = validateDataUrl(wallpaper);
       localWallpaper = {
-        type: mimeMatch?.[1] ?? '',
+        type: mimeType,
         dataUrl,
       };
     } else if (isRecord(wallpaper)) {
+      const { dataUrl, mimeType } = validateDataUrl(wallpaper.dataUrl);
       localWallpaper = {
-        type: typeof wallpaper.type === 'string' ? wallpaper.type : '',
-        dataUrl: validateDataUrl(wallpaper.dataUrl),
+        type: mimeType,
+        dataUrl,
       };
     } else {
       throw new Error('备份文件中的图片数据无效');
@@ -482,7 +545,7 @@ export const parseBackup = (text: string): BackupFile => {
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : '',
     extensionVersion: typeof parsed.extensionVersion === 'string' ? parsed.extensionVersion : '',
     layoutStorage: {
-      state: layoutStorage.state,
+      state: pickPersistedStateSlices(layoutStorage.state, layoutVersion),
       version: layoutVersion,
     },
     localWallpaper,

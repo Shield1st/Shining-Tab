@@ -148,6 +148,7 @@ describe('App Zen mode UI branch', () => {
     const enterTrigger = screen.getByTestId('zen-mode-trigger');
     expect(enterTrigger.getAttribute('aria-pressed')).toBe('false');
     expect(enterTrigger.getAttribute('title')).toBe('纯净壁纸');
+    expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     const editTrigger = screen.getByTestId('edit-layout-trigger');
     const settingsTrigger = screen.getByTestId('settings-trigger');
@@ -178,6 +179,7 @@ describe('App Zen mode UI branch', () => {
     expect(exitTrigger.className).toContain('hover:opacity-100');
     expect(exitTrigger.className).toContain('focus-visible:opacity-100');
     expect(exitTrigger.className).not.toContain('pointer-events-none');
+    expect(screen.queryByTestId('command-palette-trigger')).toBeNull();
     expect(screen.queryByTestId('productivity-trigger')).toBeNull();
     expect(screen.queryByTestId('edit-layout-trigger')).toBeNull();
     expect(screen.queryByTestId('settings-trigger')).toBeNull();
@@ -203,6 +205,7 @@ describe('App Zen mode UI branch', () => {
 
     const restoredTrigger = screen.getByTestId('zen-mode-trigger');
     expect(restoredTrigger.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     expect(screen.getByTitle('编辑布局')).toBeTruthy();
     expect(screen.getByTitle('设置')).toBeTruthy();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useShallow } from 'zustand/react/shallow';
 import {
   Globe,
+  Globe2,
   Clock,
   Search,
   Cloud,
@@ -789,6 +790,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Clock size={16} className={iconClass} />
               <span>时钟</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('world-clock')}
+              className={`${itemClass} group`}
+            >
+              <Globe2 size={16} className={iconClass} />
+              <span>世界时钟</span>
             </button>
             <button
               type="button"

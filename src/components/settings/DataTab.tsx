@@ -145,14 +145,18 @@ export function DataTab() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      getLastBackupAt().catch(() => null),
-      getRollbackSnapshot().catch(() => null),
-    ]).then(([lastAt, snapshot]) => {
-      if (!active) return;
-      setLastBackupAt(lastAt);
-      setRollbackSnapshot(snapshot);
-    });
+    void getLastBackupAt()
+      .catch(() => null)
+      .then((lastAt) => {
+        if (!active) return;
+        setLastBackupAt((prev) => prev ?? lastAt);
+      });
+    void getRollbackSnapshot()
+      .catch(() => null)
+      .then((snapshot) => {
+        if (!active) return;
+        setRollbackSnapshot((prev) => prev ?? snapshot);
+      });
     return () => {
       active = false;
     };

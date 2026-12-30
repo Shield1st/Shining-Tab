@@ -6,6 +6,7 @@ import { CurrentWeather } from './CurrentWeather';
 import { WeatherWidget } from './WeatherWidget';
 import { CityLabel } from './weatherParts';
 import {
+  WEATHER_MIN_RETRY_GAP_MS,
   WEATHER_REQUEST_TIMEOUT_MS,
   oldDataSuffix,
   prefetchWeatherForStoredCity,
@@ -24,6 +25,13 @@ const HANGZHOU = {
   latitude: 30.29365,
   longitude: 120.16142,
   admin: '浙江省',
+  country: '中国',
+};
+const SHANGHAI = {
+  name: '上海',
+  latitude: 31.2304,
+  longitude: 121.4737,
+  admin: '上海市',
   country: '中国',
 };
 const CACHE_KEY = weatherCacheKey(HANGZHOU.latitude, HANGZHOU.longitude);
@@ -116,6 +124,11 @@ describe('useWeather cache', () => {
   });
 
   afterEach(() => {
+    localStorage.clear();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -262,6 +275,194 @@ describe('useWeather cache', () => {
     expect(result.current.status).toBe('ready');
     expect(result.current.snapshot?.current.temperature).toBe(19);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('returns unlocated without fetching when city is null', async () => {
+    useLayoutStore.setState((state) => ({
+      widgets: {
+        ...state.widgets,
+        weather: { locationMode: 'city', city: null },
+      },
+    }));
+    const fetchMock = vi.fn(async () => jsonResponse(payload()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result, unmount } = renderHook(() => useWeather());
+    await settle();
+
+    expect(result.current.status).toBe('unlocated');
+    expect(result.current.snapshot).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('switches to pending immediately, aborts the previous city fetch, and suppresses stale responses on mid-flight city switch', async () => {
+    const hangzhouPending = Promise.withResolvers<Response>();
+    const shanghaiPending = Promise.withResolvers<Response>();
+    const signals: AbortSignal[] = [];
+
+    const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      const url = String(input);
+      if (url.includes(`latitude=${HANGZHOU.latitude}`)) return hangzhouPending.promise;
+      return shanghaiPending.promise;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result, unmount } = renderHook(() => useWeather());
+    await settle();
+
+    expect(result.current.status).toBe('loading');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Switch city while Hangzhou request is still in flight
+    act(() => {
+      useLayoutStore.setState((state) => ({
+        widgets: {
+          ...state.widgets,
+          weather: { locationMode: 'city', city: SHANGHAI },
+        },
+      }));
+    });
+
+    // Immediately reads as pending for the new city and aborts the previous fetch
+    expect(result.current.status).toBe('pending');
+    expect(result.current.snapshot).toBeNull();
+    expect(signals[0]?.aborted).toBe(true);
+
+    // Let Shanghai cache lookup settle and start fetching
+    await settle();
+    expect(result.current.status).toBe('loading');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Even if Hangzhou's fetch ignores abort and resolves late, it must not overwrite Shanghai
+    hangzhouPending.resolve(jsonResponse(payload(11)));
+    await settle();
+    expect(result.current.status).toBe('loading');
+    expect(result.current.snapshot).toBeNull();
+
+    // Resolving Shanghai populates ready state with Shanghai's snapshot
+    shanghaiPending.resolve(jsonResponse(payload(26)));
+    await settle();
+    expect(result.current.status).toBe('ready');
+    expect(result.current.snapshot?.locationName).toBe('上海');
+    expect(result.current.snapshot?.current.temperature).toBe(26);
+    unmount();
+  });
+
+  it('adopts newer snapshots from chrome.storage.onChanged and window storage events', async () => {
+    // 1. chrome.storage.onChanged path
+    type ChangeListener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
+    const listeners = new Set<ChangeListener>();
+    const data = new Map<string, unknown>([[CACHE_KEY, JSON.stringify(snapshot(NOW - 10 * MINUTE, 18))]]);
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          async get(keys?: string | string[] | null) {
+            if (keys === null || keys === undefined) return Object.fromEntries(data);
+            const list = Array.isArray(keys) ? keys : [keys];
+            return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, data.get(key)]));
+          },
+          async set(items: Record<string, unknown>) {
+            for (const [key, value] of Object.entries(items)) data.set(key, value);
+          },
+          async remove(keys: string | string[]) {
+            for (const key of Array.isArray(keys) ? keys : [keys]) data.delete(key);
+          },
+        },
+        onChanged: {
+          addListener: (listener: ChangeListener) => listeners.add(listener),
+          removeListener: (listener: ChangeListener) => listeners.delete(listener),
+        },
+      },
+    });
+    const fetchMock = vi.fn(async () => jsonResponse(payload()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const chromeHook = renderHook(() => useWeather());
+    await settle();
+    expect(chromeHook.result.current.snapshot?.current.temperature).toBe(18);
+    expect(listeners.size).toBe(1);
+
+    await act(async () => {
+      for (const listener of listeners) {
+        listener({ [CACHE_KEY]: { newValue: JSON.stringify(snapshot(NOW - MINUTE, 24)) } }, 'local');
+      }
+    });
+    expect(chromeHook.result.current.snapshot?.current.temperature).toBe(24);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    chromeHook.unmount();
+    expect(listeners.size).toBe(0);
+
+    // 2. window storage fallback path
+    vi.unstubAllGlobals();
+    vi.stubGlobal('fetch', fetchMock);
+    localStorage.setItem(CACHE_KEY, JSON.stringify(snapshot(NOW - 10 * MINUTE, 18)));
+
+    const windowHook = renderHook(() => useWeather());
+    await settle();
+    expect(windowHook.result.current.snapshot?.current.temperature).toBe(18);
+
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: CACHE_KEY,
+          newValue: JSON.stringify(snapshot(NOW - MINUTE, 28)),
+        }),
+      );
+    });
+    expect(windowHook.result.current.snapshot?.current.temperature).toBe(28);
+    expect(fetchMock).not.toHaveBeenCalled();
+    windowHook.unmount();
+  });
+
+  it('throttles online and visibilitychange retries by WEATHER_MIN_RETRY_GAP_MS', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('offline');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { unmount } = renderHook(() => useWeather());
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Hide the tab so the 15 s backoff timer does not fire automatically.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await advance(WEATHER_MIN_RETRY_GAP_MS - 1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Becoming visible at 59 s (< 60 s gap) is throttled.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Advance past 60 s gap while staying hidden until visibilitychange triggers opportunisticRefresh.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await advance(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Immediately firing online again (< 60 s after attempt #2) is throttled.
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
     unmount();
   });
 });

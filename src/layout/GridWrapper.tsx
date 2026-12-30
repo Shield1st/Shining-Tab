@@ -24,6 +24,7 @@ import { TimeProgressWidget } from '../widgets/time-progress/TimeProgressWidget'
 import { TodoWidget } from '../widgets/todo/TodoWidget'
 import { NoteWidget } from '../widgets/notes/NoteWidget'
 import { PomodoroWidget } from '../widgets/pomodoro/PomodoroWidget'
+import { HabitWidget } from '../widgets/habit/HabitWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
 import { shouldBlockDesktopWheel } from '../utils/overlayGuard'
 import {
@@ -395,6 +396,8 @@ export function GridWrapper() {
         return <NoteWidget id={item.i} />
       case 'pomodoro':
         return <PomodoroWidget id={item.i} />
+      case 'habit':
+        return <HabitWidget id={item.i} />
       default:
         return (
           <div className="flex h-full items-center justify-center text-zinc-500">

@@ -6,6 +6,7 @@ import {
   minimalClockTimeFontSize,
   weekdayShort,
 } from './clockText';
+import { CLOCK_TIME_TYPOGRAPHY_STYLE, clockTypographyVars } from './clockTypography';
 import type { ClockSettings } from './types';
 
 interface MinimalClockProps {
@@ -26,6 +27,7 @@ export function MinimalClock({ now, settings }: MinimalClockProps) {
       aria-label={formatClockAriaLabel(now, settings)}
       className="flex h-full w-full select-none flex-col items-center justify-center"
       style={{
+        ...clockTypographyVars(settings),
         containerType: 'size',
         color: 'var(--fg)',
         textShadow: 'var(--text-halo)',
@@ -33,8 +35,13 @@ export function MinimalClock({ now, settings }: MinimalClockProps) {
       }}
     >
       <div
+        data-testid="clock-minimal-time"
         className="flex items-baseline whitespace-nowrap"
-        style={{ fontSize: timeFontSize, fontWeight: 250, lineHeight: 1 }}
+        style={{
+          ...CLOCK_TIME_TYPOGRAPHY_STYLE,
+          fontSize: timeFontSize,
+          lineHeight: 1,
+        }}
       >
         <span>{text.main}</span>
         {text.meridiem && (

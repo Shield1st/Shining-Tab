@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../../store/layoutStore';
+import { Z_INDEX, resetOverlayStackForTests } from '../../utils/overlayGuard';
 import { SearchWidget } from './SearchWidget';
 
 const SUGGESTIONS = ['天气预报', '天气查询', '天气雷达', '天气穿衣指南', '天气 15天'];
@@ -24,6 +25,7 @@ describe('SearchWidget and EngineMenu', () => {
   const openSpy = vi.fn();
 
   beforeEach(() => {
+    resetOverlayStackForTests();
     vi.useFakeTimers();
     openSpy.mockReset();
     vi.stubGlobal('open', openSpy);
@@ -49,6 +51,7 @@ describe('SearchWidget and EngineMenu', () => {
 
   afterEach(() => {
     cleanup();
+    resetOverlayStackForTests();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -151,6 +154,9 @@ describe('SearchWidget and EngineMenu', () => {
     await typeAndLoadSuggestions(input, '天气');
 
     const dropdown = screen.getByTestId('search-suggestions');
+    expect(dropdown.parentElement).toBe(document.body);
+    expect(dropdown.getAttribute('data-overlay-layer')).toBe('search-suggestions');
+    expect(dropdown.style.zIndex).toBe(String(Z_INDEX.popover));
     expect(dropdown.className).toContain('bg-[var(--glass-bg-elevated)]');
     expect(dropdown.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
     expect(dropdown.className).toContain('border-[var(--glass-border)]');
@@ -159,6 +165,16 @@ describe('SearchWidget and EngineMenu', () => {
     const options = screen.getAllByRole('option');
     expect(input.value).toBe(SUGGESTIONS[0]);
     expect(options[0].getAttribute('aria-selected')).toBe('true');
+
+    // Mouse mousedown + click on a portaled suggestion submits without premature blur
+    fireEvent.mouseDown(options[1]);
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+    fireEvent.click(options[1]);
+    expect(openSpy).toHaveBeenCalledWith(
+      `https://duckduckgo.com/?q=${encodeURIComponent(SUGGESTIONS[1])}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 
   it('supports EngineMenu ARIA roles, custom engines, 管理引擎 link, keyboard navigation, and focus restoration', () => {
@@ -187,6 +203,9 @@ describe('SearchWidget and EngineMenu', () => {
     fireEvent.click(trigger);
 
     const menu = screen.getByRole('menu', { name: '搜索引擎' });
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.getAttribute('data-overlay-layer')).toBe('search-engine-menu');
+    expect(menu.style.zIndex).toBe(String(Z_INDEX.popover));
     expect(menu.className).toContain('dark:bg-zinc-900/80');
     expect(menu.className).toContain('backdrop-blur-xl');
     expect(menu.className).toContain('bg-white/85');

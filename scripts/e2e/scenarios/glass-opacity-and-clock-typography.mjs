@@ -163,7 +163,7 @@ export default async function glassOpacityAndClockTypography(t) {
     `默认世界时钟字重应为 250，实际 compact=${wcCompactTypo.fontWeight}, wide=${wcWideTypo.fontWeight}`,
   );
 
-  // 2. Tune glass opacity on Jade preset -> updates --glass-bg immediately, preserves basePreset & glassBgElevated
+  // 2. Tune glass opacity on Jade preset -> scales --glass-bg and --glass-bg-elevated safely, preserves basePreset
   await openSettingsTab('appearance');
   await t.page.getByTestId('theme-preset-jade').click();
   const opacitySlider = t.page.getByTestId('glass-opacity-slider');
@@ -176,13 +176,40 @@ export default async function glassOpacityAndClockTypography(t) {
     `墨玉 125% 不透明度应为 rgba(236, 246, 242, 0.9)，实际 ${tokens.glassBg}`,
   );
   t.assert(
-    tokens.glassBgElevated === 'rgba(238, 248, 244, 0.90)',
-    `墨玉 glassBgElevated 应保持不变，实际 ${tokens.glassBgElevated}`,
+    tokens.glassBgElevated === 'rgba(238, 248, 244, 0.96)',
+    `墨玉 125% glassBgElevated 应缩放为 rgba(238, 248, 244, 0.96)，实际 ${tokens.glassBgElevated}`,
   );
   t.assert(
     tokens.hint?.tokens?.glassBg === 'rgba(236, 246, 242, 0.9)',
     `shining_wallpaper_hint 应持久化缩放后的 --glass-bg，实际 ${tokens.hint?.tokens?.glassBg}`,
   );
+  t.assert(
+    tokens.hint?.tokens?.glassBgElevated === 'rgba(238, 248, 244, 0.96)',
+    `shining_wallpaper_hint 应持久化缩放后的 --glass-bg-elevated，实际 ${tokens.hint?.tokens?.glassBgElevated}`,
+  );
+
+  // Also verify 150% opacity keeps elevated surfaces strictly more opaque than base glass cards
+  await opacitySlider.fill('150');
+  tokens = await readRootTokens();
+  t.assert(
+    tokens.glassBg === 'rgba(236, 246, 242, 0.96)',
+    `墨玉 150% 不透明度应为 rgba(236, 246, 242, 0.96)，实际 ${tokens.glassBg}`,
+  );
+  t.assert(
+    tokens.glassBgElevated === 'rgba(238, 248, 244, 0.98)',
+    `墨玉 150% glassBgElevated 应保持高于 base glassBg（0.98），实际 ${tokens.glassBgElevated}`,
+  );
+  const drawerBgAt150 = await t.page
+    .getByTestId('settings-drawer')
+    .evaluate((el) => window.getComputedStyle(el).backgroundColor);
+  t.assert(
+    drawerBgAt150 === 'rgba(238, 248, 244, 0.98)',
+    `SettingsPanel 在 150% 不透明度下应使用缩放后的 --glass-bg-elevated，实际 ${drawerBgAt150}`,
+  );
+
+  // Restore 125% for the subsequent persistence, backup roundtrip, and overlay checks
+  await opacitySlider.fill('125');
+  tokens = await readRootTokens();
   t.assert(
     (await t.page.getByTestId('theme-preset-jade').getAttribute('aria-pressed')) === 'false',
     '微调不透明度后 themePreset 应切换为 custom',
@@ -262,6 +289,44 @@ export default async function glassOpacityAndClockTypography(t) {
     tokens.glassBg === 'rgba(236, 246, 242, 0.9)',
     `刷新后墨玉 125% 不透明度应保持，实际 ${tokens.glassBg}`,
   );
+  t.assert(
+    tokens.glassBgElevated === 'rgba(238, 248, 244, 0.96)',
+    `刷新后墨玉 125% --glass-bg-elevated 应保持，实际 ${tokens.glassBgElevated}`,
+  );
+  t.assert(
+    tokens.hint?.tokens?.glassBgElevated === 'rgba(238, 248, 244, 0.96)',
+    `刷新后 shining_wallpaper_hint 应保持缩放后的 --glass-bg-elevated，实际 ${tokens.hint?.tokens?.glassBgElevated}`,
+  );
+
+  // Verify floating overlay menus & modals inherit the active tinted --glass-bg-elevated surface
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.getByTestId('widget-appearance').first().click();
+  const appearanceMenuBg = await t.page
+    .getByTestId('widget-appearance-menu')
+    .evaluate((el) => window.getComputedStyle(el).backgroundColor);
+  t.assert(
+    appearanceMenuBg === 'rgba(238, 248, 244, 0.96)',
+    `widget-appearance-menu 应继承 --glass-bg-elevated，实际 ${appearanceMenuBg}`,
+  );
+  await t.page.keyboard.press('Escape');
+
+  await t.page.getByTestId('add-widget-button').click();
+  await t.page.getByTestId('add-widget-menu').getByText('网页快捷方式').click();
+  const shortcutModalPanel = t.page.locator('[data-glass-modal-panel]').first();
+  await shortcutModalPanel.waitFor({ state: 'visible' });
+  const shortcutModalBg = await shortcutModalPanel.evaluate(
+    (el) => window.getComputedStyle(el).backgroundColor,
+  );
+  t.assert(
+    shortcutModalBg === 'rgba(238, 248, 244, 0.96)',
+    `AddShortcutModal 应继承 --glass-bg-elevated，实际 ${shortcutModalBg}`,
+  );
+  await t.shot('05-themed-add-shortcut-modal');
+  await t.page.keyboard.press('Escape');
+  await shortcutModalPanel.waitFor({ state: 'hidden' });
+  await t.page.keyboard.press('Escape');
+  await t.page.getByTestId('add-widget-button').waitFor({ state: 'hidden' });
+
   minTypo = await readComputedTypography('clock-minimal-time');
   t.assert(
     /Georgia|serif/i.test(minTypo.fontFamily) && minTypo.fontWeight === '600',

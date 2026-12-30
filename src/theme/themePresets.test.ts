@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE } from '../store/migrations';
 import {
   ACCENT_PALETTE,
+  GLASS_BG_ELEVATED_ALPHA_MAX,
+  GLASS_BG_ELEVATED_ALPHA_MIN,
+  GLASS_BG_ELEVATED_MIN_GAP,
   GLASS_OPACITY_DEFAULT,
   THEME_PRESETS,
   WIDGET_RADIUS_OPTIONS,
@@ -10,8 +13,17 @@ import {
   resolvePresetPatch,
   resolveThemeTokens,
   resolveTunedAppearance,
+  scaleElevatedRgbaAlpha,
   scaleRgbaAlpha,
 } from './themePresets';
+
+function extractAlpha(rgba: string): number {
+  const match = /rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9]*\.?[0-9]+)\s*\)/i.exec(rgba);
+  if (!match) {
+    throw new Error(`Expected rgba() string, got: ${rgba}`);
+  }
+  return Number(match[1]);
+}
 
 describe('themePresets', () => {
   it('defines 4 curated presets and 6 accent swatches with indigo matching Tailwind 4 indigo-500', () => {
@@ -162,7 +174,7 @@ describe('themePresets', () => {
     });
   });
 
-  it('scales glassBg alpha by glassOpacity, clamps final alpha to [0.08, 0.96], and preserves glassBgElevated', () => {
+  it('scales glassBg alpha by glassOpacity, clamps final alpha to [0.08, 0.96], and scales glassBgElevated safely', () => {
     expect(clampGlassOpacity(5)).toBe(20);
     expect(clampGlassOpacity(200)).toBe(150);
     expect(clampGlassOpacity(124.6)).toBe(125);
@@ -178,7 +190,6 @@ describe('themePresets', () => {
     // Lower clamp at 0.08
     expect(scaleRgbaAlpha('rgba(15, 23, 42, 0.24)', 20)).toBe('rgba(15, 23, 42, 0.08)');
 
-    const jadePreset = THEME_PRESETS.find((preset) => preset.id === 'jade')!;
     const tokens = resolveThemeTokens(
       {
         themePreset: 'custom',
@@ -191,9 +202,56 @@ describe('themePresets', () => {
       false,
     );
     expect(tokens.glassBg).toBe('rgba(236, 246, 242, 0.9)');
-    expect(tokens.glassBgElevated).toBe(jadePreset.glassBgElevated.light);
+    expect(tokens.glassBgElevated).toBe('rgba(238, 248, 244, 0.96)');
+
+    // Lower floor of 0.68 at low opacity preserves drawer readability
+    expect(scaleElevatedRgbaAlpha('rgba(15, 23, 42, 0.74)', 20, 'rgba(15, 23, 42, 0.08)')).toBe(
+      'rgba(15, 23, 42, 0.68)',
+    );
 
     // resolvePresetPatch resets glassOpacity back to 100
     expect(resolvePresetPatch('warm-paper').glassOpacity).toBe(100);
+  });
+
+  it('keeps glassBgElevated strictly more opaque than glassBg across 20%..150% for all presets in light and dark modes', () => {
+    const opacities = [20, 50, 100, 125, 150] as const;
+
+    for (const preset of THEME_PRESETS) {
+      for (const isDark of [false, true]) {
+        let prevElevatedAlpha = 0;
+        for (const glassOpacity of opacities) {
+          const tokens = resolveThemeTokens(
+            {
+              themePreset: glassOpacity === 100 ? preset.id : 'custom',
+              basePreset: preset.id,
+              glassBlur: preset.glassBlur,
+              glassOpacity,
+              widgetRadius: preset.widgetRadius,
+              accentColor: preset.accentColor,
+            },
+            isDark,
+          );
+
+          const bgAlpha = extractAlpha(tokens.glassBg);
+          const elevatedAlpha = extractAlpha(tokens.glassBgElevated);
+
+          if (glassOpacity === 100) {
+            expect(tokens.glassBg).toBe(isDark ? preset.glassBg.dark : preset.glassBg.light);
+            expect(tokens.glassBgElevated).toBe(
+              isDark ? preset.glassBgElevated.dark : preset.glassBgElevated.light,
+            );
+          }
+
+          expect(elevatedAlpha).toBeGreaterThan(bgAlpha);
+          expect(elevatedAlpha).toBeGreaterThanOrEqual(GLASS_BG_ELEVATED_ALPHA_MIN);
+          expect(elevatedAlpha).toBeLessThanOrEqual(GLASS_BG_ELEVATED_ALPHA_MAX);
+          expect(elevatedAlpha).toBeGreaterThanOrEqual(
+            Math.min(GLASS_BG_ELEVATED_ALPHA_MAX, Number((bgAlpha + GLASS_BG_ELEVATED_MIN_GAP).toFixed(3))),
+          );
+          expect(elevatedAlpha).toBeGreaterThanOrEqual(prevElevatedAlpha);
+          prevElevatedAlpha = elevatedAlpha;
+        }
+      }
+    }
   });
 });

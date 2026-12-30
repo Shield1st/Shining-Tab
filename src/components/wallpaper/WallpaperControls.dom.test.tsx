@@ -106,13 +106,13 @@ describe('WallpaperControls', () => {
     expect(menu.getAttribute('data-overlay-layer')).toBe('wallpaper-controls-menu');
     expect(menu.style.zIndex).toBe(String(Z_INDEX.popover));
     expect(menu.getAttribute('role')).toBe('menu');
-    expect(menu.className).toContain('border-white/60');
-    expect(menu.className).toContain('bg-white/85');
+    expect(menu.className).toContain('border-[var(--glass-border)]');
+    expect(menu.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(menu.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
     expect(menu.className).toContain('text-zinc-700');
-    expect(menu.className).toContain('backdrop-blur-2xl');
-    expect(menu.className).toContain('dark:border-white/10');
-    expect(menu.className).toContain('dark:bg-zinc-900/80');
     expect(menu.className).toContain('dark:text-zinc-100');
+    expect(menu.className).not.toContain('bg-white/85');
+    expect(menu.className).not.toContain('dark:bg-zinc-900/80');
 
     for (const item of [downloadItem, dislikeItem, settingsItem]) {
       expect(item.className).toContain('hover:bg-black/5');

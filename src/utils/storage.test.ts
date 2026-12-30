@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import storage, {
   flushPending,
   hasPendingWrites,
+  onStorageWriteError,
   PERSIST_DEBOUNCE_MS,
   subscribeStorageChange,
 } from './storage';
@@ -273,6 +274,135 @@ describe('debounced persist storage', () => {
     await expect(storage.getItem(LAYOUT_KEY)).resolves.toBeNull();
     expect(warnSpy).toHaveBeenCalledWith('[storage] read failed', readError);
 
+    warnSpy.mockRestore();
+  });
+
+  it('clears the recorded flush error after flushPending rejects and does not poison lastKnown', async () => {
+    await flushPending();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const initialValue = JSON.stringify({ step: 'initial' });
+    await storage.setItem(LAYOUT_KEY, initialValue);
+    await flushPending();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(initialValue);
+
+    const failedValue = JSON.stringify({ step: 'failed-then-retried' });
+    const protoSetItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+
+    // Leading-edge flush fails; immediate flushPending must surface that error.
+    await storage.setItem(LAYOUT_KEY, failedValue);
+    await expect(flushPending()).rejects.toThrow('Quota exceeded');
+
+    // A second flushPending with no new writes resolves cleanly (error was cleared).
+    await expect(flushPending()).resolves.toBeUndefined();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(initialValue);
+
+    // Retrying the exact same value is NOT skipped because lastKnown was not poisoned.
+    protoSetItemSpy.mockClear();
+    await storage.setItem(LAYOUT_KEY, failedValue);
+    await expect(flushPending()).resolves.toBeUndefined();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(failedValue);
+    expect(protoSetItemSpy).toHaveBeenCalledTimes(1);
+
+    // Once persisted, writing the same value again IS skipped.
+    protoSetItemSpy.mockClear();
+    await storage.setItem(LAYOUT_KEY, failedValue);
+    await flushPending();
+    expect(protoSetItemSpy).not.toHaveBeenCalled();
+
+    protoSetItemSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('does not skip reverting to lastKnown while a newer value is pending or in flight', async () => {
+    await flushPending();
+    const v1 = JSON.stringify({ version: 1 });
+    const v2 = JSON.stringify({ version: 2 });
+
+    await storage.setItem(LAYOUT_KEY, v1);
+    await flushPending();
+
+    // Trigger leading edge with an intermediate value, then queue v2 in pending, then revert to v1.
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ version: 0 }));
+    await storage.setItem(LAYOUT_KEY, v2);
+    // Duplicate pending value is skipped.
+    await storage.setItem(LAYOUT_KEY, v2);
+    // Reverting back to v1 while key is dirty (pending) must NOT be skipped.
+    await storage.setItem(LAYOUT_KEY, v1);
+
+    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS);
+    await flushPending();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(v1);
+  });
+
+  it('recovers cleanly on subsequent saves after a background pagehide flush failure', async () => {
+    await flushPending();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const protoSetItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+
+    const firstValue = JSON.stringify({ attempt: 1 });
+    await storage.setItem(LAYOUT_KEY, firstValue);
+    window.dispatchEvent(new Event('pagehide'));
+    await flush();
+
+    // Next save succeeds without wedging writeChain.
+    const secondValue = JSON.stringify({ attempt: 2 });
+    await storage.setItem(LAYOUT_KEY, secondValue);
+    await expect(flushPending()).resolves.toBeUndefined();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(secondValue);
+
+    protoSetItemSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('notifies onStorageWriteError listeners on write and remove failures and supports unsubscribe', async () => {
+    await flushPending();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const listener = vi.fn();
+    const throwingListener = vi.fn(() => {
+      throw new Error('listener boom');
+    });
+    const unsubThrowing = onStorageWriteError(throwingListener);
+    const unsub = onStorageWriteError(listener);
+
+    const writeErr = new DOMException('Write quota exceeded', 'QuotaExceededError');
+    const protoSetSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw writeErr;
+    });
+
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ trigger: 'write-fail' }));
+    await expect(flushPending()).rejects.toBe(writeErr);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(writeErr);
+    expect(throwingListener).toHaveBeenCalledTimes(1);
+
+    const removeErr = new Error('remove failed');
+    const protoRemoveSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementationOnce(() => {
+      throw removeErr;
+    });
+
+    await storage.removeItem(LAYOUT_KEY);
+    await expect(flushPending()).rejects.toBe(removeErr);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith(removeErr);
+
+    unsub();
+    unsubThrowing();
+
+    const secondWriteErr = new Error('after unsubscribe');
+    protoSetSpy.mockImplementationOnce(() => {
+      throw secondWriteErr;
+    });
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ trigger: 'after-unsub' }));
+    await expect(flushPending()).rejects.toBe(secondWriteErr);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    protoSetSpy.mockRestore();
+    protoRemoveSpy.mockRestore();
     warnSpy.mockRestore();
   });
 });

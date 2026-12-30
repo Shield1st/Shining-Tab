@@ -73,7 +73,7 @@ export default async function regressionSourceFailure(t) {
   );
 
   // --- user switches library while the new source is offline ---------------
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-wallhaven').scrollIntoViewIfNeeded();

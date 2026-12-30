@@ -84,6 +84,6 @@ describe('layoutStore Zen mode state', () => {
     );
     expect(zenMerged.isZenMode).toBe(true);
     expect(LAYOUT_STORAGE_KEY).toBe('shining-layout-storage');
-    expect(PERSIST_VERSION).toBe(5);
+    expect(PERSIST_VERSION).toBe(6);
   });
 });

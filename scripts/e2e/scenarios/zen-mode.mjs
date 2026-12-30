@@ -119,7 +119,11 @@ export default async function zenMode(t) {
 
   // 1. Enter pure wallpaper mode via toolbar trigger
   const trigger = t.page.getByTestId('zen-mode-trigger');
-  t.assert((await trigger.getAttribute('title')) === '纯净壁纸', '默认状态下按钮提示应为「纯净壁纸」');
+  const enterTitle = await trigger.getAttribute('title');
+  t.assert(
+    enterTitle === '纯净壁纸 (Alt+Z)' || enterTitle === '纯净壁纸 (⌥Z)',
+    `默认状态下按钮提示应包含快捷键，实测: ${enterTitle}`,
+  );
   await trigger.click();
 
   const heroClock = t.page.getByTestId('zen-hero-clock');
@@ -151,9 +155,10 @@ export default async function zenMode(t) {
     (await t.page.locator('button[title="完成"]').count()) === 0,
     '纯净壁纸下编辑模式按钮应隐藏',
   );
+  const exitTitle = await trigger.getAttribute('title');
   t.assert(
-    (await trigger.getAttribute('title')) === '退出纯净壁纸',
-    '纯净壁纸下按钮提示应为「退出纯净壁纸」',
+    exitTitle === '退出纯净壁纸 (Alt+Z)' || exitTitle === '退出纯净壁纸 (⌥Z)',
+    `纯净壁纸下按钮提示应包含快捷键，实测: ${exitTitle}`,
   );
   const heroText = (await heroClock.textContent())?.trim() ?? '';
   t.assert(/\d{2}:\d{2}/.test(heroText), `居中极简时钟应显示时间，实测: ${heroText}`);

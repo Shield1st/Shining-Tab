@@ -48,7 +48,7 @@ export default async function qaExtraEdge(t) {
   await t.page.getByText('导出收藏 A · Bing', { exact: true }).waitFor({ timeout: 30_000 });
   await t.page.getByTitle('收藏').click();
   await t.page.getByTestId('toaster').getByText(/已收藏/).first().waitFor({ timeout: 10_000 });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-tab-data').click();
   const downloadPromise = t.page.waitForEvent('download', { timeout: 20_000 });
   await t.page.getByRole('button', { name: '导出备份' }).click();

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Link2, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
+import { Check, Link2, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, Volume2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type PomodoroPhase } from '../store/layoutStore';
@@ -13,6 +13,11 @@ import { Switch } from './settings/ui/Switch';
 import { HintText } from './settings/ui/HintText';
 import { inputClass, smallButtonClass } from './settings/ui/styles';
 import { formatPomodoroDisplay, getPhaseLabel } from '../widgets/pomodoro/pomodoroTimer';
+import {
+  AMBIENT_SOUND_OPTIONS,
+  playPomodoroChime,
+  unlockPomodoroAudio,
+} from '../widgets/pomodoro/pomodoroAudio';
 import { usePomodoroTicker } from '../hooks/usePomodoroTicker';
 import {
   PRODUCTIVITY_TAB_EVENT,
@@ -303,6 +308,7 @@ function PomodoroTabView() {
     if (pomodoro.status === 'running') {
       pausePomodoroTimer();
     } else {
+      unlockPomodoroAudio();
       startPomodoroTimer();
     }
   };
@@ -430,6 +436,71 @@ function PomodoroTabView() {
         />
         <HintText>开启后仅显示剩余分钟数（如 25m），减少倒计时压迫感。</HintText>
       </SettingsSection>
+
+      <SettingsSection title="专注音效" testId="productivity-section-pomodoro-audio">
+        <SettingsRow
+          label="阶段结束提示音"
+          htmlFor="drawer-pomodoro-sound-enabled"
+          control={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="pomodoro-chime-preview"
+                onClick={() => {
+                  unlockPomodoroAudio();
+                  playPomodoroChime('focus', settings.audioVolume);
+                }}
+                className={smallButtonClass}
+              >
+                <Volume2 size={14} />
+                <span>试听</span>
+              </button>
+              <Switch
+                id="drawer-pomodoro-sound-enabled"
+                testId="drawer-pomodoro-sound-enabled"
+                checked={settings.soundEnabled}
+                onChange={(soundEnabled) => {
+                  if (soundEnabled) unlockPomodoroAudio();
+                  setWidgetSettings({ pomodoro: { soundEnabled } });
+                }}
+              />
+            </div>
+          }
+        />
+
+        <SettingsBlock label="专注白噪音">
+          <SegmentedControl
+            value={settings.ambientSound}
+            options={AMBIENT_SOUND_OPTIONS}
+            onChange={(ambientSound) => {
+              if (ambientSound !== 'off') unlockPomodoroAudio();
+              setWidgetSettings({ pomodoro: { ambientSound } });
+            }}
+            testIdPrefix="drawer-pomodoro-ambient"
+            ariaLabel="专注白噪音"
+          />
+        </SettingsBlock>
+
+        <SettingsBlock
+          label="音量"
+          htmlFor="drawer-pomodoro-volume"
+          labelRight={`${settings.audioVolume}%`}
+        >
+          <input
+            id="drawer-pomodoro-volume"
+            data-testid="drawer-pomodoro-volume"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={settings.audioVolume}
+            onChange={(event) =>
+              setWidgetSettings({ pomodoro: { audioVolume: Number(event.target.value) } })
+            }
+            className="w-full accent-[var(--accent)]"
+          />
+        </SettingsBlock>
+      </SettingsSection>
     </div>
   );
 }
@@ -477,6 +548,7 @@ export function ProductivityDrawer() {
         aria-modal="true"
         aria-label="效率面板"
         data-testid="productivity-drawer"
+        data-overlay-surface
         className="flex h-full w-[440px] flex-col border-l border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)]"
       >
         <div className="mb-5 flex items-center justify-between">

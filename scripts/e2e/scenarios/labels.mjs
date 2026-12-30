@@ -74,7 +74,7 @@ export default async function labels(t) {
   await t.reload();
 
   const upload = async (file, count) => {
-    await t.page.locator('button[title="设置"]').click();
+    await t.page.locator('[data-testid="settings-trigger"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('local-file-input').setInputFiles(path.join(FIXTURES, file));
     await t.page.waitForFunction(
@@ -104,7 +104,7 @@ export default async function labels(t) {
   t.assert((await labelColor(t.page)) === 'rgb(24, 24, 27)', '雪景图标签应为深色 rgb(24,24,27)');
   await t.shot('labels-snow');
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-tab-appearance').click();
   await t.page.getByTestId('label-style-pill').click();
   await t.page.keyboard.press('Escape');

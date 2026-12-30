@@ -37,7 +37,7 @@ const makeState = (overrides = {}) => ({
 const readStored = (t) => t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]).state, LAYOUT_KEY);
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };
@@ -159,7 +159,7 @@ export default async function qaWidgetsSearch(t) {
   await engineMenu.waitFor({ state: 'visible' });
   const engineText = await engineMenu.innerText();
   t.log('ENGINE MENU', JSON.stringify(engineText));
-  for (const name of ['Google', 'Bing', 'Baidu', 'DuckDuckGo', '自定义']) {
+  for (const name of ['Google', 'Bing', 'Baidu', 'DuckDuckGo', '管理引擎']) {
     t.assert(engineText.includes(name), `引擎菜单缺少 ${name}`);
   }
   await t.page.getByTestId('search-engine-option-baidu').click();

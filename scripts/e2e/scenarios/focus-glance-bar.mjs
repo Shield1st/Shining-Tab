@@ -30,7 +30,7 @@ export default async function focusGlanceBar(t) {
   );
 
   // 2. Enable 画布专注条 in WidgetsTab (while dailyFocus & todos are empty), check HintText and 长休时长
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-focus-glance').waitFor({ state: 'visible' });

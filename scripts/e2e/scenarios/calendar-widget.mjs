@@ -73,6 +73,13 @@ async function assertNoOverflow(t, testId) {
 }
 
 export default async function calendarWidget(t) {
+  // 1. Seed a clean offline layout without calendar and verify default layout stays uncluttered
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1440, height: 900 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
+  });
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -81,12 +88,6 @@ export default async function calendarWidget(t) {
     }
   });
 
-  // 1. Seed a clean offline layout without calendar and verify default layout stays uncluttered
-  await t.clearAll();
-  await t.page.setViewportSize({ width: 1440, height: 900 });
-  await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
-  });
   await t.reload();
   await t.page.waitForSelector('.layout', { state: 'visible' });
 
@@ -227,7 +228,7 @@ export default async function calendarWidget(t) {
   t.assert((await t.page.getByTestId('calendar-today-button').count()) === 0, '回到本月后应隐藏「今天」按钮');
 
   // 5. Update calendar settings (week start -> 周日) and verify persistence across reload
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-calendar').waitFor({ state: 'visible' });

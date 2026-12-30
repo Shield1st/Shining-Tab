@@ -7,6 +7,7 @@ import {
   useLayoutStore,
 } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
+import * as pomodoroAudio from '../widgets/pomodoro/pomodoroAudio';
 import { usePomodoroTicker } from './usePomodoroTicker';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -297,5 +298,66 @@ describe('usePomodoroTicker', () => {
     });
     expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
     expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it('plays completion chime with configured volume when soundEnabled is true and stays silent when false', () => {
+    const chimeSpy = vi.spyOn(pomodoroAudio, 'playPomodoroChime').mockReturnValue(true);
+
+    resetStore({
+      widgets: {
+        ...initialLayoutState.widgets,
+        pomodoro: {
+          ...DEFAULT_POMODORO_SETTINGS,
+          soundEnabled: true,
+          audioVolume: 75,
+        },
+      },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        pomodoro: {
+          ...DEFAULT_PRODUCTIVITY_STATE.pomodoro,
+          phase: 'focus',
+          status: 'running',
+          remainingMs: 1_000,
+          endAt: BASE_TIME + 1_000,
+        },
+      },
+    });
+
+    const first = render(<TickerHarness />);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(chimeSpy).toHaveBeenCalledTimes(1);
+    expect(chimeSpy).toHaveBeenCalledWith('focus', 75);
+    first.unmount();
+
+    chimeSpy.mockClear();
+    resetStore({
+      widgets: {
+        ...initialLayoutState.widgets,
+        pomodoro: {
+          ...DEFAULT_POMODORO_SETTINGS,
+          soundEnabled: false,
+          audioVolume: 75,
+        },
+      },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        pomodoro: {
+          ...DEFAULT_PRODUCTIVITY_STATE.pomodoro,
+          phase: 'shortBreak',
+          status: 'running',
+          remainingMs: 1_000,
+          endAt: Date.now() + 1_000,
+        },
+      },
+    });
+
+    render(<TickerHarness />);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(chimeSpy).not.toHaveBeenCalled();
   });
 });

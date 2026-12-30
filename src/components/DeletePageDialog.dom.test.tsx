@@ -54,6 +54,9 @@ describe('DeletePageDialog', () => {
     expect(screen.getByText('此操作无法撤销。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '删除' })).toBeTruthy();
+    const closeButton = screen.getByRole('button', { name: '关闭' }) as HTMLButtonElement;
+    expect(closeButton.type).toBe('button');
+    expect(closeButton.getAttribute('title')).toBe('关闭');
   });
 
   it('displays custom workspace name and icon when deleting a named page', () => {

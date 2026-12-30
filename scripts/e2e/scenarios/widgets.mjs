@@ -282,7 +282,7 @@ export default async function widgets(t) {
   await t.page.keyboard.press('Escape');
 
   // WE-04: 城市搜索
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('weather-city-input').fill('杭州');

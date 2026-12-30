@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Globe2, MapPin, Plus, X } from 'lucide-react';
+import { Check, Globe2, MapPin, Plus, Volume2, X } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
   MAX_CLOCK_CUSTOM_MOTTO_LENGTH,
@@ -9,6 +9,11 @@ import {
 } from '../../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedJson } from '../../utils/fetchResilience';
 import { searchCuratedCities, type CuratedWorldCity } from '../../widgets/world-clock/cities';
+import {
+  AMBIENT_SOUND_OPTIONS,
+  playPomodoroChime,
+  unlockPomodoroAudio,
+} from '../../widgets/pomodoro/pomodoroAudio';
 import { HintText } from './ui/HintText';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SettingsBlock } from './ui/SettingsBlock';
@@ -16,7 +21,7 @@ import { SettingsCard } from './ui/SettingsCard';
 import { SettingsRow } from './ui/SettingsRow';
 import { SettingsSection } from './ui/SettingsSection';
 import { Switch } from './ui/Switch';
-import { inputClass } from './ui/styles';
+import { inputClass, smallButtonClass } from './ui/styles';
 
 const FOCUS_DURATION_OPTIONS = [
   { id: '15', name: '15 分钟' },
@@ -134,30 +139,28 @@ function CitySearch() {
             <span className="truncate">当前：{weather.city?.name ?? '未选择'}</span>
           </span>
         }
-        hint={loading ? '搜索中…' : undefined}
+        hint={loading ? '搜索中…' : failed ? '搜索失败，请重试' : undefined}
+        hintTone={loading ? undefined : failed ? 'warning' : undefined}
         footer={
-          <>
-            {failed && <HintText tone="warning">搜索失败，请重试</HintText>}
-            {results.length > 0 && (
-              <div className="max-h-56 space-y-1 overflow-y-auto">
-                {results.map((result, index) => (
-                  <button
-                    key={`${result.name}-${result.latitude}-${result.longitude}`}
-                    type="button"
-                    data-testid={`weather-city-result-${index}`}
-                    onClick={() => selectCity(result)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-zinc-700 transition-colors hover:bg-white dark:text-zinc-200 dark:hover:bg-white/10"
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {[result.name, result.admin1, result.country].filter(Boolean).join(' · ')}
-                    </span>
-                    {weather.city?.latitude === result.latitude &&
-                      weather.city.longitude === result.longitude && <Check size={14} />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
+          results.length > 0 ? (
+            <div className="max-h-56 space-y-1 overflow-y-auto">
+              {results.map((result, index) => (
+                <button
+                  key={`${result.name}-${result.latitude}-${result.longitude}`}
+                  type="button"
+                  data-testid={`weather-city-result-${index}`}
+                  onClick={() => selectCity(result)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-zinc-700 transition-colors hover:bg-white dark:text-zinc-200 dark:hover:bg-white/10"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {[result.name, result.admin1, result.country].filter(Boolean).join(' · ')}
+                  </span>
+                  {weather.city?.latitude === result.latitude &&
+                    weather.city.longitude === result.longitude && <Check size={14} />}
+                </button>
+              ))}
+            </div>
+          ) : undefined
         }
       >
         <input
@@ -505,6 +508,69 @@ export function WidgetsTab() {
             />
           }
         />
+
+        <SettingsRow
+          label="阶段结束提示音"
+          htmlFor="pomodoro-sound-enabled"
+          control={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="settings-pomodoro-chime-preview"
+                onClick={() => {
+                  unlockPomodoroAudio();
+                  playPomodoroChime('focus', pomodoro.audioVolume);
+                }}
+                className={smallButtonClass}
+              >
+                <Volume2 size={14} />
+                <span>试听</span>
+              </button>
+              <Switch
+                id="pomodoro-sound-enabled"
+                testId="pomodoro-sound-enabled"
+                checked={pomodoro.soundEnabled}
+                onChange={(soundEnabled) => {
+                  if (soundEnabled) unlockPomodoroAudio();
+                  setWidgetSettings({ pomodoro: { soundEnabled } });
+                }}
+              />
+            </div>
+          }
+        />
+
+        <SettingsBlock label="专注白噪音">
+          <SegmentedControl
+            value={pomodoro.ambientSound}
+            options={AMBIENT_SOUND_OPTIONS}
+            onChange={(ambientSound) => {
+              if (ambientSound !== 'off') unlockPomodoroAudio();
+              setWidgetSettings({ pomodoro: { ambientSound } });
+            }}
+            testIdPrefix="pomodoro-ambient"
+            ariaLabel="专注白噪音"
+          />
+        </SettingsBlock>
+
+        <SettingsBlock
+          label="音量"
+          htmlFor="pomodoro-audio-volume"
+          labelRight={`${pomodoro.audioVolume}%`}
+        >
+          <input
+            id="pomodoro-audio-volume"
+            data-testid="pomodoro-audio-volume"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={pomodoro.audioVolume}
+            onChange={(event) =>
+              setWidgetSettings({ pomodoro: { audioVolume: Number(event.target.value) } })
+            }
+            className="w-full accent-[var(--accent)]"
+          />
+        </SettingsBlock>
       </SettingsSection>
 
       <SettingsSection title="画布专注" testId="settings-section-focus-glance">

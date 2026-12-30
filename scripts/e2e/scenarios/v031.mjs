@@ -96,7 +96,7 @@ const openSearchAppearance = async (t) => {
 };
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };
@@ -191,7 +191,7 @@ export default async function v031(t) {
     }),
     4,
   );
-  const migrated = await waitStored(t, (stored) => stored.version === 5, 'v5 迁移');
+  const migrated = await waitStored(t, (stored) => stored.version === 6, 'v6 迁移');
   const migratedSearch = migrated.state.pages[0].find((item) => item.i === 'search');
   t.assert(migratedSearch?.x === 5 && migratedSearch?.w === 6, `v4 搜索应平移到 x=5 w=6，实际 ${JSON.stringify(migratedSearch)}`);
   t.assert(migratedSearch?.data?.variant === 'short', `v4 搜索宽度 6 应推断为 short，实际 ${JSON.stringify(migratedSearch?.data)}`);

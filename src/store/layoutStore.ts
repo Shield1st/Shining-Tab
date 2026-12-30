@@ -20,6 +20,7 @@ import {
   type PageIcon,
   type PageMeta,
   type PageSwitcherPosition,
+  type PomodoroAmbientSound,
   type PomodoroPhase,
   type PomodoroSettings,
   type PomodoroState,
@@ -67,6 +68,7 @@ export type {
   PageIcon,
   PageMeta,
   PageSwitcherPosition,
+  PomodoroAmbientSound,
   PomodoroPhase,
   PomodoroSettings,
   PomodoroState,
@@ -125,6 +127,7 @@ export type WidgetType =
   | 'search'
   | 'weather'
   | 'calendar'
+  | 'time-progress'
   | 'todo'
   | 'note'
   | 'pomodoro'
@@ -180,6 +183,7 @@ interface LayoutState {
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
   isCommandPaletteOpen: boolean;
+  isShortcutHelpOpen: boolean;
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
@@ -208,6 +212,8 @@ interface LayoutState {
   toggleAddShortcut: () => void;
   setCommandPaletteOpen: (isOpen: boolean) => void;
   toggleCommandPalette: () => void;
+  setShortcutHelpOpen: (isOpen: boolean) => void;
+  toggleShortcutHelp: () => void;
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
@@ -393,6 +399,8 @@ function getItemLabel(item: LayoutItem): string {
       return '天气';
     case 'calendar':
       return '日历';
+    case 'time-progress':
+      return '时间进度';
     case 'todo':
       return '待办清单';
     case 'note':
@@ -530,6 +538,7 @@ export const useLayoutStore = create<LayoutState>()(
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
+      isShortcutHelpOpen: false,
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
@@ -651,6 +660,7 @@ export const useLayoutStore = create<LayoutState>()(
           isOpen
             ? {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               }
@@ -666,6 +676,33 @@ export const useLayoutStore = create<LayoutState>()(
             ? { isCommandPaletteOpen: false }
             : {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              },
+        ),
+      setShortcutHelpOpen: (isOpen) =>
+        set((state) =>
+          isOpen
+            ? {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              }
+            : {
+                isShortcutHelpOpen: false,
+                openFolderId: state.openFolderId,
+                contextMenuTarget: state.contextMenuTarget,
+              },
+        ),
+      toggleShortcutHelp: () =>
+        set((state) =>
+          state.isShortcutHelpOpen
+            ? { isShortcutHelpOpen: false }
+            : {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               },

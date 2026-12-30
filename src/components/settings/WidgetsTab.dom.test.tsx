@@ -178,4 +178,39 @@ describe('WidgetsTab CitySearch', () => {
     fireEvent.change(mottoInput, { target: { value: '' } });
     expect(useLayoutStore.getState().widgets.clock.customMotto).toBe('');
   });
+
+  it('omits empty footer wrapper in CitySearch when idle and renders failure via SettingsBlock warning hint', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('network down'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WidgetsTab />);
+    const weatherSection = screen.getByTestId('settings-section-weather');
+    const block = weatherSection.querySelector('[data-settings-block]') as HTMLElement;
+    expect(block).toBeTruthy();
+
+    // Idle: no hint and no empty footer mt-1.5 wrapper
+    expect(block.querySelector('[data-settings-hint]')).toBeNull();
+    expect(block.querySelector('.mt-1\\.5')).toBeNull();
+
+    const input = screen.getByTestId('weather-city-input');
+    fireEvent.change(input, { target: { value: '杭州' } });
+    expect(screen.getByText('搜索中…')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    const failureHint = block.querySelector('[data-settings-hint]');
+    expect(failureHint?.textContent).toBe('搜索失败，请重试');
+    expect(failureHint?.className).toContain('text-amber-600');
+    // Still no empty footer wrapper when results.length === 0
+    expect(block.querySelectorAll(':scope > div.mt-1\\.5')).toHaveLength(0);
+
+    // Typing again shows loading immediately instead of stale failure
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => undefined));
+    fireEvent.change(input, { target: { value: '上海' } });
+    expect(screen.getByText('搜索中…')).toBeTruthy();
+    expect(screen.queryByText('搜索失败，请重试')).toBeNull();
+  });
 });

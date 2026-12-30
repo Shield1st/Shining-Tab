@@ -30,7 +30,7 @@ function resetStores(overrides: Partial<ReturnType<typeof useLayoutStore.getStat
       currentPage: 0,
       general: {
         searchEngine: 'google',
-        customSearchTemplate: '',
+        activeCustomEngineId: null,
         customSearchEngines: [],
         openInNewTab: false,
       },
@@ -296,7 +296,7 @@ describe('CommandPalette', () => {
 
   it('dismisses on Esc and restores focus to the previously focused element', () => {
     render(<App />);
-    const settingsButton = screen.getByTitle('设置');
+    const settingsButton = screen.getByTestId('settings-trigger');
     settingsButton.focus();
     expect(document.activeElement).toBe(settingsButton);
 
@@ -466,11 +466,11 @@ describe('CommandPalette', () => {
     expect(toggleFavoriteSpy).toHaveBeenCalledWith('bing-1', true);
   });
 
-  it('routes inline prefix queries to built-in and custom engines with badge display without mutating general.searchEngine', () => {
+  it('routes explicit ! prefix queries to built-in and custom engines, resolves default custom engines, and never hijacks bare prefixes', () => {
     resetStores({
       general: {
         searchEngine: 'google',
-        customSearchTemplate: '',
+        activeCustomEngineId: null,
         customSearchEngines: [
           {
             id: 'bili',
@@ -487,7 +487,16 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
     const input = screen.getByTestId('command-palette-input');
-    fireEvent.change(input, { target: { value: 'bili 教程' } });
+
+    // Bare "b test" searches on default engine intact (no hijacking)
+    fireEvent.change(input, { target: { value: 'b test' } });
+    expect(screen.getByTestId('palette-item-web-fallback').textContent).toContain(
+      '使用 Google 搜索「b test」',
+    );
+    expect(screen.queryByTestId('palette-engine-badge')).toBeNull();
+
+    // Explicit !bili prefix routes to Bilibili
+    fireEvent.change(input, { target: { value: '!bili 教程' } });
 
     const fallbackItem = screen.getByTestId('palette-item-web-fallback');
     expect(fallbackItem.textContent).toContain('使用 Bilibili 搜索「教程」');
@@ -518,6 +527,27 @@ describe('CommandPalette', () => {
       'noopener,noreferrer',
     );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
+
+    // Custom engine selected as default resolves its name and template URL
+    act(() => {
+      useLayoutStore.getState().setGeneralConfig({
+        searchEngine: 'custom',
+        activeCustomEngineId: 'bili',
+      });
+    });
+    openSpy.mockClear();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input3 = screen.getByTestId('command-palette-input');
+    fireEvent.change(input3, { target: { value: '前端教程' } });
+    expect(screen.getByTestId('palette-item-web-fallback').textContent).toContain(
+      '使用 Bilibili 搜索「前端教程」',
+    );
+    fireEvent.keyDown(input3, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://search.bilibili.com/all?keyword=%E5%89%8D%E7%AB%AF%E6%95%99%E7%A8%8B',
+      '_self',
+      'noopener,noreferrer',
+    );
   });
 
   it('opens from the top-right toolbar trigger with platform-aware tooltip and renders Simplified Chinese placeholder', () => {

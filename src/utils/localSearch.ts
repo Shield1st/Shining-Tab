@@ -1,6 +1,12 @@
-import type { LayoutItem, ShortcutIconMode } from '../store/layoutStore';
+import type { LayoutItem, PomodoroPhase, ShortcutIconMode } from '../store/layoutStore';
+import type { PomodoroStatus } from '../store/migrations';
 import type { SettingsTab } from '../components/settings/navigation';
+import type { ProductivityTab } from '../components/productivityNavigation';
 import type { WallpaperSourceId } from '../wallpaper/types';
+
+const MAX_PAGES = 5;
+
+export type SwitchPageCommandId = `switch-page:${number}`;
 
 export type WorkspaceCommandId =
   | 'toggle-edit-mode'
@@ -9,8 +15,18 @@ export type WorkspaceCommandId =
   | 'open-settings-widgets'
   | 'open-settings-search'
   | 'open-settings-data'
+  | 'open-productivity-todo'
+  | 'open-productivity-notes'
+  | 'open-productivity-pomodoro'
+  | 'pomodoro-toggle'
+  | 'pomodoro-reset'
+  | 'pomodoro-skip'
+  | SwitchPageCommandId
+  | 'add-page'
   | 'wallpaper-next'
   | 'wallpaper-previous'
+  | 'wallpaper-toggle-pause'
+  | 'wallpaper-toggle-favorite'
   | 'add-shortcut';
 
 export interface ShortcutSearchItem {
@@ -48,6 +64,17 @@ export interface CommandSearchItem {
   subtitle: string;
   keywords: readonly string[];
   settingsTab?: SettingsTab;
+  productivityTab?: ProductivityTab;
+  pageIndex?: number;
+}
+
+export interface QuickCaptureItem {
+  kind: 'quick-capture';
+  id: 'quick-capture:todo' | 'quick-capture:focus';
+  captureType: 'todo' | 'focus';
+  text: string;
+  title: string;
+  subtitle: string;
 }
 
 export type LocalSearchItem = ShortcutSearchItem | FolderSearchItem | CommandSearchItem;
@@ -58,10 +85,58 @@ export interface LocalSearchResults {
   commands: CommandSearchItem[];
 }
 
-export interface LocalSearchOptions {
-  pages: LayoutItem[][];
+export interface WorkspaceCommandOptions {
   isEditMode: boolean;
   wallpaperSource: WallpaperSourceId;
+  pageCount?: number;
+  currentPage?: number;
+  pomodoroStatus?: PomodoroStatus;
+  pomodoroPhase?: PomodoroPhase;
+  wallpaperPaused?: boolean;
+  wallpaperFavorite?: boolean;
+  hasCurrentWallpaper?: boolean;
+}
+
+export interface LocalSearchOptions extends Omit<WorkspaceCommandOptions, 'pageCount'> {
+  pages: LayoutItem[][];
+}
+
+const TODO_PREFIX_PATTERN = /^(?:todo|待办)\s+(.+)$/i;
+const FOCUS_PREFIX_PATTERN = /^(?:focus|专注)\s+(.+)$/i;
+
+export function parseQuickCapture(query: string): QuickCaptureItem | null {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  const todoMatch = TODO_PREFIX_PATTERN.exec(trimmed);
+  if (todoMatch) {
+    const text = todoMatch[1].trim();
+    if (!text) return null;
+    return {
+      kind: 'quick-capture',
+      id: 'quick-capture:todo',
+      captureType: 'todo',
+      text,
+      title: `添加待办「${text}」`,
+      subtitle: '快速记录到效率面板的待办清单',
+    };
+  }
+
+  const focusMatch = FOCUS_PREFIX_PATTERN.exec(trimmed);
+  if (focusMatch) {
+    const text = focusMatch[1].trim();
+    if (!text) return null;
+    return {
+      kind: 'quick-capture',
+      id: 'quick-capture:focus',
+      captureType: 'focus',
+      text,
+      title: `设为今日专注「${text}」`,
+      subtitle: '更新今天最重要的一件事',
+    };
+  }
+
+  return null;
 }
 
 export function extractHostname(url: string): string {
@@ -148,13 +223,92 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
   return { shortcuts, folders };
 }
 
-export function getWorkspaceCommands(options: {
-  isEditMode: boolean;
-  wallpaperSource: WallpaperSourceId;
-}): CommandSearchItem[] {
-  const { isEditMode, wallpaperSource } = options;
+function getPomodoroPhaseName(phase: PomodoroPhase): string {
+  switch (phase) {
+    case 'focus':
+      return '专注';
+    case 'shortBreak':
+      return '短休';
+    case 'longBreak':
+      return '长休';
+  }
+}
+
+export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandSearchItem[] {
+  const {
+    isEditMode,
+    wallpaperSource,
+    pageCount = 1,
+    currentPage = 0,
+    pomodoroStatus = 'idle',
+    pomodoroPhase = 'focus',
+    wallpaperPaused = false,
+    wallpaperFavorite = false,
+    hasCurrentWallpaper = false,
+  } = options;
+
+  const phaseLabel = getPomodoroPhaseName(pomodoroPhase);
+  const isPomodoroRunning = pomodoroStatus === 'running';
+  const isPomodoroPaused = pomodoroStatus === 'paused';
 
   const commands: CommandSearchItem[] = [
+    {
+      kind: 'command',
+      id: 'command:open-productivity-todo',
+      commandId: 'open-productivity-todo',
+      title: '打开待办清单',
+      subtitle: '效率面板 · 待办与今日专注',
+      keywords: ['待办', '任务', '今日专注', '效率', 'todo', 'task', 'focus', 'productivity'],
+      productivityTab: 'todo',
+    },
+    {
+      kind: 'command',
+      id: 'command:open-productivity-notes',
+      commandId: 'open-productivity-notes',
+      title: '打开随手便签',
+      subtitle: '效率面板 · 便签与清单',
+      keywords: ['便签', '笔记', '备忘', '效率', 'notes', 'memo', 'productivity'],
+      productivityTab: 'notes',
+    },
+    {
+      kind: 'command',
+      id: 'command:open-productivity-pomodoro',
+      commandId: 'open-productivity-pomodoro',
+      title: '打开番茄钟',
+      subtitle: '效率面板 · 专注计时',
+      keywords: ['番茄', '番茄钟', '专注', '计时', '效率', 'pomodoro', 'timer', 'focus', 'productivity'],
+      productivityTab: 'pomodoro',
+    },
+    {
+      kind: 'command',
+      id: 'command:pomodoro-toggle',
+      commandId: 'pomodoro-toggle',
+      title: isPomodoroRunning ? '暂停番茄钟' : isPomodoroPaused ? '继续番茄钟' : '开始番茄钟',
+      subtitle: isPomodoroRunning
+        ? `暂停当前${phaseLabel}计时`
+        : isPomodoroPaused
+          ? `继续当前${phaseLabel}计时`
+          : `开始${phaseLabel}计时`,
+      keywords: isPomodoroRunning
+        ? ['暂停', '番茄', '番茄钟', '专注', '计时', 'pause', 'pomodoro', 'timer']
+        : ['开始', '继续', '启动', '番茄', '番茄钟', '专注', '计时', 'start', 'resume', 'pomodoro', 'timer'],
+    },
+    {
+      kind: 'command',
+      id: 'command:pomodoro-reset',
+      commandId: 'pomodoro-reset',
+      title: '重置番茄钟',
+      subtitle: `重置当前${phaseLabel}阶段计时`,
+      keywords: ['重置', '番茄', '番茄钟', '计时', 'reset', 'pomodoro', 'timer'],
+    },
+    {
+      kind: 'command',
+      id: 'command:pomodoro-skip',
+      commandId: 'pomodoro-skip',
+      title: '跳过当前番茄阶段',
+      subtitle: '切换到下一专注或休息阶段',
+      keywords: ['跳过', '下一阶段', '番茄', '番茄钟', '休息', 'skip', 'next', 'pomodoro'],
+    },
     {
       kind: 'command',
       id: 'command:toggle-edit-mode',
@@ -218,6 +372,42 @@ export function getWorkspaceCommands(options: {
     },
   ];
 
+  const normalizedPageCount = Math.max(0, Math.floor(pageCount));
+  for (let pageIndex = 0; pageIndex < normalizedPageCount; pageIndex += 1) {
+    if (pageIndex === currentPage) continue;
+    const pageNumber = pageIndex + 1;
+    commands.push({
+      kind: 'command',
+      id: `command:switch-page:${pageIndex}`,
+      commandId: `switch-page:${pageIndex}`,
+      title: `切换到第 ${pageNumber} 页`,
+      subtitle: `跳转到第 ${pageNumber} 页桌面`,
+      keywords: [
+        '页面',
+        '切页',
+        '切换页面',
+        `第${pageNumber}页`,
+        `第 ${pageNumber} 页`,
+        `page ${pageNumber}`,
+        `page${pageNumber}`,
+        'switch',
+        'page',
+      ],
+      pageIndex,
+    });
+  }
+
+  if (normalizedPageCount < MAX_PAGES) {
+    commands.push({
+      kind: 'command',
+      id: 'command:add-page',
+      commandId: 'add-page',
+      title: '新建空白页',
+      subtitle: `新增第 ${normalizedPageCount + 1} 页桌面（最多 ${MAX_PAGES} 页）`,
+      keywords: ['新建', '新增', '空白页', '添加页面', '页面', 'add page', 'new page', 'page'],
+    });
+  }
+
   if (wallpaperSource !== 'color') {
     commands.push(
       {
@@ -237,6 +427,47 @@ export function getWorkspaceCommands(options: {
         keywords: ['壁纸', '上一张', '返回', 'previous', 'prev', 'wallpaper'],
       },
     );
+
+    if (hasCurrentWallpaper) {
+      commands.push(
+        {
+          kind: 'command',
+          id: 'command:wallpaper-toggle-pause',
+          commandId: 'wallpaper-toggle-pause',
+          title: wallpaperPaused ? '取消固定壁纸' : '固定当前壁纸',
+          subtitle: wallpaperPaused ? '恢复壁纸自动更换' : '暂停自动更换，锁定当前壁纸',
+          keywords: [
+            '壁纸',
+            '固定',
+            '锁定',
+            '暂停',
+            '取消固定',
+            '自动更换',
+            'lock',
+            'pause',
+            'pin',
+            'wallpaper',
+          ],
+        },
+        {
+          kind: 'command',
+          id: 'command:wallpaper-toggle-favorite',
+          commandId: 'wallpaper-toggle-favorite',
+          title: wallpaperFavorite ? '取消收藏壁纸' : '收藏当前壁纸',
+          subtitle: wallpaperFavorite ? '从我的壁纸收藏中移除' : '将当前壁纸加入我的收藏',
+          keywords: [
+            '壁纸',
+            '收藏',
+            '喜欢',
+            '取消收藏',
+            'favorite',
+            'like',
+            'heart',
+            'wallpaper',
+          ],
+        },
+      );
+    }
   }
 
   return commands;
@@ -325,6 +556,13 @@ export function searchLocalItems(query: string, options: LocalSearchOptions): Lo
   const commands = getWorkspaceCommands({
     isEditMode: options.isEditMode,
     wallpaperSource: options.wallpaperSource,
+    pageCount: options.pages.length,
+    currentPage: options.currentPage,
+    pomodoroStatus: options.pomodoroStatus,
+    pomodoroPhase: options.pomodoroPhase,
+    wallpaperPaused: options.wallpaperPaused,
+    wallpaperFavorite: options.wallpaperFavorite,
+    hasCurrentWallpaper: options.hasCurrentWallpaper,
   });
 
   const normalizedQuery = query.trim().toLowerCase();

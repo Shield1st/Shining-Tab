@@ -4,6 +4,8 @@ import { cleanup, render } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { ShortcutWidget } from '../widgets/ShortcutWidget';
 import { ShortcutGlyph } from './ShortcutGlyph';
+import { ShortcutIcon } from './ShortcutIcon';
+import { FolderPreviewGrid } from './FolderPreviewGrid';
 
 const initialLayoutState = useLayoutStore.getState();
 
@@ -106,5 +108,71 @@ describe('ShortcutGlyph label height and flex-shrink protection', () => {
     expect(label).not.toBeNull();
     expect(label.classList.contains('shining-label')).toBe(true);
     expect(label.classList.contains('shrink-0')).toBe(true);
+  });
+
+  it('renders custom text badges with clamped characters, dynamic scaling, and preset background', () => {
+    const { container } = render(
+      <ShortcutIcon
+        title="Build Pipeline"
+        url="https://ci.example.com"
+        iconMode="text"
+        iconText="CI/CD"
+        iconBgColor="emerald"
+      />,
+    );
+
+    const badge = container.querySelector('[data-icon-mode="text"]') as HTMLElement;
+    expect(badge).not.toBeNull();
+    expect(badge.textContent).toBe('CI/C');
+    expect(badge.className).toContain('from-emerald-400');
+    expect(badge.querySelector('span')?.className).toContain('text-[0.54em]');
+  });
+
+  it('renders emoji mode with glass backdrop by default or preset tint when selected', () => {
+    const glassRender = render(
+      <ShortcutIcon title="Reading" iconMode="emoji" iconEmoji="📚" />,
+    );
+    const glassEmoji = glassRender.container.querySelector('[data-icon-mode="emoji"]') as HTMLElement;
+    expect(glassEmoji).not.toBeNull();
+    expect(glassEmoji.textContent).toBe('📚');
+    expect(glassEmoji.className).toContain('backdrop-blur-md');
+
+    const tintedRender = render(
+      <ShortcutIcon title="Reading" iconMode="emoji" iconEmoji="🚀" iconBgColor="rose" />,
+    );
+    const tintedEmoji = tintedRender.container.querySelector('[data-icon-mode="emoji"]') as HTMLElement;
+    expect(tintedEmoji.className).toContain('from-rose-400');
+  });
+
+  it('keeps legacy letter mode rendering identically and forwards custom icons in FolderPreviewGrid', () => {
+    const letterRender = render(
+      <ShortcutIcon title="GitHub" iconMode="letter" />,
+    );
+    expect(letterRender.container.textContent).toBe('G');
+    expect(letterRender.container.querySelector('[data-icon-mode]')).toBeNull();
+
+    const previewRender = render(
+      <FolderPreviewGrid
+        items={[
+          {
+            id: 's1',
+            title: 'Build',
+            url: 'https://ci.example.com',
+            iconMode: 'text',
+            iconText: 'CI',
+            iconBgColor: 'indigo',
+          },
+          {
+            id: 's2',
+            title: 'Books',
+            url: 'https://books.example.com',
+            iconMode: 'emoji',
+            iconEmoji: '📚',
+          },
+        ]}
+      />,
+    );
+    expect(previewRender.container.querySelector('[data-icon-mode="text"]')?.textContent).toBe('CI');
+    expect(previewRender.container.querySelector('[data-icon-mode="emoji"]')?.textContent).toBe('📚');
   });
 });

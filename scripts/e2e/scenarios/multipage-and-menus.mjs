@@ -363,18 +363,18 @@ export default async function multipageAndMenus(t) {
     );
   };
 
-  // 4a. Switch to letter mode (使用首字母)
+  // 4a. Switch to text badge mode (文字徽标)
   await openEditForGridShortcut(normId);
-  await shortcutModal.getByRole('button', { name: '使用首字母' }).click();
+  await shortcutModal.getByRole('tab', { name: '文字徽标' }).click();
   await shortcutModal.getByRole('button', { name: '保存修改' }).click();
   await shortcutModal.waitFor({ state: 'hidden' });
   await waitForStoredState(t.page, (state) => {
     const item = state.pages[0].find((entry) => entry.i === normId);
-    return item?.data?.iconMode === 'letter' && !item?.data?.base64Icon;
+    return item?.data?.iconMode === 'text' && !item?.data?.base64Icon;
   });
   t.assert(
     (await t.page.locator(`[data-widget-id="${normId}"] img`).count()) === 0,
-    '首字母模式下快捷方式不应渲染 img',
+    '文字徽标模式下快捷方式不应渲染 img',
   );
 
   // 4b. Upload custom PNG via hidden file input
@@ -402,6 +402,7 @@ export default async function multipageAndMenus(t) {
   // 4c. Refetch icon (重新抓取图标) against mocked t.route response
   await openEditForGridShortcut(normId);
   const requestsBeforeRefetch = faviconRequests;
+  await shortcutModal.getByRole('tab', { name: '自动图标' }).click();
   await shortcutModal.getByRole('button', { name: '重新抓取图标' }).click();
   await t.page.waitForFunction(
     () => {

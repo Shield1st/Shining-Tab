@@ -302,6 +302,17 @@ export default async function widgets(t) {
   await seed(t, makeState({ pages: [searchPages], iconSize: 'lg', colorId: 'midnight' }));
   await t.page.getByTestId('search-engine-button').click();
   await t.page.getByTestId('search-engine-menu').waitFor({ state: 'visible' });
+  // Regression guard: transparent widgets must never create a CSS filter layer on hover
+  // (which causes GPU backdrop-filter compositing seams across the search pill).
+  const searchAncestorFilter = await t.page.evaluate(() => {
+    const sw = document.querySelector('[data-testid="search-widget"]');
+    const container = sw?.parentElement?.parentElement;
+    return container ? getComputedStyle(container).filter : null;
+  });
+  t.assert(
+    searchAncestorFilter === 'none',
+    `SE-01 透明搜索组件 hover 不应触发 CSS filter（会导致毛玻璃分色线），实际 ${searchAncestorFilter}`,
+  );
   await t.page.mouse.move(4, 4);
   await shotSearchArea(t, 'search-engine-menu');
   await t.page.getByTestId('search-engine-option-baidu').click();

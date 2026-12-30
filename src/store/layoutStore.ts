@@ -79,7 +79,7 @@ export type {
   WorkspaceIconId,
 };
 
-export type ShortcutIconMode = 'auto' | 'letter' | 'manual';
+export type ShortcutIconMode = 'auto' | 'letter' | 'text' | 'emoji' | 'manual';
 
 /** Settings that select a library; changing any of them cancels "固定这张" (DESIGN §13.6). */
 const GALLERY_KEYS = [
@@ -100,6 +100,9 @@ export interface FolderShortcutItem {
   iconUrl?: string;
   base64Icon?: string;
   iconMode?: ShortcutIconMode;
+  iconText?: string;
+  iconBgColor?: string;
+  iconEmoji?: string;
 }
 
 export interface LayoutItemData {
@@ -109,11 +112,14 @@ export interface LayoutItemData {
   iconUrl?: string;
   base64Icon?: string;
   iconMode?: ShortcutIconMode;
+  iconText?: string;
+  iconBgColor?: string;
+  iconEmoji?: string;
   items?: FolderShortcutItem[];
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'search' | 'weather' | 'shortcut' | 'folder' | string;
+export type WidgetType = 'clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
 
 export interface LayoutItem {
   i: string;
@@ -143,6 +149,8 @@ export type ContextMenuTarget =
       folderId: string;
       shortcutId: string;
     };
+
+export type ShortcutMoveSource = ContextMenuTarget;
 
 interface FolderShortcutEditTarget {
   folderId: string;
@@ -194,7 +202,8 @@ interface LayoutState {
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   setOpenFolderId: (id: string | null) => void;
   setDraggingFolderShortcut: (dragState: FolderShortcutDragState | null) => void;
-  addItem: (item: LayoutItem) => boolean;
+  addItem: (item: LayoutItem, targetPageIndex?: number) => boolean;
+  addShortcutToFolder: (folderId: string, shortcut: FolderShortcutItem) => boolean;
   editItem: (id: string, data: Partial<LayoutItemData>) => void;
   updateFolderShortcut: (
     folderId: string,
@@ -210,6 +219,8 @@ interface LayoutState {
     shortcutId: string,
     desiredPosition?: { x: number; y: number },
   ) => void;
+  moveShortcutToPage: (source: ShortcutMoveSource, targetPageIndex: number) => boolean;
+  moveShortcutToFolder: (source: ShortcutMoveSource, targetFolderId: string) => boolean;
 
   setCurrentPage: (page: number) => void;
   addPage: () => void;
@@ -226,6 +237,7 @@ interface LayoutState {
     clock?: Partial<WidgetSettings['clock']>;
     weather?: Partial<WidgetSettings['weather']>;
     search?: Partial<WidgetSettings['search']>;
+    calendar?: Partial<WidgetSettings['calendar']>;
     pomodoro?: Partial<WidgetSettings['pomodoro']>;
     showFocusGlance?: boolean;
   }) => void;
@@ -267,6 +279,9 @@ function createFolderShortcutItem(item: LayoutItem): FolderShortcutItem | null {
     iconUrl: item.data?.iconUrl,
     base64Icon: item.data?.base64Icon,
     iconMode: item.data?.iconMode,
+    iconText: item.data?.iconText,
+    iconBgColor: item.data?.iconBgColor,
+    iconEmoji: item.data?.iconEmoji,
   };
 }
 
@@ -291,6 +306,9 @@ function createShortcutLayoutItem(
       iconUrl: shortcut.iconUrl,
       base64Icon: shortcut.base64Icon,
       iconMode: shortcut.iconMode,
+      iconText: shortcut.iconText,
+      iconBgColor: shortcut.iconBgColor,
+      iconEmoji: shortcut.iconEmoji,
     },
   };
 }
@@ -355,6 +373,8 @@ function getItemLabel(item: LayoutItem): string {
       return '搜索栏';
     case 'weather':
       return '天气';
+    case 'calendar':
+      return '日历';
     case 'folder':
       return '文件夹';
     case 'shortcut':
@@ -473,6 +493,7 @@ export const useLayoutStore = create<LayoutState>()(
         clock: { ...DEFAULT_WIDGET_SETTINGS.clock },
         weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
+        calendar: { ...DEFAULT_WIDGET_SETTINGS.calendar },
         pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
         showFocusGlance: DEFAULT_WIDGET_SETTINGS.showFocusGlance,
       },
@@ -602,25 +623,60 @@ export const useLayoutStore = create<LayoutState>()(
       setOpenFolderId: (id) => set({ openFolderId: id }),
       setDraggingFolderShortcut: (dragState) => set({ draggingFolderShortcut: dragState }),
 
-      addItem: (item) => {
+      addItem: (item, targetPageIndex) => {
         const { pages, currentPage } = get();
+        const pageIndex = targetPageIndex ?? currentPage;
+        if (pageIndex < 0 || pageIndex >= pages.length) {
+          return false;
+        }
         const desired =
           Number.isFinite(item.x) && Number.isFinite(item.y)
             ? { x: item.x, y: item.y }
             : undefined;
-        const position = placeNewItem(pages, currentPage, item.w, item.h, desired);
+        const position = placeNewItem(pages, pageIndex, item.w, item.h, desired);
 
         if (!position) {
-          toast('当前页已满，请新建页面', { tone: 'error' });
+          toast(
+            targetPageIndex !== undefined && targetPageIndex !== currentPage
+              ? '目标页面空间不足'
+              : '当前页已满，请新建页面',
+            { tone: 'error' },
+          );
           return false;
         }
 
         const newPages = pages.map((page) => [...page]);
-        newPages[currentPage] = [
-          ...(newPages[currentPage] ?? []),
+        newPages[pageIndex] = [
+          ...(newPages[pageIndex] ?? []),
           { ...item, ...position, pinned: false },
         ];
         set({ pages: newPages });
+        return true;
+      },
+
+      addShortcutToFolder: (folderId, shortcut) => {
+        const { pages } = get();
+        const folderLocation = findItemLocation(pages, folderId);
+        if (!folderLocation || folderLocation.item.type !== 'folder') {
+          return false;
+        }
+
+        const nextPages = pages.map((page, pageIndex) =>
+          pageIndex !== folderLocation.pageIndex
+            ? page
+            : page.map((item) =>
+                item.i === folderId
+                  ? {
+                      ...item,
+                      data: {
+                        ...item.data,
+                        items: [...getFolderItems(item), { ...shortcut }],
+                      },
+                    }
+                  : item,
+              ),
+        );
+        set({ pages: nextPages });
         return true;
       },
 
@@ -991,6 +1047,264 @@ export const useLayoutStore = create<LayoutState>()(
         set(nextState);
       },
 
+      moveShortcutToPage: (source, targetPageIndex) => {
+        const { pages } = get();
+        if (targetPageIndex < 0 || targetPageIndex >= pages.length) {
+          return false;
+        }
+
+        if (source.type === 'layout-item') {
+          const sourceLocation = findItemLocation(pages, source.itemId);
+          if (!sourceLocation || sourceLocation.item.type !== 'shortcut') {
+            return false;
+          }
+
+          const sourceItem = sourceLocation.item;
+          if (sourceLocation.pageIndex === targetPageIndex && !sourceItem.pinned) {
+            return true;
+          }
+
+          const candidatePages = pages.map((page, index) =>
+            index === sourceLocation.pageIndex
+              ? page.filter((item) => item.i !== source.itemId)
+              : [...page],
+          );
+
+          const position = placeNewItem(candidatePages, targetPageIndex, sourceItem.w, sourceItem.h);
+          if (!position) {
+            toast('目标页面空间不足', { tone: 'error' });
+            return false;
+          }
+
+          const movedItem: LayoutItem = {
+            ...cloneLayoutItem(sourceItem),
+            x: position.x,
+            y: position.y,
+            pinned: false,
+          };
+          candidatePages[targetPageIndex] = [...candidatePages[targetPageIndex], movedItem];
+
+          set((state) => ({
+            pages: candidatePages,
+            contextMenuTarget:
+              state.contextMenuTarget?.type === 'layout-item' &&
+              state.contextMenuTarget.itemId === source.itemId
+                ? null
+                : state.contextMenuTarget,
+          }));
+          return true;
+        }
+
+        const folderLocation = findItemLocation(pages, source.folderId);
+        if (!folderLocation || folderLocation.item.type !== 'folder') {
+          return false;
+        }
+
+        const folderItem = folderLocation.item;
+        const folderItems = getFolderItems(folderItem);
+        const movingShortcut = folderItems.find((item) => item.id === source.shortcutId);
+        if (!movingShortcut) {
+          return false;
+        }
+
+        const remainingShortcuts = folderItems.filter((item) => item.id !== source.shortcutId);
+        const sourcePageIndex = folderLocation.pageIndex;
+        const candidatePages = pages.map((page, index) => {
+          if (index !== sourcePageIndex) return [...page];
+          const withoutFolder = page.filter((item) => item.i !== source.folderId);
+          if (remainingShortcuts.length === 1) {
+            return [
+              ...withoutFolder,
+              createShortcutLayoutItem(
+                remainingShortcuts[0],
+                { x: folderItem.x, y: folderItem.y },
+                folderItem.pinned,
+              ),
+            ];
+          }
+          if (remainingShortcuts.length > 1) {
+            return [
+              ...withoutFolder,
+              {
+                ...folderItem,
+                data: {
+                  ...folderItem.data,
+                  items: remainingShortcuts,
+                },
+              },
+            ];
+          }
+          return withoutFolder;
+        });
+
+        const desired =
+          targetPageIndex === sourcePageIndex ? { x: folderItem.x, y: folderItem.y } : undefined;
+        const position = placeNewItem(candidatePages, targetPageIndex, 1, 1, desired);
+        if (!position) {
+          toast('目标页面空间不足', { tone: 'error' });
+          return false;
+        }
+
+        candidatePages[targetPageIndex] = [
+          ...candidatePages[targetPageIndex],
+          createShortcutLayoutItem(movingShortcut, position, false),
+        ];
+
+        set((state) => ({
+          pages: candidatePages,
+          openFolderId:
+            remainingShortcuts.length <= 1 && state.openFolderId === source.folderId
+              ? null
+              : state.openFolderId,
+          contextMenuTarget:
+            state.contextMenuTarget?.type === 'folder-shortcut' &&
+            state.contextMenuTarget.folderId === source.folderId &&
+            state.contextMenuTarget.shortcutId === source.shortcutId
+              ? null
+              : state.contextMenuTarget,
+          editingFolderShortcut:
+            state.editingFolderShortcut?.folderId === source.folderId &&
+            state.editingFolderShortcut.shortcutId === source.shortcutId
+              ? null
+              : state.editingFolderShortcut,
+          draggingFolderShortcut:
+            state.draggingFolderShortcut?.folderId === source.folderId &&
+            state.draggingFolderShortcut.shortcutId === source.shortcutId
+              ? null
+              : state.draggingFolderShortcut,
+        }));
+        return true;
+      },
+
+      moveShortcutToFolder: (source, targetFolderId) => {
+        const { pages } = get();
+        const targetLocation = findItemLocation(pages, targetFolderId);
+        if (!targetLocation || targetLocation.item.type !== 'folder') {
+          return false;
+        }
+
+        if (source.type === 'layout-item') {
+          const sourceLocation = findItemLocation(pages, source.itemId);
+          if (!sourceLocation || sourceLocation.item.type !== 'shortcut') {
+            return false;
+          }
+
+          const movingShortcut = createFolderShortcutItem(sourceLocation.item);
+          if (!movingShortcut) {
+            return false;
+          }
+
+          const nextPages = pages.map((page) => [...page]);
+          nextPages[sourceLocation.pageIndex] = nextPages[sourceLocation.pageIndex].filter(
+            (item) => item.i !== source.itemId,
+          );
+          nextPages[targetLocation.pageIndex] = nextPages[targetLocation.pageIndex].map((item) =>
+            item.i === targetFolderId
+              ? {
+                  ...item,
+                  data: {
+                    ...item.data,
+                    items: [...getFolderItems(item), movingShortcut],
+                  },
+                }
+              : item,
+          );
+
+          set((state) => ({
+            pages: nextPages,
+            contextMenuTarget:
+              state.contextMenuTarget?.type === 'layout-item' &&
+              state.contextMenuTarget.itemId === source.itemId
+                ? null
+                : state.contextMenuTarget,
+          }));
+          return true;
+        }
+
+        if (source.folderId === targetFolderId) {
+          return true;
+        }
+
+        const sourceFolderLocation = findItemLocation(pages, source.folderId);
+        if (!sourceFolderLocation || sourceFolderLocation.item.type !== 'folder') {
+          return false;
+        }
+
+        const sourceFolder = sourceFolderLocation.item;
+        const sourceItems = getFolderItems(sourceFolder);
+        const movingShortcut = sourceItems.find((item) => item.id === source.shortcutId);
+        if (!movingShortcut) {
+          return false;
+        }
+
+        const remainingShortcuts = sourceItems.filter((item) => item.id !== source.shortcutId);
+        const nextPages = pages.map((page) => [...page]);
+
+        const sourcePageWithoutFolder = nextPages[sourceFolderLocation.pageIndex].filter(
+          (item) => item.i !== source.folderId,
+        );
+        if (remainingShortcuts.length === 1) {
+          nextPages[sourceFolderLocation.pageIndex] = [
+            ...sourcePageWithoutFolder,
+            createShortcutLayoutItem(
+              remainingShortcuts[0],
+              { x: sourceFolder.x, y: sourceFolder.y },
+              sourceFolder.pinned,
+            ),
+          ];
+        } else if (remainingShortcuts.length > 1) {
+          nextPages[sourceFolderLocation.pageIndex] = [
+            ...sourcePageWithoutFolder,
+            {
+              ...sourceFolder,
+              data: {
+                ...sourceFolder.data,
+                items: remainingShortcuts,
+              },
+            },
+          ];
+        } else {
+          nextPages[sourceFolderLocation.pageIndex] = sourcePageWithoutFolder;
+        }
+
+        nextPages[targetLocation.pageIndex] = nextPages[targetLocation.pageIndex].map((item) =>
+          item.i === targetFolderId
+            ? {
+                ...item,
+                data: {
+                  ...item.data,
+                  items: [...getFolderItems(item), { ...movingShortcut }],
+                },
+              }
+            : item,
+        );
+
+        set((state) => ({
+          pages: nextPages,
+          openFolderId:
+            remainingShortcuts.length <= 1 && state.openFolderId === source.folderId
+              ? null
+              : state.openFolderId,
+          contextMenuTarget:
+            state.contextMenuTarget?.type === 'folder-shortcut' &&
+            state.contextMenuTarget.folderId === source.folderId &&
+            state.contextMenuTarget.shortcutId === source.shortcutId
+              ? null
+              : state.contextMenuTarget,
+          editingFolderShortcut:
+            state.editingFolderShortcut?.folderId === source.folderId &&
+            state.editingFolderShortcut.shortcutId === source.shortcutId
+              ? null
+              : state.editingFolderShortcut,
+          draggingFolderShortcut:
+            state.draggingFolderShortcut?.folderId === source.folderId &&
+            state.draggingFolderShortcut.shortcutId === source.shortcutId
+              ? null
+              : state.draggingFolderShortcut,
+        }));
+        return true;
+      },
+
       setCurrentPage: (page) => {
         const { pages } = get();
         if (page >= 0 && page < pages.length) {
@@ -1096,6 +1410,9 @@ export const useLayoutStore = create<LayoutState>()(
               search: config.search
                 ? { ...state.widgets.search, ...config.search }
                 : state.widgets.search,
+              calendar: config.calendar
+                ? { ...state.widgets.calendar, ...config.calendar }
+                : state.widgets.calendar,
               pomodoro: nextPomodoroSettings,
               showFocusGlance:
                 typeof config.showFocusGlance === 'boolean'

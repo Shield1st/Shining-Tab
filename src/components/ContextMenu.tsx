@@ -5,6 +5,7 @@ import {
   Clock,
   Search,
   Cloud,
+  Calendar,
   Plus,
   Settings,
   ChevronRight,
@@ -14,6 +15,9 @@ import {
   Trash2,
   LayoutTemplate,
   FolderOpen,
+  FolderInput,
+  Folder,
+  Layers,
   Heart,
   Lock,
   LockOpen,
@@ -33,7 +37,7 @@ import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { useOverlayEscape } from '../utils/overlayGuard';
 
-type SubmenuId = 'appearance' | 'add-widget';
+type SubmenuId = 'appearance' | 'add-widget' | 'move';
 
 const SUBMENU_CLOSE_DELAY_MS = 150;
 
@@ -59,9 +63,13 @@ export interface ContextMenuProps {
 
 export function ContextMenu({ position, onClose }: ContextMenuProps) {
   const {
+    pages,
+    currentPage,
     addItem,
     removeItem,
     removeShortcutFromFolder,
+    moveShortcutToPage,
+    moveShortcutToFolder,
     toggleAddShortcut,
     contextMenuTarget,
     setContextMenuTarget,
@@ -73,9 +81,13 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     setOpenFolderId,
   } = useLayoutStore(
     useShallow((state) => ({
+      pages: state.pages,
+      currentPage: state.currentPage,
       addItem: state.addItem,
       removeItem: state.removeItem,
       removeShortcutFromFolder: state.removeShortcutFromFolder,
+      moveShortcutToPage: state.moveShortcutToPage,
+      moveShortcutToFolder: state.moveShortcutToFolder,
       toggleAddShortcut: state.toggleAddShortcut,
       contextMenuTarget: state.contextMenuTarget,
       setContextMenuTarget: state.setContextMenuTarget,
@@ -116,10 +128,24 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
   const submenuRef = useRef<HTMLDivElement>(null);
   const appearanceRowRef = useRef<HTMLDivElement>(null);
   const addWidgetRowRef = useRef<HTMLDivElement>(null);
+  const moveRowRef = useRef<HTMLDivElement>(null);
   const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
   const addWidgetTriggerRef = useRef<HTMLButtonElement>(null);
+  const moveTriggerRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<number | null>(null);
   const pendingSubmenuFocusRef = useRef(false);
+
+  const getSubmenuTrigger = useCallback((id: SubmenuId) => {
+    if (id === 'appearance') return appearanceTriggerRef.current;
+    if (id === 'add-widget') return addWidgetTriggerRef.current;
+    return moveTriggerRef.current;
+  }, []);
+
+  const getSubmenuRow = useCallback((id: SubmenuId) => {
+    if (id === 'appearance') return appearanceRowRef.current;
+    if (id === 'add-widget') return addWidgetRowRef.current;
+    return moveRowRef.current;
+  }, []);
 
   const menuKey = `${position.x}:${position.y}:${contextMenuTarget?.type ?? 'desktop'}:${targetItem?.i ?? ''}:${folderShortcutTarget?.id ?? ''}`;
   const [viewportTick, setViewportTick] = useState(0);
@@ -189,10 +215,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
 
   useOverlayEscape('context-menu', true, () => {
     if (openSubmenu) {
-      const trigger =
-        openSubmenu === 'appearance'
-          ? appearanceTriggerRef.current
-          : addWidgetTriggerRef.current;
+      const trigger = getSubmenuTrigger(openSubmenu);
       setActiveSubmenu(null);
       trigger?.focus();
       return true;
@@ -223,7 +246,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     if (!openSubmenu || !submenuMeasureKey) return;
     const menuEl = menuRef.current;
     const submenuEl = submenuRef.current;
-    const rowEl = openSubmenu === 'appearance' ? appearanceRowRef.current : addWidgetRowRef.current;
+    const rowEl = getSubmenuRow(openSubmenu);
     if (!menuEl || !submenuEl || !rowEl) return;
 
     const hasLayoutMetrics = menuEl.offsetWidth > 0 || menuEl.offsetHeight > 0;
@@ -271,7 +294,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
         ? prev
         : { key: submenuMeasureKey, placement: next },
     );
-  }, [openSubmenu, submenuMeasureKey, menuPosition.x, menuPosition.y]);
+  }, [getSubmenuRow, openSubmenu, submenuMeasureKey, menuPosition.x, menuPosition.y]);
 
   useEffect(() => {
     if (!openSubmenu || !submenuPlacement || !pendingSubmenuFocusRef.current) return;
@@ -324,6 +347,9 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
         } else if (activeElement === addWidgetTriggerRef.current) {
           event.preventDefault();
           openSubmenuWithFocus('add-widget');
+        } else if (activeElement === moveTriggerRef.current) {
+          event.preventDefault();
+          openSubmenuWithFocus('move');
         }
         return;
       }
@@ -331,10 +357,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       if (event.key === 'ArrowLeft') {
         if (openSubmenu) {
           event.preventDefault();
-          const trigger =
-            openSubmenu === 'appearance'
-              ? appearanceTriggerRef.current
-              : addWidgetTriggerRef.current;
+          const trigger = getSubmenuTrigger(openSubmenu);
           setActiveSubmenu(null);
           trigger?.focus();
         }
@@ -351,6 +374,11 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
         if (activeElement === addWidgetTriggerRef.current) {
           event.preventDefault();
           openSubmenuWithFocus('add-widget');
+          return;
+        }
+        if (activeElement === moveTriggerRef.current) {
+          event.preventDefault();
+          openSubmenuWithFocus('move');
           return;
         }
         if (
@@ -374,7 +402,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
     };
-  }, [dismissMenu, openSubmenu, openSubmenuWithFocus, setActiveSubmenu]);
+  }, [dismissMenu, getSubmenuTrigger, openSubmenu, openSubmenuWithFocus, setActiveSubmenu]);
 
   const handleAddWidget = (type: string) => {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
@@ -441,6 +469,18 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     onClose();
   };
 
+  const handleMoveToPage = (targetPageIndex: number) => {
+    if (!contextMenuTarget) return;
+    moveShortcutToPage(contextMenuTarget, targetPageIndex);
+    dismissMenu();
+  };
+
+  const handleMoveToFolder = (targetFolderId: string) => {
+    if (!contextMenuTarget) return;
+    moveShortcutToFolder(contextMenuTarget, targetFolderId);
+    dismissMenu();
+  };
+
   if (contextMenuTarget && !targetItem && !folderShortcutTarget) return null;
 
   const surfaceClass =
@@ -475,6 +515,34 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     const variants = targetItem
       ? WIDGET_VARIANTS[targetItem.type as keyof typeof WIDGET_VARIANTS]
       : undefined;
+    const isMovableShortcut = Boolean(folderShortcutTarget || targetItem?.type === 'shortcut');
+    const sourceFolderId =
+      contextMenuTarget?.type === 'folder-shortcut' ? contextMenuTarget.folderId : null;
+    const sourceLookupId = sourceFolderId ?? targetItem?.i ?? null;
+    const foundSourcePage = sourceLookupId
+      ? pages.findIndex((page) => page.some((item) => item.i === sourceLookupId))
+      : -1;
+    const sourcePageIndex = foundSourcePage !== -1 ? foundSourcePage : currentPage;
+    const otherPageIndices = pages
+      .map((_, index) => index)
+      .filter((index) => index !== sourcePageIndex);
+    const targetFolders: { id: string; title: string; pageIndex: number }[] = [];
+    if (isMovableShortcut) {
+      pages.forEach((page, pageIndex) => {
+        page.forEach((item) => {
+          if (item.type === 'folder' && item.i !== sourceFolderId) {
+            targetFolders.push({
+              id: item.i,
+              title: item.data?.title?.trim() || '文件夹',
+              pageIndex,
+            });
+          }
+        });
+      });
+    }
+    const hasMoveTargets =
+      isMovableShortcut &&
+      (Boolean(sourceFolderId) || otherPageIndices.length > 0 || targetFolders.length > 0);
 
     return (
       <div
@@ -500,6 +568,89 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
                 <Edit2 size={16} className={iconClass} />
                 <span>编辑</span>
               </button>
+            )}
+            {hasMoveTargets && (
+              <div
+                ref={moveRowRef}
+                className="relative w-full"
+                onMouseEnter={() => setActiveSubmenu('move')}
+                onMouseLeave={scheduleCloseSubmenu}
+              >
+                <button
+                  ref={moveTriggerRef}
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={openSubmenu === 'move'}
+                  onClick={() => setActiveSubmenu('move')}
+                  className={`${itemClass} group justify-between`}
+                >
+                  <div className="flex items-center gap-3">
+                    <FolderInput size={16} className={iconClass} />
+                    <span>移动到…</span>
+                  </div>
+                  <ChevronRight size={14} className="opacity-50" />
+                </button>
+
+                {openSubmenu === 'move' && (
+                  <div
+                    ref={submenuRef}
+                    role="menu"
+                    aria-label="移动到"
+                    data-testid="context-submenu-move"
+                    data-submenu-side={submenuSide}
+                    onMouseEnter={clearCloseTimer}
+                    className={`absolute z-[10000] max-h-72 w-56 overflow-y-auto ${surfaceClass}`}
+                    style={submenuStyle}
+                  >
+                    <div aria-hidden="true" className={submenuBridgeClass} />
+                    {sourceFolderId && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleMoveToPage(sourcePageIndex)}
+                        className={`${itemClass} group`}
+                      >
+                        <Layers size={15} className={iconClass} />
+                        <span>移出到桌面</span>
+                      </button>
+                    )}
+                    {otherPageIndices.map((pageIndex) => (
+                      <button
+                        key={`move-page-${pageIndex}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleMoveToPage(pageIndex)}
+                        className={`${itemClass} group`}
+                      >
+                        <Layers size={15} className={iconClass} />
+                        <span>第 {pageIndex + 1} 页</span>
+                      </button>
+                    ))}
+                    {(Boolean(sourceFolderId) || otherPageIndices.length > 0) &&
+                      targetFolders.length > 0 && (
+                        <div role="separator" className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
+                      )}
+                    {targetFolders.map((folder) => (
+                      <button
+                        key={`move-folder-${folder.id}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleMoveToFolder(folder.id)}
+                        className={`${itemClass} group justify-between gap-2`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Folder size={15} className={`shrink-0 ${iconClass}`} />
+                          <span className="truncate">{folder.title}</span>
+                        </div>
+                        <span className="shrink-0 text-[11px] opacity-65">
+                          第 {folder.pageIndex + 1} 页
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
             <div role="separator" className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
           </>
@@ -656,6 +807,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Cloud size={16} className={iconClass} />
               <span>天气</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('calendar')}
+              className={`${itemClass} group`}
+            >
+              <Calendar size={16} className={iconClass} />
+              <span>日历</span>
             </button>
           </div>
         )}

@@ -15,6 +15,11 @@ export const WIDGET_VARIANTS = {
     { id: 'default', name: '中 (8×1)', w: 8, h: 1 },
     { id: 'long', name: '长 (10×1)', w: 10, h: 1 },
   ],
+  calendar: [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'month', name: '月历 (4×2)', w: 4, h: 2 },
+    { id: 'full', name: '大月历 (4×4)', w: 4, h: 4 },
+  ],
 } as const;
 
 export type WidgetVariantType = keyof typeof WIDGET_VARIANTS;

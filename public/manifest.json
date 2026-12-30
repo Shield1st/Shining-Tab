@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shining Tab",
-  "version": "0.3.1",
+  "version": "0.4.1",
   "description": "一款现代、隐私优先、极简美学的新标签页仪表盘。",
   "chrome_url_overrides": {
     "newtab": "index.html"

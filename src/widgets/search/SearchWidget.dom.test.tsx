@@ -149,7 +149,7 @@ describe('SearchWidget and EngineMenu', () => {
 
     const dropdown = screen.getByTestId('search-suggestions');
     expect(dropdown.className).toContain('dark:bg-zinc-900/80');
-    expect(dropdown.className).toContain('backdrop-blur-2xl');
+    expect(dropdown.className).toContain('backdrop-blur-xl');
     expect(dropdown.className).toContain('bg-white/85');
     expect(dropdown.className).toContain('border-white/60');
 
@@ -168,7 +168,7 @@ describe('SearchWidget and EngineMenu', () => {
 
     const menu = screen.getByRole('menu', { name: '搜索引擎' });
     expect(menu.className).toContain('dark:bg-zinc-900/80');
-    expect(menu.className).toContain('backdrop-blur-2xl');
+    expect(menu.className).toContain('backdrop-blur-xl');
     expect(menu.className).toContain('bg-white/85');
     expect(menu.className).toContain('border-white/60');
 

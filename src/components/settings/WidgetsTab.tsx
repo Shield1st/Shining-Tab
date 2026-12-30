@@ -23,6 +23,11 @@ const SHORT_BREAK_OPTIONS = [
   { id: '15', name: '15 分钟' },
 ] as const;
 
+const CALENDAR_WEEK_START_OPTIONS = [
+  { id: 'monday', name: '周一' },
+  { id: 'sunday', name: '周日' },
+] as const;
+
 export const GEOCODE_TIMEOUT_MS = 8_000;
 const GEOCODE_MAX_BYTES = 256 * 1024;
 
@@ -162,6 +167,7 @@ function CitySearch() {
 /** DESIGN §10.6: clock switches, weather city, and focus timer settings. */
 export function WidgetsTab() {
   const clock = useLayoutStore((state) => state.widgets.clock);
+  const calendar = useLayoutStore((state) => state.widgets.calendar);
   const pomodoro = useLayoutStore((state) => state.widgets.pomodoro);
   const showFocusGlance = useLayoutStore((state) => state.widgets.showFocusGlance);
   const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
@@ -206,6 +212,44 @@ export function WidgetsTab() {
 
       <SettingsSection title="天气" testId="settings-section-weather">
         <CitySearch />
+      </SettingsSection>
+
+      <SettingsSection title="日历" testId="settings-section-calendar">
+        <SettingsBlock label="每周起始日">
+          <SegmentedControl
+            value={calendar.weekStartsOn}
+            options={CALENDAR_WEEK_START_OPTIONS}
+            onChange={(value) => setWidgetSettings({ calendar: { weekStartsOn: value } })}
+            testIdPrefix="calendar-week-start"
+            ariaLabel="每周起始日"
+          />
+        </SettingsBlock>
+
+        <SettingsRow
+          label="显示农历与节气"
+          htmlFor="calendar-show-lunar"
+          control={
+            <Switch
+              id="calendar-show-lunar"
+              testId="calendar-show-lunar-switch"
+              checked={calendar.showLunar}
+              onChange={(showLunar) => setWidgetSettings({ calendar: { showLunar } })}
+            />
+          }
+        />
+
+        <SettingsRow
+          label="显示节假日角标"
+          htmlFor="calendar-show-holidays"
+          control={
+            <Switch
+              id="calendar-show-holidays"
+              testId="calendar-show-holidays-switch"
+              checked={calendar.showHolidays}
+              onChange={(showHolidays) => setWidgetSettings({ calendar: { showHolidays } })}
+            />
+          }
+        />
       </SettingsSection>
 
       <SettingsSection title="专注计时" testId="settings-section-pomodoro">

@@ -291,7 +291,7 @@ export function SearchWidget() {
               role="listbox"
               aria-label="搜索建议"
               data-testid="search-suggestions"
-              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/60 bg-white/85 py-1 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80"
+              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/60 bg-white/85 py-1 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
             >
               {suggestions.map((suggestion, index) => {
                 const isActive = index === activeIndex;

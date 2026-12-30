@@ -54,6 +54,9 @@ function FolderPreviewCell({
         iconUrl={item.iconUrl}
         base64Icon={item.base64Icon}
         iconMode={item.iconMode}
+        iconText={item.iconText}
+        iconBgColor={item.iconBgColor}
+        iconEmoji={item.iconEmoji}
         alt={item.title ?? '网站图标'}
         className={twMerge(clsx('h-full w-full rounded-[0.75rem]', iconClassName))}
         imageClassName="rounded-[0.75rem]"

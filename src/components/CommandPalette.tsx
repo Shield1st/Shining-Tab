@@ -788,6 +788,9 @@ export function CommandPalette() {
                               iconUrl={item.iconUrl}
                               base64Icon={item.base64Icon}
                               iconMode={item.iconMode}
+                              iconText={item.iconText}
+                              iconBgColor={item.iconBgColor}
+                              iconEmoji={item.iconEmoji}
                               className="h-8 w-8 rounded-lg"
                               imageClassName="rounded-lg"
                               letterClassName="rounded-lg text-sm font-semibold"

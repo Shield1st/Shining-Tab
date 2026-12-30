@@ -33,8 +33,10 @@ import {
   type RemoteSourceId,
   type SourceKey,
   type WallpaperBackup,
+  type WallpaperLibrarySnapshot,
   type WallpaperMeta,
   type WallpaperProvider,
+  type WallpaperStats,
 } from './types';
 
 export const QUEUE_TARGET = 3;
@@ -109,9 +111,11 @@ export interface WallpaperEngine {
   }): Promise<WallpaperMeta[]>;
   getBlob(id: string): Promise<Blob | null>;
   getThumb(id: string): Promise<Blob | null>;
+  getThumbs(ids: string[]): Promise<Map<string, Blob | null>>;
   refill(config: EngineConfig, opts?: { manual?: boolean; target?: number }): Promise<RefillResult>;
   clearCache(): Promise<number>;
-  stats(): Promise<{ count: number; bytes: number; failures: EngineState['failures'] }>;
+  stats(): Promise<WallpaperStats>;
+  getLibrarySnapshot(): Promise<WallpaperLibrarySnapshot>;
   exportForBackup(): Promise<WallpaperBackup>;
   /**
    * Restores user wallpaper data from a backup. With `replace` (backup import = "覆盖当前所有数据"):
@@ -132,6 +136,28 @@ const inPool = (meta: WallpaperMeta, sourceKey: SourceKey): boolean => {
   if (sourceKey === 'favorites') return meta.favorite;
   if (sourceKey === 'local') return meta.origin === 'local';
   return meta.sourceKey === sourceKey;
+};
+
+type ListFilter = Parameters<WallpaperEngine['list']>[0];
+
+const filterMetas = (metas: WallpaperMeta[], filter: ListFilter = {}): WallpaperMeta[] => {
+  const filtered = metas
+    .filter((meta) => !meta.banned)
+    .filter((meta) => (filter.favorite === undefined ? true : meta.favorite === filter.favorite))
+    .filter((meta) => (filter.origin ? meta.origin === filter.origin : true))
+    .filter((meta) => (filter.sourceKey ? inPool(meta, filter.sourceKey) : true))
+    .filter((meta) => (filter.recent ? meta.hasBlob && meta.lastShownAt > 0 : meta.hasBlob || meta.favorite))
+    .sort((a, b) => (filter.recent ? b.lastShownAt - a.lastShownAt : b.addedAt - a.addedAt));
+  return filter.limit !== undefined ? filtered.slice(0, Math.max(0, filter.limit)) : filtered;
+};
+
+const computeStats = (metas: WallpaperMeta[], state: EngineState): WallpaperStats => {
+  const stored = metas.filter((meta) => meta.hasBlob);
+  return {
+    count: stored.length,
+    bytes: stored.reduce((sum, meta) => sum + (meta.bytes ?? 0), 0),
+    failures: state.failures,
+  };
 };
 
 const normalizeState = (raw: Partial<EngineState> | undefined): EngineState => {
@@ -299,13 +325,14 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
     }
   };
 
-  const loadDisplayed = async (id: string | null): Promise<Displayed | null> => {
+  const loadDisplayed = async (id: string | null, canGoBack?: boolean): Promise<Displayed | null> => {
     if (!id) return null;
     return db.run([STORE_META, STORE_BLOBS], 'readonly', async (tx) => {
       const meta = await tx.get<WallpaperMeta>(STORE_META, id);
       if (!isUsable(meta)) return null;
       const blob = await tx.get<Blob>(STORE_BLOBS, id);
-      return blob ? { meta, blob } : null;
+      if (!blob) return null;
+      return canGoBack === undefined ? { meta, blob } : { meta, blob, canGoBack };
     });
   };
 
@@ -586,10 +613,10 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 
   const resolveOnLoad: WallpaperEngine['resolveOnLoad'] = async (config, { isNewSession }) => {
     const sourceKey = sourceKeyOf(config);
-    const id = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+    const fast = await db.run([STORE_STATE, STORE_META, STORE_BLOBS], 'readonly', async (tx) => {
       const state = await loadState(tx);
-      const metas = await loadMetas(tx);
-      const current = state.currentId ? metas.get(state.currentId) : undefined;
+      if (!state.currentId) return null;
+      const current = await tx.get<WallpaperMeta>(STORE_META, state.currentId);
       const currentUsable = isUsable(current);
       const due = isRotationDue(config.rotation, {
         now: now(),
@@ -597,25 +624,60 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         isNewSession,
         hasCurrent: currentUsable,
       });
-      const currentInPool = currentUsable && inPool(current, sourceKey);
+      if (due || !currentUsable || !inPool(current, sourceKey)) return null;
+      const blob = await tx.get<Blob>(STORE_BLOBS, state.currentId);
+      if (!blob) return null;
+      return { meta: current, blob, canGoBack: state.back.length > 0 } satisfies Displayed;
+    });
+    if (fast) return fast;
 
-      if (!due && currentInPool) return state.currentId;
+    return db.run([STORE_STATE, STORE_META, STORE_BLOBS], 'readwrite', async (tx) => {
+      const state = await loadState(tx);
+      const metas = await loadMetas(tx);
+      const current = state.currentId ? metas.get(state.currentId) : undefined;
+      let currentUsable = isUsable(current);
+      let currentBlob: Blob | undefined;
+      if (currentUsable && state.currentId) {
+        currentBlob = await tx.get<Blob>(STORE_BLOBS, state.currentId);
+        if (!currentBlob) {
+          current!.hasBlob = false;
+          await tx.put(STORE_META, current!);
+          currentUsable = false;
+        }
+      }
+      const due = isRotationDue(config.rotation, {
+        now: now(),
+        lastRotatedAt: state.lastRotatedAt,
+        isNewSession,
+        hasCurrent: currentUsable,
+      });
+      const currentInPool = currentUsable && inPool(current!, sourceKey);
+
+      if (!due && currentInPool && currentBlob) {
+        return { meta: current!, blob: currentBlob, canGoBack: state.back.length > 0 } satisfies Displayed;
+      }
 
       const next = pickNext(state, metas, sourceKey);
       if (next) {
         await setCurrent(tx, state, metas, next, 'rotate');
         await saveState(tx, state);
-        return next;
+        const meta = metas.get(next);
+        const blob = await tx.get<Blob>(STORE_BLOBS, next);
+        return meta && blob ? { meta, blob, canGoBack: state.back.length > 0 } : null;
       }
-      if (currentUsable) return state.currentId;
+      if (currentUsable && currentBlob) {
+        return { meta: current!, blob: currentBlob, canGoBack: state.back.length > 0 } satisfies Displayed;
+      }
       const fallback = fallbackAny(metas);
       if (fallback) {
         await setCurrent(tx, state, metas, fallback, 'rotate');
         await saveState(tx, state);
+        const meta = metas.get(fallback);
+        const blob = await tx.get<Blob>(STORE_BLOBS, fallback);
+        return meta && blob ? { meta, blob, canGoBack: state.back.length > 0 } : null;
       }
-      return fallback;
+      return null;
     });
-    return loadDisplayed(id);
   };
 
   /** Tries to show the next image without network. */
@@ -629,7 +691,7 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
           if (isUsable(metas.get(id)) && id !== state.currentId) {
             await setCurrent(tx, state, metas, id, 'forward');
             await saveState(tx, state);
-            return id;
+            return { id, canGoBack: state.back.length > 0 };
           }
         }
       }
@@ -637,7 +699,7 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
       if (next) {
         await setCurrent(tx, state, metas, next, 'rotate');
         await saveState(tx, state);
-        return next;
+        return { id: next, canGoBack: state.back.length > 0 };
       }
       await saveState(tx, state);
       return null;
@@ -656,22 +718,22 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 
   const next: WallpaperEngine['next'] = async (config) => {
     const sourceKey = sourceKeyOf(config);
-    let id = await advanceLocally(sourceKey, true);
-    if (!id) {
+    let advanced = await advanceLocally(sourceKey, true);
+    if (!advanced) {
       if (config.source === 'local' || config.source === 'favorites') {
         throw new WallpaperError(await emptyPoolMessage(sourceKey));
       }
       const result = await refill(config, { manual: true, target: 1 });
-      id = await advanceLocally(sourceKey, false);
-      if (!id) throw new WallpaperError(result.message ?? (await emptyPoolMessage(sourceKey)));
+      advanced = await advanceLocally(sourceKey, false);
+      if (!advanced) throw new WallpaperError(result.message ?? (await emptyPoolMessage(sourceKey)));
     }
     broadcast();
     void refill(config).catch(() => undefined);
-    return loadDisplayed(id);
+    return loadDisplayed(advanced.id, advanced.canGoBack);
   };
 
   const previous: WallpaperEngine['previous'] = async () => {
-    const id = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+    const selected = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
       const state = await loadState(tx);
       const metas = await loadMetas(tx);
       while (state.back.length > 0) {
@@ -679,14 +741,14 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         if (isUsable(metas.get(candidate)) && candidate !== state.currentId) {
           await setCurrent(tx, state, metas, candidate, 'back');
           await saveState(tx, state);
-          return candidate;
+          return { id: candidate, canGoBack: state.back.length > 0 };
         }
       }
       await saveState(tx, state);
       return null;
     });
-    if (id) broadcast();
-    return loadDisplayed(id);
+    if (selected) broadcast();
+    return selected ? loadDisplayed(selected.id, selected.canGoBack) : null;
   };
 
   const showFromSource: WallpaperEngine['showFromSource'] = async (config) => {
@@ -696,45 +758,50 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         const state = await loadState(tx);
         const metas = await loadMetas(tx);
         const current = state.currentId ? metas.get(state.currentId) : undefined;
-        if (isUsable(current) && inPool(current, sourceKey)) return state.currentId;
+        if (isUsable(current) && inPool(current, sourceKey)) {
+          return { id: state.currentId!, canGoBack: state.back.length > 0 };
+        }
         const nextId = pickNext(state, metas, sourceKey);
         if (!nextId) return null;
         await setCurrent(tx, state, metas, nextId, 'rotate');
         await saveState(tx, state);
-        return nextId;
+        return { id: nextId, canGoBack: state.back.length > 0 };
       });
 
-    let id = await pickInPool();
-    if (!id && isRemoteSource(config.source)) {
+    let selected = await pickInPool();
+    if (!selected && isRemoteSource(config.source)) {
       await refill(config, { manual: true, target: 1 });
-      id = await pickInPool();
+      selected = await pickInPool();
     }
-    if (id) {
+    if (selected) {
       broadcast();
       void refill(config).catch(() => undefined);
     }
-    return loadDisplayed(id);
+    return selected ? loadDisplayed(selected.id, selected.canGoBack) : null;
   };
 
   const show: WallpaperEngine['show'] = async (id) => {
-    const shown = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
+    const selected = await db.run([STORE_STATE, STORE_META], 'readwrite', async (tx) => {
       const state = await loadState(tx);
       const metas = await loadMetas(tx);
-      if (!isUsable(metas.get(id))) return false;
+      if (!isUsable(metas.get(id))) return null;
       if (state.currentId !== id) {
         await setCurrent(tx, state, metas, id, 'rotate');
         await saveState(tx, state);
       }
-      return true;
+      return { canGoBack: state.back.length > 0 };
     });
-    if (shown) broadcast();
-    return shown ? loadDisplayed(id) : null;
+    if (selected) broadcast();
+    return selected ? loadDisplayed(id, selected.canGoBack) : null;
   };
 
   const getState: WallpaperEngine['getState'] = () =>
     db.run([STORE_STATE], 'readonly', (tx) => loadState(tx));
 
-  const getCurrent: WallpaperEngine['getCurrent'] = async () => loadDisplayed((await getState()).currentId);
+  const getCurrent: WallpaperEngine['getCurrent'] = async () => {
+    const state = await getState();
+    return loadDisplayed(state.currentId, state.back.length > 0);
+  };
 
   // ----- public: library ---------------------------------------------------
 
@@ -807,7 +874,7 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
   };
 
   const remove: WallpaperEngine['remove'] = async (id, config) => {
-    const newCurrent = await db.run(ALL_STORES, 'readwrite', async (tx) => {
+    const result = await db.run(ALL_STORES, 'readwrite', async (tx) => {
       const state = await loadState(tx);
       const metas = await loadMetas(tx);
       await tx.delete(STORE_META, id);
@@ -823,22 +890,15 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         }
       }
       await saveState(tx, state);
-      return replacement;
+      return { replacement, canGoBack: state.back.length > 0 };
     });
     broadcast();
-    return loadDisplayed(newCurrent);
+    return loadDisplayed(result.replacement, result.canGoBack);
   };
 
   const list: WallpaperEngine['list'] = async (filter = {}) => {
     const metas = await db.run([STORE_META], 'readonly', (tx) => tx.getAll<WallpaperMeta>(STORE_META));
-    const filtered = metas
-      .filter((meta) => !meta.banned)
-      .filter((meta) => (filter.favorite === undefined ? true : meta.favorite === filter.favorite))
-      .filter((meta) => (filter.origin ? meta.origin === filter.origin : true))
-      .filter((meta) => (filter.sourceKey ? inPool(meta, filter.sourceKey) : true))
-      .filter((meta) => (filter.recent ? meta.hasBlob && meta.lastShownAt > 0 : meta.hasBlob || meta.favorite))
-      .sort((a, b) => (filter.recent ? b.lastShownAt - a.lastShownAt : b.addedAt - a.addedAt));
-    return filter.limit !== undefined ? filtered.slice(0, Math.max(0, filter.limit)) : filtered;
+    return filterMetas(metas, filter);
   };
 
   const getBlob: WallpaperEngine['getBlob'] = (id) =>
@@ -846,6 +906,29 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 
   const getThumb: WallpaperEngine['getThumb'] = (id) =>
     db.run([STORE_THUMBS], 'readonly', async (tx) => (await tx.get<Blob>(STORE_THUMBS, id)) ?? null);
+
+  const getThumbs: WallpaperEngine['getThumbs'] = async (ids) => {
+    const uniqueIds = [...new Set(ids)];
+    const result = new Map<string, Blob | null>();
+    if (uniqueIds.length === 0) return result;
+
+    return db.run([STORE_THUMBS, STORE_BLOBS], 'readonly', async (tx) => {
+      const thumbs = await Promise.all(uniqueIds.map((id) => tx.get<Blob>(STORE_THUMBS, id)));
+      const missingIds: string[] = [];
+      uniqueIds.forEach((id, index) => {
+        const thumb = thumbs[index];
+        if (thumb) result.set(id, thumb);
+        else missingIds.push(id);
+      });
+      if (missingIds.length > 0) {
+        const blobs = await Promise.all(missingIds.map((id) => tx.get<Blob>(STORE_BLOBS, id)));
+        missingIds.forEach((id, index) => {
+          result.set(id, blobs[index] ?? null);
+        });
+      }
+      return result;
+    });
+  };
 
   const clearCache: WallpaperEngine['clearCache'] = async () => {
     const removed = await db.run(ALL_STORES, 'readwrite', async (tx) => {
@@ -869,13 +952,24 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
 
   const stats: WallpaperEngine['stats'] = () =>
     db.run([STORE_META, STORE_STATE], 'readonly', async (tx) => {
-      const metas = await tx.getAll<WallpaperMeta>(STORE_META);
-      const state = await loadState(tx);
-      const stored = metas.filter((meta) => meta.hasBlob);
+      const [metas, state] = await Promise.all([
+        tx.getAll<WallpaperMeta>(STORE_META),
+        loadState(tx),
+      ]);
+      return computeStats(metas, state);
+    });
+
+  const getLibrarySnapshot: WallpaperEngine['getLibrarySnapshot'] = () =>
+    db.run([STORE_META, STORE_STATE], 'readonly', async (tx) => {
+      const [metas, state] = await Promise.all([
+        tx.getAll<WallpaperMeta>(STORE_META),
+        loadState(tx),
+      ]);
       return {
-        count: stored.length,
-        bytes: stored.reduce((sum, meta) => sum + (meta.bytes ?? 0), 0),
-        failures: state.failures,
+        locals: filterMetas(metas, { origin: 'local' }),
+        favorites: filterMetas(metas, { favorite: true }),
+        recent: filterMetas(metas, { recent: true, limit: 20 }),
+        stats: computeStats(metas, state),
       };
     });
 
@@ -974,9 +1068,11 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
     list,
     getBlob,
     getThumb,
+    getThumbs,
     refill,
     clearCache,
     stats,
+    getLibrarySnapshot,
     exportForBackup,
     importFromBackup,
     migrateLegacyLocalWallpaper,

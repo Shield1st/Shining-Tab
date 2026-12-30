@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLayoutStore } from '../../store/layoutStore';
-import { useWallpaperRuntime } from '../../wallpaper/runtime';
+import { releaseWallpaperUrl, useWallpaperRuntime } from '../../wallpaper/runtime';
 import { getColorPreset, NOISE_DATA_URI } from '../../wallpaper/colorPresets';
 
 const HINT_KEY = 'shining_wallpaper_hint';
@@ -21,6 +21,7 @@ export function WallpaperLayer() {
   const status = useWallpaperRuntime((state) => state.status);
   const [layers, setLayers] = useState<string[]>([]);
   const [hintColor] = useState(readHintColor);
+  const prevLayersRef = useRef<string[]>([]);
 
   useEffect(() => {
     let fadeTimer = 0;
@@ -37,6 +38,21 @@ export function WallpaperLayer() {
       window.clearTimeout(fadeTimer);
     };
   }, [url]);
+
+  useEffect(() => {
+    const previous = prevLayersRef.current;
+    prevLayersRef.current = layers;
+    for (const oldUrl of previous) {
+      if (!layers.includes(oldUrl)) releaseWallpaperUrl(oldUrl);
+    }
+  }, [layers]);
+
+  useEffect(() => {
+    return () => {
+      for (const oldUrl of prevLayersRef.current) releaseWallpaperUrl(oldUrl);
+      prevLayersRef.current = [];
+    };
+  }, []);
 
   const isColor = wallpaper.source === 'color';
   const hasImage = Boolean(url);

@@ -1347,4 +1347,212 @@ describe('wallpaper engine validation, favorites restore, backup export, and sta
     expect(recovered.lastRotatedAt).toBe(0);
     expect(recovered.failures).toEqual({});
   });
+
+  it('resolveOnLoad fast path uses 1 readonly transaction without getAll(STORE_META) and returns blob + canGoBack', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:prev', { lastShownAt: h.now.value - 10_000 });
+    await putImage(h.db, 'bing:curr', { lastShownAt: h.now.value });
+    await writeState(h.db, {
+      ...createEmptyState(),
+      currentId: 'bing:curr',
+      back: ['bing:prev'],
+      lastRotatedAt: h.now.value,
+    });
+
+    const txLog: Array<{ stores: string[]; mode: IDBTransactionMode; getAllStores: string[] }> = [];
+    const instrumentedDb: WallpaperDb = {
+      run(stores, mode, fn) {
+        const entry = { stores: [...stores], mode, getAllStores: [] as string[] };
+        txLog.push(entry);
+        return h.db.run(stores, mode, (tx) =>
+          fn({
+            ...tx,
+            getAll: <T,>(store: Parameters<typeof tx.getAll>[0]) => {
+              entry.getAllStores.push(store);
+              return tx.getAll<T>(store);
+            },
+          }),
+        );
+      },
+    };
+    const instrumentedEngine = createWallpaperEngine({
+      db: instrumentedDb,
+      providers: { bing: h.provider },
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: async (_name, _ifAvailable, fn) => fn(),
+      now: () => h.now.value,
+      random: () => 0,
+    });
+
+    const displayed = await instrumentedEngine.resolveOnLoad(config({ rotation: 'daily' }), {
+      isNewSession: false,
+    });
+
+    expect(displayed?.meta.id).toBe('bing:curr');
+    expect(displayed?.blob).toBeInstanceOf(Blob);
+    expect(displayed?.canGoBack).toBe(true);
+    expect(txLog).toHaveLength(1);
+    expect(txLog[0].mode).toBe('readonly');
+    expect(txLog[0].stores).toEqual([STORE_STATE, STORE_META, STORE_BLOBS]);
+    expect(txLog[0].getAllStores).toEqual([]);
+
+    // Also verify canGoBack === false when back stack is empty.
+    await writeState(h.db, {
+      ...createEmptyState(),
+      currentId: 'bing:curr',
+      back: [],
+      lastRotatedAt: h.now.value,
+    });
+    txLog.length = 0;
+    const noBack = await instrumentedEngine.resolveOnLoad(config({ rotation: 'daily' }), {
+      isNewSession: false,
+    });
+    expect(noBack?.canGoBack).toBe(false);
+    expect(txLog).toHaveLength(1);
+    expect(txLog[0].mode).toBe('readonly');
+  });
+
+  it('resolveOnLoad falls back to readwrite on due rotation, unusable current, and missing blob while updating history', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'bing:1', { lastShownAt: h.now.value });
+    await putImage(h.db, 'bing:2', { lastShownAt: 0 });
+    await putImage(h.db, 'bing:3', { lastShownAt: 0 });
+    await writeState(h.db, {
+      ...createEmptyState(),
+      currentId: 'bing:1',
+      queues: { [BING_KEY]: ['bing:2', 'bing:3'] },
+      lastRotatedAt: h.now.value - 2 * 3_600_000,
+    });
+
+    // 1. Due rotation (hourly) falls back to readwrite and pushes previous to back history.
+    const rotated = await h.engine.resolveOnLoad(config({ rotation: 'hourly' }), { isNewSession: false });
+    expect(rotated?.meta.id).toBe('bing:2');
+    expect(rotated?.canGoBack).toBe(true);
+    expect((await readState(h.db))?.back[0]).toBe('bing:1');
+
+    // 2. Unusable current entry (banned) falls back to readwrite and selects next usable entry.
+    await h.db.run([STORE_META], 'readwrite', async (tx) => {
+      const curr = await tx.get<WallpaperMeta>(STORE_META, 'bing:2');
+      if (curr) await tx.put(STORE_META, { ...curr, banned: true });
+    });
+    const afterUnusable = await h.engine.resolveOnLoad(config({ rotation: 'manual' }), {
+      isNewSession: false,
+    });
+    expect(afterUnusable?.meta.id).toBe('bing:3');
+    expect(afterUnusable?.canGoBack).toBe(true);
+    expect((await readState(h.db))?.currentId).toBe('bing:3');
+
+    // 3. Missing blob in STORE_BLOBS for current entry falls back to readwrite, marks hasBlob=false, and rotates.
+    await h.db.run([STORE_BLOBS], 'readwrite', (tx) => tx.delete(STORE_BLOBS, 'bing:3'));
+    const afterMissingBlob = await h.engine.resolveOnLoad(config({ rotation: 'manual' }), {
+      isNewSession: false,
+    });
+    expect(afterMissingBlob?.meta.id).toBe('bing:1');
+    expect(afterMissingBlob?.blob).toBeInstanceOf(Blob);
+    expect(afterMissingBlob?.canGoBack).toBe(true);
+    const brokenMeta = await h.db.run([STORE_META], 'readonly', (tx) =>
+      tx.get<WallpaperMeta>(STORE_META, 'bing:3'),
+    );
+    expect(brokenMeta?.hasBlob).toBe(false);
+    expect((await readState(h.db))?.back[0]).toBe('bing:3');
+  });
+
+  it('getLibrarySnapshot executes 1 readonly transaction and matches list() and stats()', async () => {
+    const h = createHarness();
+    await putImage(h.db, 'local:1', { origin: 'local', sourceKey: 'local', addedAt: 100, bytes: 1000 });
+    await putImage(h.db, 'local:2', {
+      origin: 'local',
+      sourceKey: 'local',
+      addedAt: 200,
+      favorite: true,
+      bytes: 2000,
+    });
+    // Seed 25 recent remote images to verify the 20-item cap and ordering.
+    for (let i = 1; i <= 25; i += 1) {
+      await putImage(h.db, `bing:r${i}`, {
+        addedAt: i,
+        lastShownAt: 1000 + i,
+        favorite: i === 25,
+        bytes: 500,
+      });
+    }
+    await writeState(h.db, {
+      ...createEmptyState(),
+      failures: { [BING_KEY]: { count: 1, lastAt: h.now.value, message: '网络超时' } },
+    });
+
+    const txModes: IDBTransactionMode[] = [];
+    const instrumentedDb: WallpaperDb = {
+      run(stores, mode, fn) {
+        txModes.push(mode);
+        return h.db.run(stores, mode, fn);
+      },
+    };
+    const instrumentedEngine = createWallpaperEngine({
+      db: instrumentedDb,
+      providers: { bing: h.provider },
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: async (_name, _ifAvailable, fn) => fn(),
+      now: () => h.now.value,
+      random: () => 0,
+    });
+
+    const snapshot = await instrumentedEngine.getLibrarySnapshot();
+    expect(txModes).toEqual(['readonly']);
+
+    const [expectedLocals, expectedFavorites, expectedRecent, expectedStats] = await Promise.all([
+      h.engine.list({ origin: 'local' }),
+      h.engine.list({ favorite: true }),
+      h.engine.list({ recent: true, limit: 20 }),
+      h.engine.stats(),
+    ]);
+
+    expect(snapshot.locals).toEqual(expectedLocals);
+    expect(snapshot.favorites).toEqual(expectedFavorites);
+    expect(snapshot.recent).toEqual(expectedRecent);
+    expect(snapshot.recent).toHaveLength(20);
+    expect(snapshot.stats).toEqual(expectedStats);
+  });
+
+  it('getThumbs batches multiple IDs into 1 readonly transaction with STORE_BLOBS fallback', async () => {
+    const h = createHarness();
+    const thumbA = new Blob(['thumb-a'], { type: 'image/webp' });
+    const blobA = new Blob(['full-a'], { type: 'image/jpeg' });
+    const blobB = new Blob(['full-b'], { type: 'image/jpeg' });
+
+    await putImage(h.db, 'bing:a', {}, blobA);
+    await h.db.run([STORE_THUMBS], 'readwrite', (tx) => tx.put(STORE_THUMBS, thumbA, 'bing:a'));
+    await putImage(h.db, 'bing:b', {}, blobB); // No thumb stored -> must fall back to STORE_BLOBS.
+
+    const txLog: Array<{ stores: string[]; mode: IDBTransactionMode }> = [];
+    const instrumentedDb: WallpaperDb = {
+      run(stores, mode, fn) {
+        txLog.push({ stores: [...stores], mode });
+        return h.db.run(stores, mode, fn);
+      },
+    };
+    const instrumentedEngine = createWallpaperEngine({
+      db: instrumentedDb,
+      providers: { bing: h.provider },
+      analyze: vi.fn(async () => analysis()),
+      fetchBlob: vi.fn(async () => imageBlob()),
+      withLock: async (_name, _ifAvailable, fn) => fn(),
+      now: () => h.now.value,
+      random: () => 0,
+    });
+
+    // Empty request opens zero transactions.
+    const empty = await instrumentedEngine.getThumbs([]);
+    expect(empty.size).toBe(0);
+    expect(txLog).toHaveLength(0);
+
+    // Duplicate IDs + thumb hit + blob fallback + missing ID all resolve in 1 readonly transaction.
+    const map = await instrumentedEngine.getThumbs(['bing:a', 'bing:b', 'bing:a', 'bing:missing']);
+    expect(txLog).toEqual([{ stores: [STORE_THUMBS, STORE_BLOBS], mode: 'readonly' }]);
+    expect(await map.get('bing:a')?.text()).toBe('thumb-a');
+    expect(await map.get('bing:b')?.text()).toBe('full-b');
+    expect(map.get('bing:missing')).toBeNull();
+  });
 });

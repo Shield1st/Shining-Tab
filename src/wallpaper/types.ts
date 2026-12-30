@@ -112,6 +112,20 @@ export interface EngineConfig {
 export interface Displayed {
   meta: WallpaperMeta;
   blob: Blob;
+  canGoBack?: boolean;
+}
+
+export interface WallpaperStats {
+  count: number;
+  bytes: number;
+  failures: EngineState['failures'];
+}
+
+export interface WallpaperLibrarySnapshot {
+  locals: WallpaperMeta[];
+  favorites: WallpaperMeta[];
+  recent: WallpaperMeta[];
+  stats: WallpaperStats;
 }
 
 export type RefillStatus = 'ok' | 'full' | 'busy' | 'backoff' | 'failed' | 'skipped';

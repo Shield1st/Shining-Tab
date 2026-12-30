@@ -7,6 +7,9 @@ import {
   Search,
   Cloud,
   Calendar,
+  ListTodo,
+  StickyNote,
+  Timer,
   Plus,
   Settings,
   ChevronRight,
@@ -844,6 +847,33 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Calendar size={16} className={iconClass} />
               <span>日历</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('todo')}
+              className={`${itemClass} group`}
+            >
+              <ListTodo size={16} className={iconClass} />
+              <span>待办清单</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('note')}
+              className={`${itemClass} group`}
+            >
+              <StickyNote size={16} className={iconClass} />
+              <span>便签</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('pomodoro')}
+              className={`${itemClass} group`}
+            >
+              <Timer size={16} className={iconClass} />
+              <span>番茄钟</span>
             </button>
           </div>
         )}

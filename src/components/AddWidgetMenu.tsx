@@ -1,5 +1,16 @@
 import { type RefObject } from 'react';
-import { Globe, Globe2, Clock, Search, Cloud, Calendar, FolderPlus } from 'lucide-react';
+import {
+  Globe,
+  Globe2,
+  Clock,
+  Search,
+  Cloud,
+  Calendar,
+  FolderPlus,
+  ListTodo,
+  StickyNote,
+  Timer,
+} from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { AnchoredPopover } from './AnchoredPopover';
@@ -102,6 +113,33 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         >
             <Calendar size={18} className="text-rose-500 group-hover:text-white/80"/>
             <span className="text-sm">日历</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('todo')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <ListTodo size={18} className="text-emerald-500 group-hover:text-white/80"/>
+            <span className="text-sm">待办清单</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('note')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <StickyNote size={18} className="text-amber-500 group-hover:text-white/80"/>
+            <span className="text-sm">便签</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('pomodoro')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Timer size={18} className="text-red-500 group-hover:text-white/80"/>
+            <span className="text-sm">番茄钟</span>
         </button>
         
         <div className="my-2 border-t border-zinc-200 dark:border-zinc-800"></div>

@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchBestShortcutIcon,
+  getGoogleFaviconUrl,
+  getShortcutIconCandidates,
+} from './shortcutHelpers';
+
+const validIconBytes = new Uint8Array(128).fill(1);
+
+const createImageResponse = (bytes: Uint8Array = validIconBytes, headers: HeadersInit = {}): Response =>
+  new Response(bytes as BlobPart, {
+    status: 200,
+    headers: { 'content-type': 'image/png', ...headers },
+  });
+
+describe('shortcutHelpers', () => {
+  beforeEach(() => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:icon-test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    class ValidIconImage {
+      naturalWidth = 64;
+      naturalHeight = 64;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', ValidIconImage);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps Google Favicon as the primary candidate for a site URL', () => {
+    const candidates = getShortcutIconCandidates('https://example.com/path');
+    expect(candidates[0]).toBe(getGoogleFaviconUrl('https://example.com/path'));
+    expect(candidates[1]).toBe('https://example.com/favicon.ico');
+  });
+
+  it('falls back to the next candidate when the first candidate stalls past timeout', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+
+    const fetchMock = vi.fn((input: string, init?: RequestInit) => {
+      seen.push(input);
+      if (seen.length === 1) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(createImageResponse());
+    });
+
+    const pending = fetchBestShortcutIcon('https://example.com', undefined, {
+      timeoutMs: 2_000,
+      fetchImpl: fetchMock,
+    });
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.runAllTimersAsync();
+    const result = await pending;
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toContain('t2.gstatic.com/faviconV2');
+    expect(seen[1]).toBe('https://example.com/favicon.ico');
+    expect(result).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('falls back to the next candidate when the first candidate exceeds the byte cap', async () => {
+    const seen: string[] = [];
+    const fetchMock = vi.fn(async (input: string) => {
+      seen.push(input);
+      if (seen.length === 1) {
+        return createImageResponse(new Uint8Array(1024).fill(2), { 'content-length': '1024' });
+      }
+      return createImageResponse(validIconBytes);
+    });
+
+    const result = await fetchBestShortcutIcon('https://example.com', undefined, {
+      maxBytes: 256,
+      fetchImpl: fetchMock,
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(result).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('stops immediately without trying subsequent candidates when caller aborts', async () => {
+    const controller = new AbortController();
+    const seen: string[] = [];
+    const fetchMock = vi.fn((input: string, init?: RequestInit) => {
+      seen.push(input);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+
+    const pending = fetchBestShortcutIcon('https://example.com', undefined, {
+      signal: controller.signal,
+      timeoutMs: 10_000,
+      fetchImpl: fetchMock,
+    });
+
+    controller.abort();
+    const result = await pending;
+
+    expect(result).toBeNull();
+    expect(seen).toHaveLength(1);
+  });
+});

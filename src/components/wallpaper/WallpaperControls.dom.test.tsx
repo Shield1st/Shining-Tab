@@ -129,4 +129,22 @@ describe('WallpaperControls', () => {
     expect(refillSource).toHaveBeenCalledTimes(1);
     expect(screen.getByText('壁纸下载中…')).toBeTruthy();
   });
+
+  it('disables the retry button while a refill is already in flight', () => {
+    const refillSource = vi.fn().mockResolvedValue(undefined);
+    useWallpaperRuntime.setState({
+      current: null,
+      status: 'error',
+      error: '网络不可用',
+      refilling: { 'bing:zh-cn': 1 },
+      refillSource,
+    });
+
+    render(<WallpaperControls />);
+    const retryButton = screen.getByTestId('wallpaper-retry') as HTMLButtonElement;
+    expect(retryButton.disabled).toBe(true);
+
+    fireEvent.click(retryButton);
+    expect(refillSource).not.toHaveBeenCalled();
+  });
 });

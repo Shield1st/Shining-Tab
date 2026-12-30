@@ -152,23 +152,32 @@ const releaseUrl = () => {
 };
 
 export const preload = (url: string) =>
-  new Promise<void>((resolve) => {
+  new Promise<void>((resolve, reject) => {
     const image = new Image();
     let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
+    const cleanup = () => {
       image.onload = null;
       image.onerror = null;
+    };
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolve();
     };
+    const failLoad = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error instanceof Error ? error : new Error('壁纸图片解码失败'));
+    };
     if (typeof image.decode === 'function') {
-      image.onerror = done;
+      image.onerror = () => failLoad();
       image.src = url;
-      void image.decode().then(done, done);
+      void image.decode().then(succeed, failLoad);
     } else {
-      image.onload = done;
-      image.onerror = done;
+      image.onload = succeed;
+      image.onerror = () => failLoad();
       image.src = url;
     }
   });
@@ -185,7 +194,12 @@ const refreshCanGoBack = async () => {
 const apply = async (displayed: Displayed) => {
   const token = ++applyToken;
   const url = URL.createObjectURL(displayed.blob);
-  await preload(url);
+  try {
+    await preload(url);
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
   if (token !== applyToken) {
     // A newer image was applied while this one was decoding: drop the stale result.
     URL.revokeObjectURL(url);
@@ -371,7 +385,12 @@ const init = async (): Promise<void> => {
     }
 
     if (displayed) {
-      await apply(displayed);
+      try {
+        await apply(displayed);
+      } catch (error) {
+        await fail(error instanceof Error ? error.message : undefined);
+        return;
+      }
       scheduleRefill(false);
       return;
     }
@@ -454,6 +473,7 @@ const refillSource = async () => {
   if (settings.source === 'color') return;
   const config = engineConfigFrom(settings);
   const sourceKey = sourceKeyOf(config);
+  if ((useWallpaperRuntime.getState().refilling[sourceKey] ?? 0) > 0) return;
   const isEmptyRetry = useWallpaperRuntime.getState().current === null;
   const token = isEmptyRetry ? ++requestToken : null;
   if (isEmptyRetry) {
@@ -528,6 +548,10 @@ const previous = async () => {
       await apply(displayed);
       canGoBackUpdated = displayed.canGoBack !== undefined;
     }
+  } catch (error) {
+    toast(`上一张壁纸加载失败：${error instanceof Error ? error.message : String(error)}`, {
+      tone: 'error',
+    });
   } finally {
     useWallpaperRuntime.setState({ busy: false });
     if (!canGoBackUpdated) void refreshCanGoBack();
@@ -573,6 +597,7 @@ const dislikeCurrent = async () => {
   const sourceKey = sourceKeyOf(config);
   await wallpaperEngine.ban(current.id);
   bumpLibrary();
+  let failureMessage: string | undefined;
   try {
     const displayed = await withRefilling(sourceKey, () => wallpaperEngine.next(config));
     if (displayed) {
@@ -580,17 +605,14 @@ const dislikeCurrent = async () => {
       toast('已隐藏这张壁纸');
       return;
     }
-  } catch {
-    // No next image: fall back to the empty-pool message below.
+  } catch (error) {
+    failureMessage = error instanceof Error && error.message ? error.message : undefined;
   }
 
-  clearActive('error', null);
-  toast(source === 'favorites' ? '还没有收藏的壁纸' : '没有更多壁纸了，正在下载…');
-  if (source !== 'favorites') {
-    void withRefilling(sourceKey, () =>
-      wallpaperEngine.refill(config, { manual: true }),
-    ).catch(() => undefined);
-  }
+  const resolvedError =
+    source === 'favorites' ? '还没有收藏的壁纸' : (failureMessage ?? emptyPoolMessage(source));
+  clearActive('error', resolvedError);
+  toast(resolvedError);
   void refreshCanGoBack();
 };
 

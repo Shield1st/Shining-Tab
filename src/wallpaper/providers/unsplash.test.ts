@@ -515,4 +515,65 @@ describe('unsplash failure modes, rate limiting, pagination, and download report
     await provider.reportDownload('https://api.unsplash.com/photos/p4/download', '   ');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it('does not burn hourly quota slots when fetch fails offline or times out', async () => {
+    const state = createMemoryProviderState();
+    const provider = createUnsplashProvider({
+      state,
+      now: () => NOW,
+      fetch: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(provider.listCandidates(context('topic:wallpapers|popular'))).rejects.toThrow(
+        '网络不可用',
+      );
+    }
+
+    await expect(state.get('unsplash_rate')).resolves.toBeUndefined();
+  });
+
+  it('persists HTTP 429 Retry-After cooldown, blocks during cooldown, and resumes after expiry', async () => {
+    let clock = NOW;
+    const state = createMemoryProviderState();
+    const fetchMock = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(
+        new Response('rate limited', {
+          status: 429,
+          headers: { 'Retry-After': '120' },
+        }),
+      )
+      .mockResolvedValueOnce(topicResponse([photo('after-cooldown')], 1));
+
+    const provider = createUnsplashProvider({
+      state,
+      fetch: fetchMock,
+      now: () => clock,
+    });
+
+    await expect(provider.listCandidates(context('topic:wallpapers|popular'))).rejects.toThrow(
+      UNSPLASH_RATE_MESSAGE,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(state.get('unsplash_rate')).resolves.toMatchObject({
+      requests: [NOW],
+      cooldownUntil: NOW + 120_000,
+    });
+
+    // Still inside cooldown -> blocked without calling fetch.
+    clock = NOW + 60_000;
+    await expect(provider.listCandidates(context('topic:wallpapers|popular'))).rejects.toThrow(
+      UNSPLASH_RATE_MESSAGE,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // After cooldown expires -> fetch resumes.
+    clock = NOW + 120_001;
+    const candidates = await provider.listCandidates(context('topic:wallpapers|popular', { limit: 1 }));
+    expect(candidates.map((c) => c.id)).toEqual(['us:after-cooldown']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../../store/layoutStore';
 import { Z_INDEX, resetOverlayStackForTests } from '../../utils/overlayGuard';
 import { useWallpaperRuntime } from '../../wallpaper/runtime';
 import type { WallpaperMeta } from '../../wallpaper/types';
+import {
+  ZEN_CHROME_IDLE_MS,
+  resetZenChromeVisibilityForTests,
+} from '../../hooks/useZenChromeVisibility';
 import { WallpaperControls } from './WallpaperControls';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -25,6 +29,7 @@ const sampleMeta: WallpaperMeta = {
 describe('WallpaperControls', () => {
   beforeEach(() => {
     resetOverlayStackForTests();
+    resetZenChromeVisibilityForTests();
     useLayoutStore.setState(
       {
         ...initialLayoutState,
@@ -56,6 +61,8 @@ describe('WallpaperControls', () => {
   afterEach(() => {
     cleanup();
     resetOverlayStackForTests();
+    resetZenChromeVisibilityForTests();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -98,7 +105,7 @@ describe('WallpaperControls', () => {
     expect(bar.contains(menu)).toBe(false);
     expect(menu.getAttribute('data-overlay-layer')).toBe('wallpaper-controls-menu');
     expect(menu.style.zIndex).toBe(String(Z_INDEX.popover));
-
+    expect(menu.getAttribute('role')).toBe('menu');
     expect(menu.className).toContain('border-white/60');
     expect(menu.className).toContain('bg-white/85');
     expect(menu.className).toContain('text-zinc-700');
@@ -160,18 +167,44 @@ describe('WallpaperControls', () => {
     expect(refillSource).not.toHaveBeenCalled();
   });
 
-  it('hides at opacity-0 when idle in Zen mode and reveals on hover, focus-within, or open menu', () => {
+  it('reveals on Zen entry, fades to opacity-0 after 2.5s idle, wakes on pointer activity, and stays pinned on hover or open menu', () => {
+    vi.useFakeTimers();
     useLayoutStore.setState({ isZenMode: true });
     render(<WallpaperControls />);
 
     const bar = screen.getByTestId('wallpaper-controls');
-    expect(bar.className).toContain('opacity-0');
-    expect(bar.className).not.toContain('opacity-15');
+    // Entry reveal
+    expect(bar.className).toContain('opacity-100');
     expect(bar.className).toContain('hover:opacity-100');
     expect(bar.className).toContain('focus-within:opacity-100');
 
+    // Idle fade after 2.5s
+    act(() => {
+      vi.advanceTimersByTime(ZEN_CHROME_IDLE_MS);
+    });
+    expect(bar.className).toContain('opacity-0');
+    expect(bar.className).not.toContain('opacity-15');
+
+    // Pointer movement wakes the bar
+    act(() => {
+      fireEvent.pointerMove(window);
+    });
+    expect(bar.className).toContain('opacity-100');
+
+    // Opening the menu pins the bar past the idle timeout
     fireEvent.click(screen.getByTitle('更多'));
+    act(() => {
+      vi.advanceTimersByTime(ZEN_CHROME_IDLE_MS * 2);
+    });
     expect(bar.className).toContain('opacity-100');
     expect(bar.className).not.toContain('opacity-0');
+
+    // Closing the menu via Escape allows the bar to fade after 2.5s
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(ZEN_CHROME_IDLE_MS);
+    });
+    expect(bar.className).toContain('opacity-0');
   });
 });

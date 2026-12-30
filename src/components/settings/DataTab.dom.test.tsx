@@ -138,8 +138,8 @@ describe('DataTab', () => {
 
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('backup-freshness-row').textContent).toContain('刚刚');
     });
-    expect(screen.getByTestId('backup-freshness-row').textContent).toContain('刚刚');
 
     const copiedPayload = JSON.parse(writeTextMock.mock.calls[0][0] as unknown as string) as BackupFile;
     expect(copiedPayload.wallpaperLibrary.local).toEqual([]);

@@ -416,21 +416,43 @@ const refillSource = async () => {
   if (settings.source === 'color') return;
   const config = engineConfigFrom(settings);
   const sourceKey = sourceKeyOf(config);
+  const isEmptyRetry = useWallpaperRuntime.getState().current === null;
+  const token = isEmptyRetry ? ++requestToken : null;
+  if (isEmptyRetry) {
+    useWallpaperRuntime.setState({ status: 'loading', error: null });
+  }
+  const isStillActiveEmptyRetry = () => {
+    if (token === null || token !== requestToken) return false;
+    if (useWallpaperRuntime.getState().current !== null) return false;
+    const latest = currentSettings();
+    return latest.source !== 'color' && sourceKeyOf(engineConfigFrom(latest)) === sourceKey;
+  };
   try {
     const result = await withRefilling(sourceKey, () =>
       wallpaperEngine.refill(config, { manual: true }),
     );
+    const latest = currentSettings();
     if (
       result.added.length > 0 &&
       useWallpaperRuntime.getState().current === null &&
-      sourceKeyOf(engineConfigFrom(currentSettings())) === sourceKey
+      latest.source !== 'color' &&
+      sourceKeyOf(engineConfigFrom(latest)) === sourceKey &&
+      (token === null || token === requestToken)
     ) {
-      await loadFromSource(engineConfigFrom(currentSettings()));
-    } else if (result.status === 'busy' && result.message) {
-      toast(result.message);
+      await loadFromSource(engineConfigFrom(latest));
+    } else {
+      if (result.status === 'busy' && result.message) {
+        toast(result.message);
+      }
+      if (isStillActiveEmptyRetry()) {
+        await fail(result.message);
+      }
     }
-  } catch {
+  } catch (error) {
     // The failure is recorded by the engine and shown in the source status line.
+    if (isStillActiveEmptyRetry()) {
+      await fail(error instanceof Error ? error.message : undefined);
+    }
   } finally {
     bumpLibrary();
   }

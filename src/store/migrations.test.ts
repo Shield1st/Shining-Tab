@@ -267,6 +267,34 @@ describe('migrateLayoutState', () => {
       shortBreakMinutes: 1,
       longBreakMinutes: 60,
       calmMode: false,
+      soundEnabled: true,
+      ambientSound: 'off',
+      audioVolume: 50,
+    });
+
+    const sanitizedAudio = migrateWidgets({
+      pomodoro: {
+        soundEnabled: false,
+        ambientSound: 'thunderstorm',
+        audioVolume: 180,
+      },
+    });
+    expect(sanitizedAudio.pomodoro).toMatchObject({
+      soundEnabled: false,
+      ambientSound: 'off',
+      audioVolume: 100,
+    });
+
+    const clampedLowVolume = migrateWidgets({
+      pomodoro: {
+        ambientSound: 'rain',
+        audioVolume: -25,
+      },
+    });
+    expect(clampedLowVolume.pomodoro).toMatchObject({
+      soundEnabled: true,
+      ambientSound: 'rain',
+      audioVolume: 0,
     });
 
     const productivity = migrateProductivity(
@@ -344,8 +372,8 @@ describe('migrateLayoutState', () => {
     expect((enabledMigrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(true);
   });
 
-  it('migrates legacy GeneralConfig safely and seeds customSearchEngines from non-default customSearchTemplate', () => {
-    // Legacy v5 state with a valid non-default customSearchTemplate seeds one backward-compatible entry
+  it('migrates v5 GeneralConfig safely and consolidates customSearchTemplate into customSearchEngines + activeCustomEngineId', () => {
+    // Legacy v5 state with searchEngine='custom' and valid customSearchTemplate migrates with zero data loss
     const legacyWithCustom = migrateGeneral({
       searchEngine: 'custom',
       customSearchTemplate: 'https://kagi.com/search?q=%s',
@@ -353,7 +381,7 @@ describe('migrateLayoutState', () => {
     });
     expect(legacyWithCustom).toEqual({
       searchEngine: 'custom',
-      customSearchTemplate: 'https://kagi.com/search?q=%s',
+      activeCustomEngineId: 'legacy-custom',
       openInNewTab: false,
       customSearchEngines: [
         {
@@ -365,31 +393,83 @@ describe('migrateLayoutState', () => {
       ],
     });
 
-    // Legacy state with default template or empty template does not seed redundant entries
+    // Legacy v5 state with searchEngine='custom', customSearchTemplate, and existing customSearchEngines preserves all entries
+    const legacyWithBoth = migrateGeneral({
+      searchEngine: 'custom',
+      customSearchTemplate: 'https://kagi.com/search?q=%s',
+      customSearchEngines: [
+        { id: 'gh', name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+      ],
+      openInNewTab: true,
+    });
+    expect(legacyWithBoth).toEqual({
+      searchEngine: 'custom',
+      activeCustomEngineId: 'legacy-custom',
+      openInNewTab: true,
+      customSearchEngines: [
+        { id: 'gh', name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+        {
+          id: 'legacy-custom',
+          name: '自定义引擎',
+          keyword: 'custom',
+          template: 'https://kagi.com/search?q=%s',
+        },
+      ],
+    });
+
+    // Legacy v5 state with default template and built-in engine does not seed redundant entries
     expect(
       migrateGeneral({
         searchEngine: 'google',
         customSearchTemplate: 'https://www.google.com/search?q=%s',
         openInNewTab: true,
-      }).customSearchEngines,
-    ).toEqual([]);
+      }),
+    ).toEqual({
+      searchEngine: 'google',
+      activeCustomEngineId: null,
+      customSearchEngines: [],
+      openInNewTab: true,
+    });
+
+    // Legacy v5 state with searchEngine='custom' and empty/invalid template falls back safely to google
     expect(
       migrateGeneral({
         searchEngine: 'custom',
         customSearchTemplate: '',
         openInNewTab: true,
-      }).customSearchEngines,
-    ).toEqual([]);
+      }),
+    ).toEqual({
+      searchEngine: 'google',
+      activeCustomEngineId: null,
+      customSearchEngines: [],
+      openInNewTab: true,
+    });
 
-    // Explicit empty array stays empty (user deleted all custom engines)
+    // Built-in engine with explicit empty array stays empty (user deleted all custom engines)
     expect(
       migrateGeneral({
-        searchEngine: 'custom',
+        searchEngine: 'bing',
         customSearchTemplate: 'https://kagi.com/search?q=%s',
         customSearchEngines: [],
         openInNewTab: true,
-      }).customSearchEngines,
-    ).toEqual([]);
+      }),
+    ).toEqual({
+      searchEngine: 'bing',
+      activeCustomEngineId: null,
+      customSearchEngines: [],
+      openInNewTab: true,
+    });
+
+    // v6 state with activeCustomEngineId migrates idempotently
+    const v6State = {
+      searchEngine: 'custom' as const,
+      activeCustomEngineId: 'gh',
+      openInNewTab: true,
+      customSearchEngines: [
+        { id: 'gh', name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+      ],
+    };
+    expect(migrateGeneral(v6State)).toEqual(v6State);
 
     // Sanitizes invalid templates, invalid keywords, and duplicate keywords/ids
     const sanitized = migrateGeneral({
@@ -767,6 +847,38 @@ describe('migrateLayoutState', () => {
           iconMode: 'auto',
         },
       ],
+    });
+  });
+
+  it('preserves time-progress widget items and their variant through allowlist sanitization', () => {
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'tp-1',
+              x: 0,
+              y: 2,
+              w: 4,
+              h: 2,
+              type: 'time-progress',
+              data: { variant: 'wide', extra: 'strip-me' },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      5,
+    );
+
+    const page = (migrated.pages as Record<string, unknown>[][])[0];
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({
+      i: 'tp-1',
+      type: 'time-progress',
+      w: 4,
+      h: 2,
+      data: { variant: 'wide' },
     });
   });
 });

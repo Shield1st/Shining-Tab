@@ -7,6 +7,7 @@ import { openProductivityTab } from '../../components/productivityNavigation';
 import { usePomodoroTicker } from '../../hooks/usePomodoroTicker';
 import { useWidgetVariant } from '../useWidgetVariant';
 import { formatPomodoroDisplay, getPhaseLabel } from './pomodoroTimer';
+import { unlockPomodoroAudio } from './pomodoroAudio';
 
 const stopPointer = (event: SyntheticEvent) => {
   event.stopPropagation();
@@ -51,6 +52,7 @@ export function PomodoroWidget({ id }: { id?: string }) {
     if (isRunning) {
       pausePomodoroTimer();
     } else {
+      unlockPomodoroAudio();
       startPomodoroTimer();
     }
   };

@@ -6,6 +6,7 @@ import {
   Search,
   Cloud,
   Calendar,
+  Hourglass,
   FolderPlus,
   ListTodo,
   StickyNote,
@@ -117,8 +118,17 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
 
         <button
           type="button"
+          onClick={() => handleAddWidget('time-progress')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
+        >
+            <Hourglass size={18} className="text-teal-500 group-hover:text-white/80"/>
+            <span className="text-sm">时间进度</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => handleAddWidget('todo')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <ListTodo size={18} className="text-emerald-500 group-hover:text-white/80"/>
             <span className="text-sm">待办清单</span>
@@ -127,7 +137,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         <button
           type="button"
           onClick={() => handleAddWidget('note')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <StickyNote size={18} className="text-amber-500 group-hover:text-white/80"/>
             <span className="text-sm">便签</span>
@@ -136,7 +146,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         <button
           type="button"
           onClick={() => handleAddWidget('pomodoro')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Timer size={18} className="text-red-500 group-hover:text-white/80"/>
             <span className="text-sm">番茄钟</span>

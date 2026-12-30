@@ -17,6 +17,7 @@ function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState
       ...initialLayoutState,
       hasHydrated: true,
       isEditMode: false,
+      isZenMode: false,
       isSettingsOpen: false,
       isProductivityOpen: false,
       isAddShortcutOpen: false,
@@ -211,6 +212,14 @@ describe('GridWrapper wheel page-switch guards', () => {
     expect(deleteDialog.hasAttribute('data-overlay-surface')).toBe(true);
 
     deleteDialog.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+  });
+
+  it('ignores wheel events when isZenMode is true', () => {
+    resetStore({ isZenMode: true });
+    render(<GridWrapper />);
+
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true }));
     expect(useLayoutStore.getState().currentPage).toBe(0);
   });
 });

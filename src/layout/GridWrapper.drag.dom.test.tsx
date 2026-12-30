@@ -269,4 +269,131 @@ describe('GridWrapper drag rect caching and prop stability', () => {
       expect(item).not.toHaveProperty('isResizable');
     }
   });
+
+  it('renders FolderPreviewGrid via portal during merge hover and clears it on drop', () => {
+    const mergeSpy = vi.fn();
+    resetStore({ mergeItemsIntoFolder: mergeSpy });
+
+    const { container } = render(<GridWrapper />);
+    const sc1El = container.querySelector<HTMLElement>('[data-shortcut-drop-target="sc-1"]')!;
+    const sc2El = container.querySelector<HTMLElement>('[data-shortcut-drop-target="sc-2"]')!;
+    vi.spyOn(sc1El, 'getBoundingClientRect').mockReturnValue(makeDomRect(100, 100, 80, 80));
+    vi.spyOn(sc2El, 'getBoundingClientRect').mockReturnValue(makeDomRect(260, 100, 80, 80));
+
+    const latestProps = capturedPropsHistory[capturedPropsHistory.length - 1];
+    const draggedLayoutItem: Layout = { i: 'sc-1', x: 0, y: 0, w: 1, h: 1 };
+
+    act(() => {
+      latestProps.onDragStart?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mousedown'));
+    });
+
+    // No portal overlay before hovering over a valid target
+    expect(document.body.querySelector('.z-\\[120\\]')).toBeNull();
+
+    act(() => {
+      latestProps.onDrag?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mousemove', { clientX: 300, clientY: 140 }));
+    });
+
+    // Portal overlay mounts directly in document.body with FolderPreviewGrid and count badge "2"
+    const portalOverlay = document.body.querySelector<HTMLElement>('.z-\\[120\\]');
+    expect(portalOverlay).not.toBeNull();
+    expect(portalOverlay?.textContent).toContain('2');
+
+    act(() => {
+      const propsDuringDrag = capturedPropsHistory[capturedPropsHistory.length - 1];
+      propsDuringDrag.onDragStop?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mouseup', { clientX: 300, clientY: 140 }));
+    });
+
+    expect(mergeSpy).toHaveBeenCalledWith('sc-1', 'sc-2');
+    expect(document.body.querySelector('.z-\\[120\\]')).toBeNull();
+  });
+
+  it('skips the immediate post-merge handleLayoutChange via skipNextLayoutChangeRef and resumes after tick', () => {
+    vi.useFakeTimers();
+    try {
+      const mergeSpy = vi.fn();
+      const updateLayoutSpy = vi.fn();
+      resetStore({
+        mergeItemsIntoFolder: mergeSpy,
+        updateLayout: updateLayoutSpy,
+      });
+
+      const { container } = render(<GridWrapper />);
+      const sc1El = container.querySelector<HTMLElement>('[data-shortcut-drop-target="sc-1"]')!;
+      const sc2El = container.querySelector<HTMLElement>('[data-shortcut-drop-target="sc-2"]')!;
+      vi.spyOn(sc1El, 'getBoundingClientRect').mockReturnValue(makeDomRect(100, 100, 80, 80));
+      vi.spyOn(sc2El, 'getBoundingClientRect').mockReturnValue(makeDomRect(260, 100, 80, 80));
+
+      const draggedLayoutItem: Layout = { i: 'sc-1', x: 0, y: 0, w: 1, h: 1 };
+      const latestProps = capturedPropsHistory[capturedPropsHistory.length - 1];
+
+      act(() => {
+        latestProps.onDragStart?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mousedown'));
+        latestProps.onDrag?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mousemove', { clientX: 300, clientY: 140 }));
+        latestProps.onDragStop?.([], draggedLayoutItem, draggedLayoutItem, draggedLayoutItem, new MouseEvent('mouseup', { clientX: 300, clientY: 140 }));
+      });
+
+      expect(mergeSpy).toHaveBeenCalledWith('sc-1', 'sc-2');
+
+      // Immediate post-merge onLayoutChange must be skipped
+      const propsAfterStop = capturedPropsHistory[capturedPropsHistory.length - 1];
+      act(() => {
+        propsAfterStop.onLayoutChange?.([
+          { i: 'sc-1', x: 2, y: 0, w: 1, h: 1 },
+          { i: 'sc-2', x: 2, y: 0, w: 1, h: 1 },
+        ]);
+      });
+      expect(updateLayoutSpy).not.toHaveBeenCalled();
+
+      // Next layout change (and after timer flush) commits normally
+      act(() => {
+        vi.runAllTimers();
+      });
+      act(() => {
+        propsAfterStop.onLayoutChange?.([
+          { i: 'sc-1', x: 1, y: 1, w: 1, h: 1 },
+          { i: 'sc-2', x: 3, y: 0, w: 1, h: 1 },
+        ]);
+      });
+      expect(updateLayoutSpy).toHaveBeenCalledTimes(1);
+      expect(updateLayoutSpy).toHaveBeenCalledWith([
+        {
+          i: 'sc-1',
+          x: 1,
+          y: 1,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          pinned: false,
+          data: { title: 'One', url: 'https://one.example' },
+        },
+        {
+          i: 'sc-2',
+          x: 3,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          pinned: false,
+          data: { title: 'Two', url: 'https://two.example' },
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores onLayoutChange when isEditMode is false', () => {
+    const updateLayoutSpy = vi.fn();
+    resetStore({ isEditMode: false, updateLayout: updateLayoutSpy });
+
+    render(<GridWrapper />);
+    const latestProps = capturedPropsHistory[capturedPropsHistory.length - 1];
+
+    act(() => {
+      latestProps.onLayoutChange?.([{ i: 'sc-1', x: 4, y: 4, w: 1, h: 1 }]);
+    });
+
+    expect(updateLayoutSpy).not.toHaveBeenCalled();
+  });
 });

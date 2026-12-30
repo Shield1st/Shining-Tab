@@ -229,7 +229,13 @@ const CASES = [
     id: 'search-custom',
     tab: 'search',
     title: '搜索 · 自定义引擎',
-    general: { searchEngine: 'custom', customSearchTemplate: 'https://www.google.com/search?q=%s' },
+    general: {
+      searchEngine: 'custom',
+      activeCustomEngineId: 'gh',
+      customSearchEngines: [
+        { id: 'gh', name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+      ],
+    },
   },
   {
     id: 'search-custom-engines',

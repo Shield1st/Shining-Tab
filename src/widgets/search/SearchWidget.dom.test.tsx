@@ -36,8 +36,9 @@ describe('SearchWidget and EngineMenu', () => {
       general: {
         ...state.general,
         searchEngine: 'duckduckgo',
+        activeCustomEngineId: null,
+        customSearchEngines: [],
         openInNewTab: true,
-        customSearchTemplate: '',
       },
       widgets: {
         ...state.widgets,
@@ -160,7 +161,25 @@ describe('SearchWidget and EngineMenu', () => {
     expect(options[0].getAttribute('aria-selected')).toBe('true');
   });
 
-  it('supports EngineMenu ARIA roles, keyboard navigation, focus restoration, and floating-panel surface', () => {
+  it('supports EngineMenu ARIA roles, custom engines, 管理引擎 link, keyboard navigation, and focus restoration', () => {
+    act(() => {
+      useLayoutStore.setState((state) => ({
+        general: {
+          ...state.general,
+          searchEngine: 'duckduckgo',
+          activeCustomEngineId: null,
+          customSearchEngines: [
+            {
+              id: 'gh',
+              name: 'GitHub',
+              keyword: 'gh',
+              template: 'https://github.com/search?q=%s',
+            },
+          ],
+        },
+      }));
+    });
+
     render(<SearchWidget />);
     const trigger = screen.getByTestId('search-engine-button');
     const input = screen.getByRole('combobox', { name: '搜索' });
@@ -173,36 +192,65 @@ describe('SearchWidget and EngineMenu', () => {
     expect(menu.className).toContain('bg-white/85');
     expect(menu.className).toContain('border-white/60');
 
-    const items = screen.getAllByRole('menuitemradio');
-    expect(items).toHaveLength(5);
+    // 4 built-in + 1 custom = 5 menuitemradio, plus 1 trailing 管理引擎 menuitem
+    const radioItems = screen.getAllByRole('menuitemradio');
+    expect(radioItems).toHaveLength(5);
+    const manageItem = screen.getByTestId('search-engine-manage');
+    expect(manageItem.getAttribute('role')).toBe('menuitem');
+    expect(manageItem.textContent).toContain('管理引擎');
 
     // Current engine is duckduckgo (index 3) and receives initial focus
-    expect(items[3].getAttribute('aria-checked')).toBe('true');
-    expect(items[0].getAttribute('aria-checked')).toBe('false');
-    expect(document.activeElement).toBe(items[3]);
+    expect(radioItems[3].getAttribute('aria-checked')).toBe('true');
+    expect(radioItems[0].getAttribute('aria-checked')).toBe('false');
+    expect(document.activeElement).toBe(radioItems[3]);
 
     // Home jumps to Google (index 0)
     fireEvent.keyDown(menu, { key: 'Home' });
-    expect(document.activeElement).toBe(items[0]);
+    expect(document.activeElement).toBe(radioItems[0]);
 
-    // End jumps to Custom (index 4)
+    // End jumps to 管理引擎 (last item)
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(document.activeElement).toBe(items[4]);
+    expect(document.activeElement).toBe(manageItem);
 
     // ArrowDown wraps to index 0
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(items[0]);
+    expect(document.activeElement).toBe(radioItems[0]);
 
-    // ArrowUp wraps to index 4
+    // ArrowUp wraps to 管理引擎
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(items[4]);
+    expect(document.activeElement).toBe(manageItem);
+
+    // ArrowUp from 管理引擎 focuses GitHub (custom engine)
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(radioItems[4]);
 
     // Escape closes the menu and restores focus to the trigger button
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
-    // Reopen, move to Bing (index 1), and select with Enter -> focuses search input
+    // Reopen, select custom engine GitHub with Enter -> updates searchEngine + activeCustomEngineId & focuses input
+    fireEvent.click(trigger);
+    const customMenu = screen.getByRole('menu', { name: '搜索引擎' });
+    fireEvent.keyDown(customMenu, { key: 'ArrowDown' });
+    fireEvent.keyDown(customMenu, { key: 'Enter' });
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useLayoutStore.getState().general.searchEngine).toBe('custom');
+    expect(useLayoutStore.getState().general.activeCustomEngineId).toBe('gh');
+    expect(trigger.getAttribute('title')).toBe('GitHub');
+    expect(document.activeElement).toBe(input);
+
+    // Submitting a normal query now searches GitHub
+    fireEvent.change(input, { target: { value: 'zustand' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://github.com/search?q=zustand',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    // Reopen, Home -> ArrowDown to Bing -> Enter
     fireEvent.click(trigger);
     const reopenedMenu = screen.getByRole('menu', { name: '搜索引擎' });
     fireEvent.keyDown(reopenedMenu, { key: 'Home' });
@@ -211,6 +259,7 @@ describe('SearchWidget and EngineMenu', () => {
 
     expect(screen.queryByRole('menu')).toBeNull();
     expect(useLayoutStore.getState().general.searchEngine).toBe('bing');
+    expect(useLayoutStore.getState().general.activeCustomEngineId).toBeNull();
     expect(document.activeElement).toBe(input);
 
     // Reopen, move to Baidu (index 2), and select with Space -> focuses search input
@@ -224,12 +273,13 @@ describe('SearchWidget and EngineMenu', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('displays an inline glassmorphic badge for built-in and custom prefixes and submits without changing default engine', async () => {
+  it('requires explicit ! prefix, supports Tab activation and removable badge, and never hijacks bare queries', async () => {
     act(() => {
       useLayoutStore.setState((state) => ({
         general: {
           ...state.general,
           searchEngine: 'google',
+          activeCustomEngineId: null,
           customSearchEngines: [
             {
               id: 'gh',
@@ -245,10 +295,30 @@ describe('SearchWidget and EngineMenu', () => {
     render(<SearchWidget />);
     const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
 
-    // No badge by default
+    // Bare single-letter queries like "b test" or "g major" do NOT trigger prefix badge or strip letters
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'b test' } });
     expect(screen.queryByTestId('search-prefix-badge')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=b%20test',
+      '_blank',
+      'noopener,noreferrer',
+    );
 
-    // Built-in prefix !b shows Bing badge and submits stripped query
+    openSpy.mockClear();
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'g major' } });
+    expect(screen.queryByTestId('search-prefix-badge')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=g%20major',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    // Built-in prefix !b shows removable Bing badge and submits stripped query
+    openSpy.mockClear();
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '!b hello world' } });
     const bingBadge = screen.getByTestId('search-prefix-badge');
@@ -263,11 +333,17 @@ describe('SearchWidget and EngineMenu', () => {
     );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
 
-    // Custom engine prefix gh shows GitHub badge and submits formatted template URL
+    // Pressing Tab on "!gh" activates the removable GitHub prefix badge
+    openSpy.mockClear();
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: 'gh react' } });
+    fireEvent.change(input, { target: { value: '!gh' } });
+    expect(screen.queryByTestId('search-prefix-badge')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(input.value).toBe('!gh ');
     expect(screen.getByTestId('search-prefix-badge').textContent).toContain('GitHub');
 
+    // Typing after Tab activation submits to GitHub
+    fireEvent.change(input, { target: { value: '!gh react' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(openSpy).toHaveBeenCalledWith(
       'https://github.com/search?q=react',
@@ -276,9 +352,17 @@ describe('SearchWidget and EngineMenu', () => {
     );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
 
+    // Clicking the remove button on the badge strips the prefix while keeping the query
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '!b 天气' } });
+    expect(screen.getByTestId('search-prefix-badge').textContent).toContain('Bing');
+    fireEvent.click(screen.getByTestId('search-prefix-remove'));
+    expect(screen.queryByTestId('search-prefix-badge')).toBeNull();
+    expect(input.value).toBe('天气');
+
     // Prefix without query disables submit and does not open a URL
     openSpy.mockClear();
-    fireEvent.change(input, { target: { value: 'g ' } });
+    fireEvent.change(input, { target: { value: '!g ' } });
     expect(screen.getByTestId('search-prefix-badge').textContent).toContain('Google');
     expect((screen.getByTestId('search-submit') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(input, { key: 'Enter' });

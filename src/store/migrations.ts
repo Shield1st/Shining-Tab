@@ -19,7 +19,7 @@ import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 
 export type { CustomSearchEngine };
 
-export const PERSIST_VERSION = 5;
+export const PERSIST_VERSION = 6;
 /** v5 widened the grid from 12 to 16 columns; older layouts are shifted right to stay centred. */
 export const V5_COLUMN_SHIFT = 2;
 
@@ -136,7 +136,7 @@ export interface AppearanceSettings {
 
 export interface GeneralConfig {
   searchEngine: SearchEngineId;
-  customSearchTemplate: string;
+  activeCustomEngineId: string | null;
   customSearchEngines: CustomSearchEngine[];
   openInNewTab: boolean;
 }
@@ -149,11 +149,16 @@ export interface WeatherCity {
   country?: string;
 }
 
+export type PomodoroAmbientSound = 'off' | 'white' | 'rain' | 'warm';
+
 export interface PomodoroSettings {
   focusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
   calmMode: boolean;
+  soundEnabled: boolean;
+  ambientSound: PomodoroAmbientSound;
+  audioVolume: number;
 }
 
 export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
@@ -190,6 +195,9 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
   calmMode: true,
+  soundEnabled: true,
+  ambientSound: 'off',
+  audioVolume: 50,
 };
 
 export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
@@ -299,6 +307,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  'time-progress': { w: 2, h: 2 },
   todo: { w: 2, h: 2 },
   note: { w: 2, h: 2 },
   pomodoro: { w: 2, h: 2 },
@@ -338,7 +347,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 
 export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
   searchEngine: 'google',
-  customSearchTemplate: DEFAULT_CUSTOM_SEARCH_TEMPLATE,
+  activeCustomEngineId: null,
   customSearchEngines: [],
   openInNewTab: true,
 };
@@ -386,6 +395,7 @@ const VALID_ITEM_TYPES = new Set([
   'weather',
   'search',
   'calendar',
+  'time-progress',
   'todo',
   'note',
   'pomodoro',
@@ -476,73 +486,119 @@ const clampNumber = (value: unknown, min: number, max: number, fallback: number)
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 
-const migrateCustomSearchEngines = (
-  raw: unknown,
-  legacyTemplate: string,
-): CustomSearchEngine[] => {
-  if (Array.isArray(raw)) {
-    const engines: CustomSearchEngine[] = [];
-    const seenIds = new Set<string>();
-    const seenKeywords = new Set<string>();
+const createUniqueLegacyEngine = (
+  template: string,
+  existing: readonly CustomSearchEngine[],
+): CustomSearchEngine => {
+  const usedIds = new Set(existing.map((entry) => entry.id));
+  const usedKeywords = new Set(existing.map((entry) => normalizeSearchKeyword(entry.keyword)));
 
-    for (const entry of raw) {
-      if (!isRecord(entry)) continue;
-      const id = typeof entry.id === 'string' ? entry.id.trim() : '';
-      const name = typeof entry.name === 'string' ? entry.name.trim() : '';
-      const keyword = typeof entry.keyword === 'string' ? normalizeSearchKeyword(entry.keyword) : '';
-      const template = typeof entry.template === 'string' ? entry.template.trim() : '';
+  let id = 'legacy-custom';
+  let idSuffix = 1;
+  while (usedIds.has(id)) {
+    id = `legacy-custom-${idSuffix}`;
+    idSuffix += 1;
+  }
 
-      if (!id || !name || !isValidSearchKeyword(keyword) || !isValidCustomSearchTemplate(template)) {
-        continue;
-      }
-      if (seenIds.has(id) || seenKeywords.has(keyword)) continue;
+  let keyword = 'custom';
+  let kwSuffix = 1;
+  while (usedKeywords.has(keyword)) {
+    keyword = `custom${kwSuffix}`;
+    kwSuffix += 1;
+  }
 
-      seenIds.add(id);
-      seenKeywords.add(keyword);
-      engines.push({ id, name, keyword, template });
+  return {
+    id,
+    name: '自定义引擎',
+    keyword,
+    template,
+  };
+};
+
+const sanitizeCustomSearchEngines = (raw: unknown): CustomSearchEngine[] => {
+  if (!Array.isArray(raw)) return [];
+
+  const engines: CustomSearchEngine[] = [];
+  const seenIds = new Set<string>();
+  const seenKeywords = new Set<string>();
+
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const keyword = typeof entry.keyword === 'string' ? normalizeSearchKeyword(entry.keyword) : '';
+    const template = typeof entry.template === 'string' ? entry.template.trim() : '';
+
+    if (!id || !name || !isValidSearchKeyword(keyword) || !isValidCustomSearchTemplate(template)) {
+      continue;
     }
+    if (seenIds.has(id) || seenKeywords.has(keyword)) continue;
 
-    return engines;
+    seenIds.add(id);
+    seenKeywords.add(keyword);
+    engines.push({ id, name, keyword, template });
   }
 
-  const trimmedLegacy = legacyTemplate.trim();
-  if (
-    trimmedLegacy &&
-    trimmedLegacy !== DEFAULT_CUSTOM_SEARCH_TEMPLATE &&
-    isValidCustomSearchTemplate(trimmedLegacy)
-  ) {
-    return [
-      {
-        id: 'legacy-custom',
-        name: '自定义引擎',
-        keyword: 'custom',
-        template: trimmedLegacy,
-      },
-    ];
-  }
-
-  return [];
+  return engines;
 };
 
 export const migrateGeneral = (raw: unknown): GeneralConfig => {
   const general = isRecord(raw) ? raw : {};
-  const customSearchTemplate =
-    typeof general.customSearchTemplate === 'string'
-      ? general.customSearchTemplate
-      : DEFAULT_CUSTOM_SEARCH_TEMPLATE;
+  const rawEngine: SearchEngineId =
+    typeof general.searchEngine === 'string' && isSearchEngineId(general.searchEngine)
+      ? general.searchEngine
+      : DEFAULT_GENERAL_CONFIG.searchEngine;
+  const legacyTemplate =
+    typeof general.customSearchTemplate === 'string' ? general.customSearchTemplate.trim() : '';
+  const hasExplicitEnginesArray = Array.isArray(general.customSearchEngines);
+  const customSearchEngines = sanitizeCustomSearchEngines(general.customSearchEngines);
+
+  const rawActiveId =
+    typeof general.activeCustomEngineId === 'string' ? general.activeCustomEngineId.trim() : '';
+  let activeCustomEngineId: string | null =
+    rawActiveId && customSearchEngines.some((entry) => entry.id === rawActiveId)
+      ? rawActiveId
+      : null;
+
+  // Migrate legacy v5 `customSearchTemplate` into `customSearchEngines[]` without data loss.
+  const shouldMigrateLegacyTemplate =
+    isValidCustomSearchTemplate(legacyTemplate) &&
+    ((!hasExplicitEnginesArray &&
+      (rawEngine === 'custom' || legacyTemplate !== DEFAULT_CUSTOM_SEARCH_TEMPLATE)) ||
+      (rawEngine === 'custom' && activeCustomEngineId === null));
+
+  let migratedLegacyId: string | null = null;
+  if (shouldMigrateLegacyTemplate) {
+    const existingMatch = customSearchEngines.find((entry) => entry.template === legacyTemplate);
+    if (existingMatch) {
+      migratedLegacyId = existingMatch.id;
+    } else {
+      const migratedEntry = createUniqueLegacyEngine(legacyTemplate, customSearchEngines);
+      customSearchEngines.push(migratedEntry);
+      migratedLegacyId = migratedEntry.id;
+    }
+  }
+
+  let searchEngine: SearchEngineId = rawEngine;
+  if (searchEngine === 'custom') {
+    if (activeCustomEngineId === null) {
+      activeCustomEngineId = migratedLegacyId ?? customSearchEngines[0]?.id ?? null;
+    }
+    if (activeCustomEngineId === null) {
+      searchEngine = DEFAULT_GENERAL_CONFIG.searchEngine;
+    }
+  } else {
+    activeCustomEngineId = null;
+  }
 
   return {
-    searchEngine:
-      typeof general.searchEngine === 'string' && isSearchEngineId(general.searchEngine)
-        ? general.searchEngine
-        : DEFAULT_GENERAL_CONFIG.searchEngine,
-    customSearchTemplate,
-    customSearchEngines: migrateCustomSearchEngines(
-      general.customSearchEngines,
-      customSearchTemplate,
-    ),
+    searchEngine,
+    activeCustomEngineId,
+    customSearchEngines,
     openInNewTab:
-      typeof general.openInNewTab === 'boolean' ? general.openInNewTab : DEFAULT_GENERAL_CONFIG.openInNewTab,
+      typeof general.openInNewTab === 'boolean'
+        ? general.openInNewTab
+        : DEFAULT_GENERAL_CONFIG.openInNewTab,
   };
 };
 
@@ -785,11 +841,24 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
         DEFAULT_POMODORO_SETTINGS.longBreakMinutes,
       ),
       calmMode: bool(pomodoro.calmMode, DEFAULT_POMODORO_SETTINGS.calmMode),
+      soundEnabled: bool(pomodoro.soundEnabled, DEFAULT_POMODORO_SETTINGS.soundEnabled),
+      ambientSound: pick(
+        pomodoro.ambientSound,
+        POMODORO_AMBIENT_SOUNDS,
+        DEFAULT_POMODORO_SETTINGS.ambientSound,
+      ),
+      audioVolume: clampNumber(
+        pomodoro.audioVolume,
+        0,
+        100,
+        DEFAULT_POMODORO_SETTINGS.audioVolume,
+      ),
     },
     showFocusGlance: bool(widgets.showFocusGlance, DEFAULT_WIDGET_SETTINGS.showFocusGlance),
   };
 };
 
+const POMODORO_AMBIENT_SOUNDS: readonly PomodoroAmbientSound[] = ['off', 'white', 'rain', 'warm'];
 const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
 const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
 

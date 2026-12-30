@@ -506,4 +506,44 @@ describe('CommandPalette', () => {
     expect(openSpy).toHaveBeenCalledWith('https://duckduckgo.com/?q=privacy', '_self');
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
   });
+
+  it('uses CSS theme tokens for glass blur, active selection, icons, and engine badge without hardcoded indigo classes', () => {
+    resetStores();
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const palette = screen.getByTestId('command-palette');
+    expect(palette.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(palette.className).not.toContain('backdrop-blur-2xl');
+
+    const activeOption = palette.querySelector('[role="option"][aria-selected="true"]');
+    expect(activeOption).toBeTruthy();
+    expect(activeOption?.className).toContain('bg-[var(--accent-soft)]');
+    expect(activeOption?.className).not.toMatch(/\bindigo-/);
+
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '1+1' } });
+    const calcOption = screen.getByTestId('palette-item-calculator');
+    expect(calcOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(calcOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(calcOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    fireEvent.change(input, { target: { value: '工作区' } });
+    const folderOption = screen.getByTestId('palette-item-folder:folder-work');
+    expect(folderOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(folderOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(folderOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    fireEvent.change(input, { target: { value: '!ddg tokens' } });
+    const fallbackOption = screen.getByTestId('palette-item-web-fallback');
+    expect(fallbackOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(fallbackOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(fallbackOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    const engineBadge = screen.getByTestId('palette-engine-badge');
+    expect(engineBadge.className).toContain('bg-[var(--accent-soft)]');
+    expect(engineBadge.className).toContain('text-[var(--accent)]');
+    expect(engineBadge.className).toContain('border-[var(--accent)]');
+    expect(engineBadge.className).not.toMatch(/\bindigo-/);
+  });
 });

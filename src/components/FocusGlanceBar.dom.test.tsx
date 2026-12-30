@@ -154,4 +154,32 @@ describe('FocusGlanceBar', () => {
     expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
     expect(localStorage.getItem(PRODUCTIVITY_TAB_KEY)).toBe('todo');
   });
+
+  it('uses CSS theme tokens for glass blur and accent styling without hardcoded indigo classes', () => {
+    resetStore({
+      widgets: { ...DEFAULT_WIDGET_SETTINGS, showFocusGlance: true },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        dailyFocus: '验证主题令牌',
+        dailyFocusCompleted: true,
+        todos: [{ id: 't1', text: '核对令牌', completed: false, createdAt: 1 }],
+      },
+    });
+
+    render(<FocusGlanceBar />);
+
+    const bar = screen.getByTestId('focus-glance-bar');
+    expect(bar.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(bar.className).not.toContain('backdrop-blur-xl');
+
+    const toggle = screen.getByTestId('focus-glance-toggle');
+    expect(toggle.className).toContain('border-[var(--accent)]');
+    expect(toggle.className).toContain('bg-[var(--accent)]');
+    expect(toggle.className).not.toMatch(/\bindigo-/);
+
+    const chip = screen.getByTestId('focus-glance-todo-chip');
+    expect(chip.className).toContain('bg-[var(--accent-soft)]');
+    expect(chip.className).toContain('text-[var(--accent)]');
+    expect(chip.className).not.toMatch(/\bindigo-/);
+  });
 });

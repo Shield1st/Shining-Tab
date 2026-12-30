@@ -16,6 +16,7 @@ import { GRID_COLS, GRID_ROWS } from './placement'
 import { WidgetContainer } from '../components/WidgetContainer'
 import { SearchWidget } from '../widgets/search/SearchWidget'
 import { ClockWidget } from '../widgets/clock/ClockWidget'
+import { WorldClockWidget } from '../widgets/world-clock/WorldClockWidget'
 import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
@@ -436,6 +437,8 @@ export function GridWrapper() {
         return <SearchWidget />
       case 'clock':
         return <ClockWidget id={item.i} />
+      case 'world-clock':
+        return <WorldClockWidget id={item.i} />
       case 'shortcut':
         return <ShortcutWidget data={item.data} />
       case 'folder':
@@ -488,6 +491,7 @@ export function GridWrapper() {
               item.type === 'folder' ||
               item.type === 'search' ||
               item.type === 'clock' ||
+              item.type === 'world-clock' ||
               item.type === 'weather'
             const isShortcutLike = item.type === 'shortcut' || item.type === 'folder'
 

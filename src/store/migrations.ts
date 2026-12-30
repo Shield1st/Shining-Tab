@@ -14,6 +14,7 @@ import {
   type CustomSearchEngine,
   type SearchEngineId,
 } from '../utils/searchEngine';
+import { isValidTimeZone } from '../widgets/clock/clockText';
 
 export type { CustomSearchEngine };
 
@@ -84,14 +85,46 @@ export interface WallpaperSettings {
 
 export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
+export type PageSwitcherPosition = 'bottom' | 'top';
 export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
 export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
 export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
+
+export const WORKSPACE_ICON_IDS = [
+  'home',
+  'briefcase',
+  'code',
+  'book',
+  'compass',
+  'sparkles',
+  'terminal',
+  'music',
+  'gamepad',
+  'bookmark',
+  'coffee',
+  'layers',
+  'globe',
+  'palette',
+] as const;
+
+export type WorkspaceIconId = (typeof WORKSPACE_ICON_IDS)[number];
+
+export type PageIcon =
+  | { type: 'lucide'; name: WorkspaceIconId }
+  | { type: 'emoji'; value: string };
+
+export interface PageMeta {
+  name: string;
+  icon?: PageIcon;
+}
+
+export const MAX_PAGE_NAME_LENGTH = 16;
 
 export interface AppearanceSettings {
   labelStyle: LabelStyle;
   showLabels: boolean;
   iconSize: IconSize;
+  pageSwitcherPosition: PageSwitcherPosition;
   themePreset: ThemePresetId;
   glassBlur: number;
   widgetRadius: WidgetRadiusId;
@@ -187,8 +220,31 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   showHolidays: true,
 };
 
+export interface WorldClockCity {
+  id: string;
+  name: string;
+  timeZone: string;
+}
+
+export interface WorldClockSettings {
+  cities: WorldClockCity[];
+}
+
+export const MAX_WORLD_CLOCK_CITIES = 4;
+
+export const DEFAULT_WORLD_CLOCK_CITIES: readonly WorldClockCity[] = [
+  { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+  { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+  { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+];
+
+export const DEFAULT_WORLD_CLOCK_SETTINGS: WorldClockSettings = {
+  cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
+};
+
 export interface WidgetSettings {
   clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  worldClock: WorldClockSettings;
   /**
    * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
    * `locationMode` is always 'city'; no city → the widget asks the user to set one.
@@ -204,6 +260,9 @@ export interface WidgetSettings {
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   clock: { hour24: true, showSeconds: false, showLunar: true },
+  worldClock: {
+    cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
+  },
   weather: { locationMode: 'city', city: null },
   search: { suggest: true },
   calendar: { ...DEFAULT_CALENDAR_SETTINGS },
@@ -214,6 +273,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
 /** Default footprint per widget type (grid cells). */
 export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   clock: { w: 2, h: 2 },
+  'world-clock': { w: 2, h: 2 },
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
@@ -243,6 +303,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   labelStyle: 'auto',
   showLabels: true,
   iconSize: 'md',
+  pageSwitcherPosition: 'bottom',
   themePreset: 'aurora',
   glassBlur: 24,
   widgetRadius: 'pill',
@@ -315,6 +376,7 @@ const ROTATIONS: RotationMode[] = ['tab', 'session', 'hourly', 'daily', 'manual'
 const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorites', 'local', 'color'];
 const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
+export const PAGE_SWITCHER_POSITIONS: readonly PageSwitcherPosition[] = ['bottom', 'top'];
 const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
 const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
 const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
@@ -506,6 +568,11 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
     iconSize: pick(appearance.iconSize, ICON_SIZES, DEFAULT_APPEARANCE.iconSize),
+    pageSwitcherPosition: pick(
+      appearance.pageSwitcherPosition,
+      PAGE_SWITCHER_POSITIONS,
+      DEFAULT_APPEARANCE.pageSwitcherPosition,
+    ),
     themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
     glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
     widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
@@ -513,9 +580,93 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
   };
 };
 
+export const sanitizePageName = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  return Array.from(raw.trim()).slice(0, MAX_PAGE_NAME_LENGTH).join('');
+};
+
+export const sanitizePageIcon = (raw: unknown): PageIcon | undefined => {
+  if (!isRecord(raw)) return undefined;
+  if (raw.type === 'lucide') {
+    if (
+      typeof raw.name === 'string' &&
+      (WORKSPACE_ICON_IDS as readonly string[]).includes(raw.name)
+    ) {
+      return { type: 'lucide', name: raw.name as WorkspaceIconId };
+    }
+    return undefined;
+  }
+  if (raw.type === 'emoji') {
+    if (typeof raw.value !== 'string') return undefined;
+    const trimmed = raw.value.trim();
+    if (!trimmed) return undefined;
+    if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+      const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' });
+      const first = segmenter.segment(trimmed)[Symbol.iterator]().next().value;
+      const grapheme = first?.segment?.trim();
+      if (grapheme && grapheme.length <= 16) {
+        return { type: 'emoji', value: grapheme };
+      }
+      return undefined;
+    }
+    const fallback = Array.from(trimmed).slice(0, 4).join('').trim();
+    return fallback ? { type: 'emoji', value: fallback } : undefined;
+  }
+  return undefined;
+};
+
+export const normalizePageMeta = (raw: unknown, pageCount: number): PageMeta[] => {
+  const count = Math.max(0, Math.floor(Number.isFinite(pageCount) ? pageCount : 0));
+  const list = Array.isArray(raw) ? raw : [];
+  const result: PageMeta[] = [];
+
+  for (let index = 0; index < count; index += 1) {
+    const entry = list[index];
+    if (!isRecord(entry)) {
+      result.push({ name: '' });
+      continue;
+    }
+    const name = sanitizePageName(entry.name);
+    const icon = sanitizePageIcon(entry.icon);
+    result.push(icon ? { name, icon } : { name });
+  }
+
+  return result;
+};
+
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 
 const CALENDAR_WEEK_STARTS: readonly CalendarWeekStart[] = ['monday', 'sunday'];
+
+const migrateWorldClockCities = (rawWorldClock: unknown): WorldClockCity[] => {
+  if (!isRecord(rawWorldClock) || !Array.isArray(rawWorldClock.cities)) {
+    return DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city }));
+  }
+
+  const cities: WorldClockCity[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of rawWorldClock.cities) {
+    if (!isRecord(entry)) continue;
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const timeZone = typeof entry.timeZone === 'string' ? entry.timeZone.trim() : '';
+    if (!name || !timeZone || !isValidTimeZone(timeZone)) continue;
+
+    const id =
+      typeof entry.id === 'string' && entry.id.trim().length > 0
+        ? entry.id.trim()
+        : `${timeZone.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${name}`;
+    const dedupeKey = `${timeZone}|${name}`;
+    if (seen.has(dedupeKey) || seen.has(id)) continue;
+    seen.add(dedupeKey);
+    seen.add(id);
+
+    cities.push({ id, name, timeZone });
+    if (cities.length >= MAX_WORLD_CLOCK_CITIES) break;
+  }
+
+  return cities;
+};
 
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
@@ -543,6 +694,9 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
       showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
       showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+    },
+    worldClock: {
+      cities: migrateWorldClockCities(widgets.worldClock),
     },
     weather: {
       locationMode: 'city',
@@ -736,8 +890,11 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
     const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;
     const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [[]];
     result.pages = normalized;
+    result.pageMeta = normalizePageMeta(state.pageMeta, normalized.length);
     const currentPage = typeof state.currentPage === 'number' ? state.currentPage : 0;
     result.currentPage = Math.min(Math.max(0, currentPage), Math.max(0, normalized.length - 1));
+  } else {
+    delete result.pageMeta;
   }
   return result;
 };

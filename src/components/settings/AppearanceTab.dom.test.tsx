@@ -87,5 +87,8 @@ describe('AppearanceTab', () => {
 
     fireEvent.click(screen.getByTestId('icon-size-lg'));
     expect(useLayoutStore.getState().appearance.iconSize).toBe('lg');
+
+    fireEvent.click(screen.getByTestId('page-switcher-position-top'));
+    expect(useLayoutStore.getState().appearance.pageSwitcherPosition).toBe('top');
   });
 });

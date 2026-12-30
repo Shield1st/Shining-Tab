@@ -148,7 +148,9 @@ describe('Wallpaper settings dark hover styles and CurrentWallpaperCard popover 
 
     expect(screen.queryByTestId('unsplash-order-popular')).toBeNull();
     expect(screen.queryByTestId('unsplash-order-latest')).toBeNull();
-    expect(screen.getAllByText('按相关度与点赞数')).toHaveLength(1);
+    const sortHint = screen.getByText('按相关度与点赞数');
+    expect(sortHint.hasAttribute('data-settings-hint')).toBe(true);
+    expect(sortHint.closest('[data-settings-block]')).toBeNull();
 
     rerender(
       <UnsplashOptions

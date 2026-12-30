@@ -65,10 +65,10 @@ export function UnsplashOptions(props: SourceOptionsProps) {
           className={inputClass}
         />
       )}
-      <SettingsBlock label="排序">
-        {wallpaper.unsplashTopic === 'custom' ? (
-          <HintText>按相关度与点赞数</HintText>
-        ) : (
+      {wallpaper.unsplashTopic === 'custom' ? (
+        <HintText>按相关度与点赞数</HintText>
+      ) : (
+        <SettingsBlock label="排序">
           <SegmentedControl
             value={wallpaper.unsplashOrder}
             options={[
@@ -79,8 +79,8 @@ export function UnsplashOptions(props: SourceOptionsProps) {
             testIdPrefix="unsplash-order"
             ariaLabel="排序"
           />
-        )}
-      </SettingsBlock>
+        </SettingsBlock>
+      )}
 
       {hasKey && !editingKey ? (
         <SettingsRow

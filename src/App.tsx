@@ -1,4 +1,4 @@
-import { Settings, Check, Edit2, Plus, X, ListTodo, Timer } from 'lucide-react'
+import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause } from 'lucide-react'
 import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
@@ -8,6 +8,7 @@ import { resolveEngineQuery } from './store/migrations'
 import { ContextMenuHost } from './components/ContextMenuHost'
 import { CommandPalette } from './components/CommandPalette'
 import { PageIndicator } from './components/PageIndicator'
+import { FocusGlanceBar } from './components/FocusGlanceBar'
 import { ShortcutGlyph } from './components/ShortcutGlyph'
 import { WallpaperLayer } from './components/wallpaper/WallpaperLayer'
 import { WallpaperControls } from './components/wallpaper/WallpaperControls'
@@ -405,10 +406,12 @@ function App() {
       )}
 
       {/* Fixed (out of flow) so the grid top equals metrics.top, measured from the viewport (G-08). */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center justify-between px-8 py-6">
-        <div className="pointer-events-auto flex items-center space-x-2 opacity-60 transition-opacity hover:opacity-100" />
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-4 px-8 py-6">
+        <div className="pointer-events-auto flex min-w-0 items-center">
+          <FocusGlanceBar />
+        </div>
 
-        <div className="pointer-events-auto flex items-center gap-4">
+        <div className="pointer-events-auto flex shrink-0 items-center gap-4">
           {isEditMode && (
             <>
               <button
@@ -427,17 +430,43 @@ function App() {
             </>
           )}
 
-          {pomodoroStatus === 'running' && (
+          {(pomodoroStatus === 'running' || pomodoroStatus === 'paused') && (
             <button
               type="button"
               data-testid="pomodoro-toolbar-pill"
+              data-status={pomodoroStatus}
               onClick={() => openProductivityTab('pomodoro')}
-              title={`${getPhaseLabel(pomodoroPhase)}进行中，点击查看`}
-              aria-label={`${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`}
-              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium tabular-nums text-zinc-700 shadow-md backdrop-blur-xl transition-all hover:bg-white/80 active:scale-95 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55"
+              title={
+                pomodoroStatus === 'paused'
+                  ? `${getPhaseLabel(pomodoroPhase)}已暂停，点击继续`
+                  : `${getPhaseLabel(pomodoroPhase)}进行中，点击查看`
+              }
+              aria-label={
+                pomodoroStatus === 'paused'
+                  ? `${getPhaseLabel(pomodoroPhase)}已暂停，剩余 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
+                  : `${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`
+              }
+              className={clsx(
+                'flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium tabular-nums shadow-md backdrop-blur-xl transition-all active:scale-95',
+                pomodoroStatus === 'paused'
+                  ? 'border-white/30 bg-white/45 text-zinc-600 hover:bg-white/70 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45'
+                  : 'border-white/40 bg-white/60 text-zinc-700 hover:bg-white/80 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55',
+              )}
             >
-              <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
+              {pomodoroStatus === 'paused' ? (
+                <Pause size={14} className="text-amber-500 dark:text-amber-400" />
+              ) : (
+                <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
+              )}
               <span>{formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}</span>
+              {pomodoroStatus === 'paused' && (
+                <span
+                  data-testid="pomodoro-paused-label"
+                  className="text-xs font-normal text-zinc-500 dark:text-zinc-400"
+                >
+                  已暂停
+                </span>
+              )}
             </button>
           )}
 

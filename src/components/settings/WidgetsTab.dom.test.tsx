@@ -114,4 +114,20 @@ describe('WidgetsTab CitySearch', () => {
     expect(screen.queryByText('搜索中…')).toBeNull();
     expect(screen.getByTestId('weather-city-result-0').textContent).toContain('杭州 · 浙江 · 中国');
   });
+
+  it('defaults 画布专注条 to off and toggles widgets.showFocusGlance', () => {
+    render(<WidgetsTab />);
+
+    const toggle = screen.getByTestId('widgets-show-focus-glance-switch') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(useLayoutStore.getState().widgets.showFocusGlance).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
+    expect(useLayoutStore.getState().widgets.showFocusGlance).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(useLayoutStore.getState().widgets.showFocusGlance).toBe(false);
+  });
 });

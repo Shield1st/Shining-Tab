@@ -170,6 +170,7 @@ export interface WidgetSettings {
   weather: { locationMode: 'city'; city: WeatherCity | null };
   search: { suggest: boolean };
   pomodoro: PomodoroSettings;
+  showFocusGlance: boolean;
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
@@ -177,6 +178,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   weather: { locationMode: 'city', city: null },
   search: { suggest: true },
   pomodoro: { ...DEFAULT_POMODORO_SETTINGS },
+  showFocusGlance: false,
 };
 
 /** Default footprint per widget type (grid cells). */
@@ -417,6 +419,7 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       ),
       calmMode: bool(pomodoro.calmMode, DEFAULT_POMODORO_SETTINGS.calmMode),
     },
+    showFocusGlance: bool(widgets.showFocusGlance, DEFAULT_WIDGET_SETTINGS.showFocusGlance),
   };
 };
 

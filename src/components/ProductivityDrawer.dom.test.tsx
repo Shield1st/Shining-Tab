@@ -192,9 +192,27 @@ describe('ProductivityDrawer', () => {
     fireEvent.click(pill);
     expect(await screen.findByTestId('productivity-panel-pomodoro')).toBeTruthy();
 
-    // Pause hides the running pill
+    // Pause keeps the toolbar pill visible in a muted paused state
     fireEvent.click(screen.getByTestId('pomodoro-toggle-btn'));
     expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('paused');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('productivity-drawer')).toBeNull();
+    });
+
+    const pausedPill = screen.getByTestId('pomodoro-toolbar-pill');
+    expect(pausedPill.getAttribute('data-status')).toBe('paused');
+    expect(pausedPill.textContent).toContain('25m');
+    expect(screen.getByTestId('pomodoro-paused-label').textContent).toBe('已暂停');
+
+    // Clicking paused pill reopens drawer on pomodoro tab
+    fireEvent.click(pausedPill);
+    expect(await screen.findByTestId('productivity-panel-pomodoro')).toBeTruthy();
+
+    // Resetting to idle hides the pill
+    fireEvent.click(screen.getByTestId('pomodoro-reset-btn'));
+    expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('idle');
     expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
   });
 

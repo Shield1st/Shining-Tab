@@ -228,5 +228,34 @@ describe('migrateLayoutState', () => {
     const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
     expect(migrated).not.toHaveProperty('isProductivityOpen');
     expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
+    expect((migrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(false);
+  });
+
+  it('defaults showFocusGlance to false for legacy snapshots and invalid values, preserving true', () => {
+    expect(migrateWidgets(undefined).showFocusGlance).toBe(false);
+    expect(migrateWidgets({ showFocusGlance: 'yes' }).showFocusGlance).toBe(false);
+    expect(migrateWidgets({ showFocusGlance: true }).showFocusGlance).toBe(true);
+
+    const legacyMigrated = migrateLayoutState(
+      {
+        widgets: {
+          clock: { hour24: true, showSeconds: false, showLunar: true },
+          weather: { locationMode: 'city', city: null },
+          search: { suggest: true },
+        },
+      },
+      5,
+    );
+    expect((legacyMigrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(false);
+
+    const enabledMigrated = migrateLayoutState(
+      {
+        widgets: {
+          showFocusGlance: true,
+        },
+      },
+      5,
+    );
+    expect((enabledMigrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(true);
   });
 });

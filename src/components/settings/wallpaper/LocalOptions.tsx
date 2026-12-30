@@ -75,12 +75,10 @@ export function LocalOptions({ locals, addLocalFiles }: LocalOptionsProps) {
             event.target.value = '';
           }}
         />
-        {locals.length === 0 && (
-          <p className="col-span-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            添加几张你喜欢的图片，将按更换频率轮换
-          </p>
-        )}
       </div>
+      {locals.length === 0 && (
+        <HintText>添加几张你喜欢的图片，将按更换频率轮换</HintText>
+      )}
     </>
   );
 }

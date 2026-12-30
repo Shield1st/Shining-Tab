@@ -17,7 +17,7 @@ interface ShortcutWidgetProps {
 
 export function ShortcutWidget({ data }: ShortcutWidgetProps) {
   const {
-    title = 'New Site',
+    title = '新快捷方式',
     url = '',
     iconUrl,
     base64Icon,

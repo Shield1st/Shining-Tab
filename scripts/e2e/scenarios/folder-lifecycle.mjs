@@ -393,7 +393,7 @@ export default async function folderLifecycle(t) {
   await ctxMenu.waitFor({ state: 'visible' });
   await ctxMenu.getByRole('menuitem', { name: '编辑' }).click();
 
-  const editDialog = t.page.getByRole('dialog');
+  const editDialog = t.page.getByRole('dialog', { name: '编辑快捷方式' });
   await editDialog.waitFor({ state: 'visible' });
   const inputs = editDialog.locator('input[type="text"]');
   await inputs.nth(0).fill('https://beta-updated.example');

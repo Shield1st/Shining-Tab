@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
 import { Z_INDEX } from '../utils/overlayGuard';
+import {
+  getWorkspaceTabAriaLabel,
+  getWorkspaceTabTooltip,
+} from '../utils/shortcutRegistry';
 import { MAX_PAGES, useLayoutStore } from '../store/layoutStore';
 import { getPageDisplayName, hasCustomPageMeta } from '../utils/workspacePages';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -37,6 +41,7 @@ export function PageIndicator() {
   );
 
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
+  const switcherRef = useRef<HTMLDivElement>(null);
 
   const canAddPage = totalPages < MAX_PAGES;
   const canRemovePage = totalPages > 1 && currentPage !== 0;
@@ -65,6 +70,7 @@ export function PageIndicator() {
 
   return (
     <div
+      ref={switcherRef}
       data-testid="workspace-switcher"
       data-position={position}
       style={{ zIndex: Z_INDEX.fixedChrome }}
@@ -79,6 +85,7 @@ export function PageIndicator() {
             key={activeEditPageIndex}
             pageIndex={activeEditPageIndex}
             position={position}
+            anchorRef={switcherRef}
             onClose={() => setEditingPageIndex(null)}
           />
         )}
@@ -95,7 +102,8 @@ export function PageIndicator() {
               const meta = pageMeta[index];
               const label = getPageDisplayName(index, pageMeta);
               const isActive = currentPage === index;
-              const shortcutHint = `Alt+${index + 1}`;
+              const tabTooltip = getWorkspaceTabTooltip(label, index);
+              const tabAriaLabel = getWorkspaceTabAriaLabel(label, index);
 
               return (
                 <button
@@ -103,10 +111,13 @@ export function PageIndicator() {
                   type="button"
                   data-testid={`workspace-tab-${index}`}
                   data-workspace-tab={index}
-                  aria-label={`切换到 ${label} (${shortcutHint})`}
+                  aria-label={tabAriaLabel}
                   aria-current={isActive ? 'page' : undefined}
-                  title={`${label} (${shortcutHint})`}
-                  onClick={() => setCurrentPage(index)}
+                  title={tabTooltip}
+                  onClick={() => {
+                    setCurrentPage(index);
+                    setEditingPageIndex(null);
+                  }}
                   onDoubleClick={() => {
                     setCurrentPage(index);
                     setEditingPageIndex(index);
@@ -195,8 +206,13 @@ export function PageIndicator() {
         {/* Subtle Page Counter - only show if more than 1 page */}
         {totalPages > 1 && (
           <div
+            data-testid="page-counter"
+            style={{
+              color: 'var(--fg-muted)',
+              textShadow: 'var(--text-halo)',
+            }}
             className={clsx(
-              'text-center text-xs font-medium text-zinc-500 dark:text-white/50',
+              'text-center text-xs font-medium',
               position === 'top' ? 'mt-1' : 'mt-1.5',
             )}
           >

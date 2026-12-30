@@ -228,7 +228,7 @@ export default async function settingsA11y(t) {
   const pageIndicator = t.page.locator('.fixed.bottom-8');
   await pageIndicator.getByText('1 / 3').waitFor({ state: 'visible' });
 
-  const settingsButton = t.page.locator('button[title="设置"]');
+  const settingsButton = t.page.locator('[data-testid="settings-trigger"]');
   const settingsDrawer = t.page.getByTestId('settings-drawer');
 
   // 1. Open settings-drawer and verify dialog ARIA attributes
@@ -312,12 +312,12 @@ export default async function settingsA11y(t) {
   await t.page.waitForTimeout(100);
   await pageIndicator.getByText('1 / 3').waitFor({ state: 'visible' });
 
-  // 7. Close settings-drawer with Escape and verify focus restores to button[title="设置"]
+  // 7. Close settings-drawer with Escape and verify focus restores to [data-testid="settings-trigger"]
   await t.page.keyboard.press('Escape');
   await settingsDrawer.waitFor({ state: 'hidden' });
 
   const focusAfterEscape = await t.page.evaluate(() => {
-    const trigger = document.querySelector('button[title="设置"]');
+    const trigger = document.querySelector('[data-testid="settings-trigger"]');
     const active = document.activeElement;
     return {
       matchesTrigger: Boolean(trigger && active === trigger),
@@ -327,7 +327,7 @@ export default async function settingsA11y(t) {
   });
   t.assert(
     focusAfterEscape.matchesTrigger,
-    `按 Escape 关闭抽屉后焦点应恢复到 button[title="设置"]，实际: ${JSON.stringify(focusAfterEscape)}`,
+    `按 Escape 关闭抽屉后焦点应恢复到 [data-testid="settings-trigger"]，实际: ${JSON.stringify(focusAfterEscape)}`,
   );
 
   // 8. Reopen settings-drawer, close via close button (aria-label="关闭设置"), verify focus restores again
@@ -344,7 +344,7 @@ export default async function settingsA11y(t) {
   await settingsDrawer.waitFor({ state: 'hidden' });
 
   const focusAfterCloseButton = await t.page.evaluate(() => {
-    const trigger = document.querySelector('button[title="设置"]');
+    const trigger = document.querySelector('[data-testid="settings-trigger"]');
     const active = document.activeElement;
     return {
       matchesTrigger: Boolean(trigger && active === trigger),
@@ -354,7 +354,7 @@ export default async function settingsA11y(t) {
   });
   t.assert(
     focusAfterCloseButton.matchesTrigger,
-    `点击关闭按钮后焦点应恢复到 button[title="设置"]，实际: ${JSON.stringify(focusAfterCloseButton)}`,
+    `点击关闭按钮后焦点应恢复到 [data-testid="settings-trigger"]，实际: ${JSON.stringify(focusAfterCloseButton)}`,
   );
 
   // 9. Confirm background page is still on page 1 and zero runtime errors occurred

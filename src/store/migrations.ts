@@ -16,6 +16,7 @@ import {
 } from '../utils/searchEngine';
 import { isValidTimeZone } from '../widgets/clock/clockText';
 import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
+import { DEFAULT_HABIT_ICON, pruneOldCheckIns } from '../widgets/habit/habitUtils';
 
 export type { CustomSearchEngine };
 
@@ -188,10 +189,19 @@ export interface PomodoroState {
   history: Record<string, PomodoroHistoryEntry>;
 }
 
+export interface HabitItem {
+  id: string;
+  name: string;
+  icon: string;
+  checkIns: string[];
+  createdAt: number;
+}
+
 export interface ProductivityState {
   dailyFocus: string;
   dailyFocusCompleted: boolean;
   todos: TodoItem[];
+  habits: HabitItem[];
   notes: string;
   pomodoro: PomodoroState;
 }
@@ -210,6 +220,7 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
   dailyFocus: '',
   dailyFocusCompleted: false,
   todos: [],
+  habits: [],
   notes: '',
   pomodoro: {
     phase: 'focus',
@@ -318,6 +329,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   todo: { w: 2, h: 2 },
   note: { w: 2, h: 2 },
   pomodoro: { w: 2, h: 2 },
+  habit: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -406,6 +418,7 @@ const VALID_ITEM_TYPES = new Set([
   'todo',
   'note',
   'pomodoro',
+  'habit',
   'shortcut',
   'folder',
 ]);
@@ -936,6 +949,7 @@ const phaseMinutes = (phase: PomodoroPhase, settings: PomodoroSettings): number 
 export const migrateProductivity = (
   raw: unknown,
   pomodoroSettings: PomodoroSettings = DEFAULT_POMODORO_SETTINGS,
+  now: Date = new Date(),
 ): ProductivityState => {
   const data = isRecord(raw) ? raw : {};
   const rawTodos = Array.isArray(data.todos) ? data.todos : [];
@@ -952,6 +966,33 @@ export const migrateProductivity = (
       id,
       text,
       completed: bool(entry.completed, false),
+      createdAt:
+        typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
+          ? entry.createdAt
+          : 0,
+    });
+  }
+
+  const rawHabits = Array.isArray(data.habits) ? data.habits : [];
+  const habits: HabitItem[] = [];
+  const seenHabitIds = new Set<string>();
+
+  for (const entry of rawHabits) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' && entry.id.trim().length > 0 ? entry.id.trim() : '';
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!id || !name || seenHabitIds.has(id)) continue;
+    seenHabitIds.add(id);
+    const rawIcon = typeof entry.icon === 'string' ? entry.icon.trim() : '';
+    const icon = rawIcon.length > 0 ? Array.from(rawIcon).slice(0, 4).join('') : DEFAULT_HABIT_ICON;
+    const rawCheckIns = Array.isArray(entry.checkIns)
+      ? entry.checkIns.filter((value): value is string => typeof value === 'string')
+      : [];
+    habits.push({
+      id,
+      name,
+      icon,
+      checkIns: pruneOldCheckIns(rawCheckIns, now),
       createdAt:
         typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
           ? entry.createdAt
@@ -979,6 +1020,7 @@ export const migrateProductivity = (
     dailyFocus: typeof data.dailyFocus === 'string' ? data.dailyFocus : '',
     dailyFocusCompleted: bool(data.dailyFocusCompleted, false),
     todos,
+    habits,
     notes: typeof data.notes === 'string' ? data.notes : '',
     pomodoro: {
       phase,

@@ -148,7 +148,7 @@ export default async function qaWallpaperSources(t) {
   await t.page.getByTestId('toaster').getByText(/已收藏/).first().waitFor({ timeout: 10_000 });
   await t.shot('02-controls-favorited');
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   const currentCard = t.page.getByTestId('wallpaper-section-current');
@@ -290,7 +290,7 @@ export default async function qaWallpaperSources(t) {
   t.assert((await t.page.getByTestId('wallpaper-controls').count()) === 0, '纯色来源不应显示右下角壁纸控件');
 
   // ---------- Bing 地区 ----------
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-bing').click();
   await t.page.getByTestId('bing-market-en-US').click();

@@ -17,6 +17,7 @@ import {
   type AppearanceSettings,
   type CustomSearchEngine,
   type GeneralConfig,
+  type HabitItem,
   type PageIcon,
   type PageMeta,
   type PageSwitcherPosition,
@@ -44,6 +45,12 @@ import {
 } from '../widgets/pomodoro/pomodoroTimer';
 import { toggleChecklistLine } from '../widgets/notes/markdownChecklist';
 import {
+  DEFAULT_HABIT_ICON,
+  formatLocalDateKey,
+  isValidDateKey,
+  pruneOldCheckIns,
+} from '../widgets/habit/habitUtils';
+import {
   findNearestFree,
   obstaclesFor,
   placeNewItem,
@@ -65,6 +72,7 @@ export type {
   AppearanceSettings,
   CustomSearchEngine,
   GeneralConfig,
+  HabitItem,
   PageIcon,
   PageMeta,
   PageSwitcherPosition,
@@ -131,6 +139,7 @@ export type WidgetType =
   | 'todo'
   | 'note'
   | 'pomodoro'
+  | 'habit'
   | 'shortcut'
   | 'folder'
   | string;
@@ -183,6 +192,7 @@ interface LayoutState {
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
   isCommandPaletteOpen: boolean;
+  isShortcutHelpOpen: boolean;
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
@@ -211,6 +221,8 @@ interface LayoutState {
   toggleAddShortcut: () => void;
   setCommandPaletteOpen: (isOpen: boolean) => void;
   toggleCommandPalette: () => void;
+  setShortcutHelpOpen: (isOpen: boolean) => void;
+  toggleShortcutHelp: () => void;
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
@@ -273,6 +285,10 @@ interface LayoutState {
     id: string,
     options?: { startPomodoro?: boolean; nowMs?: number },
   ) => void;
+  addHabit: (name: string, icon?: string) => void;
+  toggleHabitCheckIn: (id: string, dateKey?: string) => void;
+  renameHabit: (id: string, name: string, icon?: string) => void;
+  removeHabit: (id: string) => void;
   setNotes: (notes: string) => void;
   toggleNoteCheckbox: (lineIndex: number) => void;
   startPomodoroTimer: (nowMs?: number) => void;
@@ -410,6 +426,8 @@ function getItemLabel(item: LayoutItem): string {
       return '便签';
     case 'pomodoro':
       return '番茄钟';
+    case 'habit':
+      return '习惯打卡';
     case 'folder':
       return '文件夹';
     case 'shortcut':
@@ -541,6 +559,7 @@ export const useLayoutStore = create<LayoutState>()(
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
+      isShortcutHelpOpen: false,
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
@@ -662,6 +681,7 @@ export const useLayoutStore = create<LayoutState>()(
           isOpen
             ? {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               }
@@ -677,6 +697,33 @@ export const useLayoutStore = create<LayoutState>()(
             ? { isCommandPaletteOpen: false }
             : {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              },
+        ),
+      setShortcutHelpOpen: (isOpen) =>
+        set((state) =>
+          isOpen
+            ? {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              }
+            : {
+                isShortcutHelpOpen: false,
+                openFolderId: state.openFolderId,
+                contextMenuTarget: state.contextMenuTarget,
+              },
+        ),
+      toggleShortcutHelp: () =>
+        set((state) =>
+          state.isShortcutHelpOpen
+            ? { isShortcutHelpOpen: false }
+            : {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               },
@@ -1697,6 +1744,87 @@ export const useLayoutStore = create<LayoutState>()(
           },
         }));
       },
+
+      addHabit: (name, icon) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const trimmedIcon = typeof icon === 'string' ? icon.trim() : '';
+        const resolvedIcon =
+          trimmedIcon.length > 0
+            ? Array.from(trimmedIcon).slice(0, 4).join('')
+            : DEFAULT_HABIT_ICON;
+        const id =
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? `habit-${crypto.randomUUID()}`
+            : `habit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            habits: [
+              ...state.productivity.habits,
+              {
+                id,
+                name: trimmed,
+                icon: resolvedIcon,
+                checkIns: [],
+                createdAt: Date.now(),
+              },
+            ],
+          },
+        }));
+      },
+
+      toggleHabitCheckIn: (id, dateKey) => {
+        const now = new Date();
+        const targetKey = (dateKey ?? formatLocalDateKey(now)).trim();
+        if (!isValidDateKey(targetKey)) return;
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            habits: state.productivity.habits.map((item) => {
+              if (item.id !== id) return item;
+              const exists = item.checkIns.includes(targetKey);
+              const nextCheckIns = exists
+                ? item.checkIns.filter((entry) => entry !== targetKey)
+                : [...item.checkIns, targetKey];
+              return {
+                ...item,
+                checkIns: pruneOldCheckIns(nextCheckIns, now),
+              };
+            }),
+          },
+        }));
+      },
+
+      renameHabit: (id, name, icon) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const trimmedIcon = typeof icon === 'string' ? icon.trim() : '';
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            habits: state.productivity.habits.map((item) => {
+              if (item.id !== id) return item;
+              return {
+                ...item,
+                name: trimmed,
+                icon:
+                  trimmedIcon.length > 0
+                    ? Array.from(trimmedIcon).slice(0, 4).join('')
+                    : item.icon,
+              };
+            }),
+          },
+        }));
+      },
+
+      removeHabit: (id) =>
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            habits: state.productivity.habits.filter((item) => item.id !== id),
+          },
+        })),
 
       setNotes: (notes) =>
         set((state) => ({

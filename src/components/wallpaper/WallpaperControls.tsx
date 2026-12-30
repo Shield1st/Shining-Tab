@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Loader2, Lock, LockOpen, MoreHorizontal } from 'lucide-react';
 import clsx from 'clsx';
 import { useLayoutStore } from '../../store/layoutStore';
 import { useWallpaperRuntime } from '../../wallpaper/runtime';
 import { controlInfo, dislikeLabel } from '../../wallpaper/presentation';
+import { Z_INDEX } from '../../utils/overlayGuard';
+import { AnchoredPopover } from '../AnchoredPopover';
 import { openSettingsTab } from '../settings/navigation';
 
 const idle =
@@ -27,23 +29,7 @@ export function WallpaperControls() {
   const downloadOriginal = useWallpaperRuntime((state) => state.downloadOriginal);
   const refillSource = useWallpaperRuntime((state) => state.refillSource);
   const [menuOpen, setMenuOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [menuOpen]);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   if (isEditMode || wallpaperSource === 'color') return null;
 
@@ -54,10 +40,10 @@ export function WallpaperControls() {
 
   return (
     <div
-      ref={rootRef}
       data-testid="wallpaper-controls"
+      style={{ zIndex: Z_INDEX.fixedChrome }}
       className={clsx(
-        'group fixed bottom-4 right-4 z-50 flex items-center gap-1 rounded-full bg-black/25 p-1.5 text-white shadow-sm backdrop-blur-md',
+        'group fixed bottom-4 right-4 flex items-center gap-1 rounded-full bg-black/25 p-1.5 text-white shadow-sm backdrop-blur-md',
         isZenMode &&
           clsx(
             'transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none',
@@ -152,8 +138,11 @@ export function WallpaperControls() {
           </button>
           <div className="relative">
             <button
+              ref={moreButtonRef}
               type="button"
               title="更多"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
               disabled={!current}
               onClick={() => setMenuOpen((open) => !open)}
               className={clsx(
@@ -163,40 +152,49 @@ export function WallpaperControls() {
             >
               <MoreHorizontal size={16} />
             </button>
-            {menuOpen && (
-              <div className="absolute bottom-full right-0 mb-2 w-44 rounded-xl border border-white/60 bg-white/85 p-1 text-sm text-zinc-700 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void downloadOriginal();
-                  }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  下载原图
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void dislikeCurrent();
-                  }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  {dislikeLabel(wallpaperSource)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    openSettingsTab('wallpaper');
-                  }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  壁纸设置…
-                </button>
-              </div>
-            )}
+            <AnchoredPopover
+              open={menuOpen}
+              anchorRef={moreButtonRef}
+              onClose={() => setMenuOpen(false)}
+              layer="wallpaper-controls-menu"
+              placement="top-end"
+              offset={8}
+              role="menu"
+              ariaLabel="壁纸更多操作"
+              testId="wallpaper-controls-menu"
+              className="w-44 rounded-xl border border-white/60 bg-white/85 p-1 text-sm text-zinc-700 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-100"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void downloadOriginal();
+                }}
+                className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                下载原图
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void dislikeCurrent();
+                }}
+                className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                {dislikeLabel(wallpaperSource)}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  openSettingsTab('wallpaper');
+                }}
+                className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                壁纸设置…
+              </button>
+            </AnchoredPopover>
           </div>
         </>
       )}

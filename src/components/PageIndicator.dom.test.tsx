@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MAX_PAGES, useLayoutStore, type LayoutItem } from '../store/layoutStore';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
-import { resetOverlayStackForTests } from '../utils/overlayGuard';
+import { Z_INDEX, resetOverlayStackForTests } from '../utils/overlayGuard';
 import { PageIndicator } from './PageIndicator';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -155,7 +155,10 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     });
 
     render(<PageIndicator />);
-    expect(screen.getByText('1 / 3')).toBeTruthy();
+    const counter = screen.getByTestId('page-counter');
+    expect(counter.textContent).toBe('1 / 3');
+    expect(counter.style.color).toBe('var(--fg-muted)');
+    expect(counter.style.textShadow).toBe('var(--text-halo)');
 
     fireEvent.click(screen.getByTestId('workspace-tab-2'));
     expect(useLayoutStore.getState().currentPage).toBe(2);
@@ -250,7 +253,12 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
 
     // Open popover via edit button in edit mode
     fireEvent.click(screen.getByTestId('edit-workspace-meta'));
-    expect(screen.getByTestId('workspace-meta-popover')).toBeTruthy();
+    const popover = screen.getByTestId('workspace-meta-popover');
+    expect(popover).toBeTruthy();
+    expect(popover.parentElement).toBe(document.body);
+    expect(screen.getByTestId('workspace-switcher').contains(popover)).toBe(false);
+    expect(popover.getAttribute('data-overlay-layer')).toBe('workspace-meta-popover');
+    expect(popover.style.zIndex).toBe(String(Z_INDEX.workspaceMetaPopover));
 
     // Rename workspace and pick Lucide icon
     fireEvent.change(screen.getByTestId('workspace-name-input'), { target: { value: '开发' } });

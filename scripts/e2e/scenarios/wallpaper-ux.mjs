@@ -97,7 +97,7 @@ const waitPaused = (t, paused) =>
   );
 
 const openSettings = async (t) => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
 };

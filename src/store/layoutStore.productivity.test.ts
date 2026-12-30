@@ -545,4 +545,63 @@ describe('layoutStore productivity actions', () => {
       expect(alarmsClear).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('habits', () => {
+    it('adds, toggles check-ins, renames, and removes habits with sanitization', () => {
+      const store = useLayoutStore.getState();
+
+      // Ignores empty / whitespace-only habit names
+      store.addHabit('');
+      store.addHabit('   \t  ');
+      expect(useLayoutStore.getState().productivity.habits).toEqual([]);
+
+      store.addHabit('  喝水  ', '💧');
+      store.addHabit('阅读');
+      const habits = useLayoutStore.getState().productivity.habits;
+      expect(habits).toHaveLength(2);
+      expect(habits[0]).toMatchObject({
+        name: '喝水',
+        icon: '💧',
+        checkIns: [],
+      });
+      expect(habits[1]).toMatchObject({
+        name: '阅读',
+        icon: '✨',
+        checkIns: [],
+      });
+
+      // Toggle default (today: 2026-05-15) and explicit past dates; check sorting & invalid-date guard
+      const firstId = habits[0].id;
+      store.toggleHabitCheckIn(firstId);
+      store.toggleHabitCheckIn(firstId, '2026-05-13');
+      store.toggleHabitCheckIn(firstId, '2026-05-14');
+      store.toggleHabitCheckIn(firstId, '2026-02-30'); // invalid, ignored
+      expect(useLayoutStore.getState().productivity.habits[0].checkIns).toEqual([
+        '2026-05-13',
+        '2026-05-14',
+        '2026-05-15',
+      ]);
+
+      // Toggling again removes the date key
+      store.toggleHabitCheckIn(firstId, '2026-05-15');
+      expect(useLayoutStore.getState().productivity.habits[0].checkIns).toEqual([
+        '2026-05-13',
+        '2026-05-14',
+      ]);
+
+      // Rename ignores blank strings and updates valid names/icons
+      store.renameHabit(firstId, '   ');
+      expect(useLayoutStore.getState().productivity.habits[0].name).toBe('喝水');
+      store.renameHabit(firstId, '  多喝温水  ', '🥤');
+      expect(useLayoutStore.getState().productivity.habits[0]).toMatchObject({
+        name: '多喝温水',
+        icon: '🥤',
+      });
+
+      // Remove deletes the target habit
+      store.removeHabit(firstId);
+      expect(useLayoutStore.getState().productivity.habits).toHaveLength(1);
+      expect(useLayoutStore.getState().productivity.habits[0].name).toBe('阅读');
+    });
+  });
 });

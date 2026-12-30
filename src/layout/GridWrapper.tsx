@@ -24,8 +24,9 @@ import { TimeProgressWidget } from '../widgets/time-progress/TimeProgressWidget'
 import { TodoWidget } from '../widgets/todo/TodoWidget'
 import { NoteWidget } from '../widgets/notes/NoteWidget'
 import { PomodoroWidget } from '../widgets/pomodoro/PomodoroWidget'
+import { HabitWidget } from '../widgets/habit/HabitWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
-import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
+import { shouldBlockDesktopWheel } from '../utils/overlayGuard'
 import {
   captureMergeTargetCache,
   resolveMergePreviewTargetIdFromCache,
@@ -82,8 +83,7 @@ export function GridWrapper() {
     const handleWheel = (event: WheelEvent) => {
       if (isEditMode || useLayoutStore.getState().isZenMode) return
       if (isScrolling) return
-      if (hasBlockingOverlay()) return
-      if (isEventInsideScrollableAncestor(event.target)) return
+      if (shouldBlockDesktopWheel(event.target)) return
 
       const delta = event.deltaY
       const threshold = 50
@@ -396,6 +396,8 @@ export function GridWrapper() {
         return <NoteWidget id={item.i} />
       case 'pomodoro':
         return <PomodoroWidget id={item.i} />
+      case 'habit':
+        return <HabitWidget id={item.i} />
       default:
         return (
           <div className="flex h-full items-center justify-center text-zinc-500">

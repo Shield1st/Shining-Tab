@@ -10,6 +10,8 @@ import { DeletePageDialog } from './DeletePageDialog';
 import { AddWidgetMenu } from './AddWidgetMenu';
 import { SettingsPanel } from './SettingsPanel';
 import { ContextMenu } from './ContextMenu';
+import { WallpaperControls } from './wallpaper/WallpaperControls';
+import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
 import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import App from '../App';
 
@@ -282,5 +284,49 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     // 3rd Escape: exits edit mode
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isEditMode).toBe(false);
+  });
+
+  it('closes WallpaperControls More menu on first Escape without exiting Zen mode, then exits Zen mode on second Escape', () => {
+    resetStore({
+      isZenMode: true,
+      wallpaper: { ...initialLayoutState.wallpaper, source: 'bing' },
+    });
+    useWallpaperRuntime.setState({
+      current: {
+        id: 'bing:20261230',
+        origin: 'bing',
+        sourceKey: 'bing:zh-cn',
+        title: '冬日湖面',
+        addedAt: 1,
+        lastShownAt: 1,
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+        avgColor: '#223344',
+      },
+      status: 'ready',
+      error: null,
+      busy: false,
+      canGoBack: true,
+    });
+
+    function ZenHarness() {
+      useGlobalShortcuts();
+      return <WallpaperControls />;
+    }
+
+    render(<ZenHarness />);
+
+    fireEvent.click(screen.getByTitle('更多'));
+    expect(screen.getByTestId('wallpaper-controls-menu')).toBeTruthy();
+
+    // First Escape closes only the More menu while Zen mode stays active
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('wallpaper-controls-menu')).toBeNull();
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // Second Escape exits Zen mode
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
   });
 });

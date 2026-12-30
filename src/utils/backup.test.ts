@@ -1018,4 +1018,44 @@ describe('selective overwrite and rollback snapshot', () => {
       ]),
     );
   });
+
+  it('falls back to fallbackEnvelope when persisted layout storage contains corrupt JSON during createBackup', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    storageMock.values.set(LAYOUT_STORAGE_KEY, '{corrupt json');
+    engineMocks.exportForBackup.mockResolvedValueOnce({ local: [], favorites: [] });
+
+    const fallbackState = {
+      pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+      currentPage: 0,
+    };
+    const backup = await createBackup(() => ({ state: fallbackState, version: 5 }));
+
+    expect(backup.layoutStorage).toEqual({
+      state: fallbackState,
+      version: 5,
+    });
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[backup] failed to parse persisted layout storage, using fallback',
+      expect.any(SyntaxError),
+    );
+    warnSpy.mockRestore();
+  });
+
+  it('still persists layoutStorage when legacy deleteImage fails during restoreBackup', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const deleteError = new Error('idb-keyval unavailable');
+    vi.mocked(deleteImage).mockRejectedValueOnce(deleteError);
+    const backup = parseBackup(JSON.stringify(v2File()));
+
+    await expect(restoreBackup(backup, { saveSnapshot: false })).resolves.toBeNull();
+
+    expect(deleteImage).toHaveBeenCalledWith('local-wallpaper');
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[backup] failed to clear legacy local wallpaper',
+      deleteError,
+    );
+    expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toContain('"version":4');
+    expect(flushPendingMock).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
 });

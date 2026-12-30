@@ -1527,8 +1527,26 @@ export const useLayoutStore = create<LayoutState>()(
       name: LAYOUT_STORAGE_KEY,
       storage: createJSONStorage(() => layoutStorage),
       partialize: partializeLayoutState,
-      onRehydrateStorage: () => (state) => {
-        if (!state) return;
+      onRehydrateStorage: () => (state, error) => {
+        if (error) {
+          console.warn('[layoutStore] failed to rehydrate storage', error);
+          const target = state ?? useLayoutStore.getState();
+          lastRehydratedJson = JSON.stringify({
+            state: partializeLayoutState(target),
+            version: PERSIST_VERSION,
+          });
+          if (!target.hasHydrated) {
+            target.setHydrated(true);
+          }
+          return;
+        }
+        if (!state) {
+          const target = useLayoutStore.getState();
+          if (!target.hasHydrated) {
+            target.setHydrated(true);
+          }
+          return;
+        }
         const canonicalJson = JSON.stringify({
           state: partializeLayoutState(state),
           version: PERSIST_VERSION,

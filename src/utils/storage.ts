@@ -21,11 +21,16 @@ type StorageChangeListener = (newValue: string | null) => void;
 
 const backend: Backend = {
   get: async (name) => {
-    if (hasChromeStorage()) {
-      const result = await chrome.storage.local.get(name);
-      return (result[name] as string) || null;
+    try {
+      if (hasChromeStorage()) {
+        const result = await chrome.storage.local.get(name);
+        return (result[name] as string) || null;
+      }
+      return localStorage.getItem(name);
+    } catch (error) {
+      console.warn('[storage] read failed', error);
+      return null;
     }
-    return localStorage.getItem(name);
   },
   set: async (name, value) => {
     if (hasChromeStorage()) {

@@ -1379,4 +1379,93 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ pages: [[], [], []], currentPage: 1.9 }, 6).currentPage).toBe(1);
     expect(migrateLayoutState({ pages: [[], []], currentPage: 99 }, 6).currentPage).toBe(1);
   });
+
+  it('migrates legacy productivity.notes into primary NoteItem and sanitizes noteItems and note widget noteId', () => {
+    // Legacy state with only notes string seeds primary NoteItem without data loss
+    const legacy = migrateProductivity({ notes: '旧版便签内容\n- [ ] 待办事项' });
+    expect(legacy.notes).toBe('旧版便签内容\n- [ ] 待办事项');
+    expect(legacy.activeNoteId).toBe('default');
+    expect(legacy.noteItems).toEqual([
+      {
+        id: 'default',
+        title: '快速便签',
+        content: '旧版便签内容\n- [ ] 待办事项',
+        tint: 'default',
+        updatedAt: 0,
+      },
+    ]);
+
+    // Sanitizes noteItems (deduplicates IDs, clamps titles, validates tints, falls back activeNoteId)
+    const sanitized = migrateProductivity({
+      notes: 'ignored-when-noteItems-present',
+      activeNoteId: 'missing-id',
+      noteItems: [
+        null,
+        { id: '   ', title: 'blank-id' },
+        {
+          id: 'default',
+          title: '   ',
+          content: '主便签正文',
+          tint: 'amber',
+          updatedAt: 1700000000000,
+        },
+        {
+          id: 'default',
+          title: '重复ID',
+          content: 'should-drop',
+          tint: 'rose',
+        },
+        {
+          id: 'note-work',
+          title: `  ${'工作'.repeat(30)}  `,
+          content: '- [ ] 会议纪要',
+          tint: 'invalid-tint',
+          updatedAt: -5,
+        },
+      ],
+    });
+    expect(sanitized.notes).toBe('主便签正文');
+    expect(sanitized.activeNoteId).toBe('default');
+    expect(sanitized.noteItems).toHaveLength(2);
+    expect(sanitized.noteItems[0]).toEqual({
+      id: 'default',
+      title: '快速便签',
+      content: '主便签正文',
+      tint: 'amber',
+      updatedAt: 1700000000000,
+    });
+    expect(sanitized.noteItems[1]).toEqual({
+      id: 'note-work',
+      title: '工作'.repeat(20),
+      content: '- [ ] 会议纪要',
+      tint: 'default',
+      updatedAt: 0,
+    });
+
+    // Preserves noteId and variant for type === 'note' while stripping blank noteId and unknown keys
+    const pages = normalizePages([
+      [
+        {
+          i: 'note-1',
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 2,
+          type: 'note',
+          data: { variant: 'wide', noteId: '  note-work  ', extra: 'drop-me' },
+        },
+        {
+          i: 'note-legacy',
+          x: 4,
+          y: 0,
+          w: 2,
+          h: 2,
+          type: 'note',
+          data: { noteId: '   ', extra: 123 },
+        },
+      ],
+    ]) as Array<Array<{ i: string; data?: Record<string, unknown> }>>;
+    expect(pages[0][0].data).toEqual({ variant: 'wide', noteId: 'note-work' });
+    expect(pages[0][1].data).toBeUndefined();
+  });
 });

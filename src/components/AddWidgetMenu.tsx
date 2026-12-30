@@ -26,18 +26,21 @@ interface AddWidgetMenuProps {
 }
 
 export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
-  const { addItem, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } = useLayoutStore(
-    useShallow((state) => ({
-      addItem: state.addItem,
-      toggleAddShortcut: state.toggleAddShortcut,
-      setOpenFolderId: state.setOpenFolderId,
-      setPendingFolderRenameId: state.setPendingFolderRenameId,
-    })),
-  );
+  const { addItem, createNote, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } =
+    useLayoutStore(
+      useShallow((state) => ({
+        addItem: state.addItem,
+        createNote: state.createNote,
+        toggleAddShortcut: state.toggleAddShortcut,
+        setOpenFolderId: state.setOpenFolderId,
+        setPendingFolderRenameId: state.setPendingFolderRenameId,
+      })),
+    );
 
   const handleAddWidget = (type: string) => {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
     const id = `${type}-${Date.now()}`;
+    const data = type === 'note' ? { noteId: createNote() } : undefined;
     addItem({
       i: id,
       x: 0,
@@ -45,6 +48,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
       w: size.w,
       h: size.h,
       type,
+      ...(data ? { data } : {}),
     });
     onClose();
   };

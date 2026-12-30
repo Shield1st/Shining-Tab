@@ -507,6 +507,82 @@ export default async function workspacePages(t) {
       'pomodoro-toolbar-pill',
       'top-toolbar',
     ]);
+
+    // Top page-counter must render inline inside page-indicator
+    const topCounterLayout = await t.page.evaluate(() => {
+      const nav = document.querySelector('[data-testid="page-indicator"]');
+      const counter = document.querySelector('[data-testid="page-counter"]');
+      const gridItems = Array.from(document.querySelectorAll('.react-grid-item'));
+      const row0Top = gridItems.reduce((min, el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return min;
+        return Math.min(min, r.top);
+      }, Infinity);
+      if (!nav || !counter) return null;
+      const navRect = nav.getBoundingClientRect();
+      const counterRect = counter.getBoundingClientRect();
+      return {
+        inlineInsideNav: nav.contains(counter),
+        navBottom: navRect.bottom,
+        counterBottom: counterRect.bottom,
+        row0Top: Number.isFinite(row0Top) ? row0Top : null,
+        clearance: Number.isFinite(row0Top) ? row0Top - Math.max(navRect.bottom, counterRect.bottom) : null,
+      };
+    });
+    t.assert(
+      topCounterLayout?.inlineInsideNav === true,
+      `${vp.tag}: 顶部模式下 page-counter 应内联渲染在 page-indicator 内部，实际: ${JSON.stringify(topCounterLayout)}`,
+    );
+    if (vp.tag === '1280x800' || vp.tag === '1440x900') {
+      t.assert(
+        topCounterLayout.clearance !== null && topCounterLayout.clearance >= 16,
+        `${vp.tag}: 顶部切换栏与首行组件之间应保持至少 16px 垂直间距，实际: ${JSON.stringify(topCounterLayout)}`,
+      );
+    }
+
+    if (vp.tag === '1024x700') {
+      // Verify tab strip overflow fade mask and clickable chevron scroll buttons
+      const rightScrollBtn = t.page.getByTestId('workspace-tab-scroll-right');
+      const leftScrollBtn = t.page.getByTestId('workspace-tab-scroll-left');
+      await rightScrollBtn.waitFor({ state: 'visible' });
+      await leftScrollBtn.waitFor({ state: 'visible' });
+      t.assert(
+        (await leftScrollBtn.getAttribute('aria-label')) === '向左滚动工作区' &&
+          (await rightScrollBtn.getAttribute('aria-label')) === '向右滚动工作区',
+        '1024x700: 滚动按钮应包含规范的简体中文 aria-label',
+      );
+      const beforeScroll = await t.page.evaluate(() => {
+        const strip = document.querySelector('[data-testid="workspace-tab-strip"]');
+        if (!strip) return null;
+        const style = window.getComputedStyle(strip);
+        const mask = style.maskImage || style.webkitMaskImage || '';
+        return {
+          scrollLeft: strip.scrollLeft,
+          scrollWidth: strip.scrollWidth,
+          clientWidth: strip.clientWidth,
+          overflowRight: strip.getAttribute('data-overflow-right'),
+          mask,
+        };
+      });
+      t.assert(
+        beforeScroll &&
+          beforeScroll.scrollWidth > beforeScroll.clientWidth &&
+          beforeScroll.overflowRight === 'true' &&
+          beforeScroll.mask.includes('linear-gradient'),
+        `1024x700: 溢出时 workspace-tab-strip 应启用方向渐隐遮罩，实际: ${JSON.stringify(beforeScroll)}`,
+      );
+      await rightScrollBtn.click();
+      await t.page.waitForTimeout(350);
+      const afterScrollLeft = await t.page.evaluate(() => {
+        const strip = document.querySelector('[data-testid="workspace-tab-strip"]');
+        return strip ? strip.scrollLeft : 0;
+      });
+      t.assert(
+        afterScrollLeft > beforeScroll.scrollLeft,
+        `1024x700: 点击向右滚动按钮后 scrollLeft 应增大，之前=${beforeScroll.scrollLeft}，之后=${afterScrollLeft}`,
+      );
+    }
+
     await assertDirectHitTest(t, 'workspace-tab-0', `${vp.tag} 正常模式`);
     await t.page.getByTestId('workspace-tab-0').click();
     await assertDirectHitTest(t, 'workspace-tab-4', `${vp.tag} 正常模式`);
@@ -529,18 +605,28 @@ export default async function workspacePages(t) {
     await assertDirectHitTest(t, 'workspace-tab-4', `${vp.tag} 编辑模式`);
     await t.shot(`07-top-header-edit-${vp.tag}`);
 
-    // Verify portaled WorkspaceMetaPopover z-index (420), viewport bounds, and dismissal
+    // Verify portaled WorkspaceMetaPopover z-index (420), viewport bounds, zero overlap with page-counter, and dismissal
     await t.page.getByTestId('edit-workspace-meta').click();
     await popover.waitFor({ state: 'visible' });
     const popoverMetrics = await t.page.evaluate(() => {
       const el = document.querySelector('[data-testid="workspace-meta-popover"]');
+      const counter = document.querySelector('[data-testid="page-counter"]');
       if (!el) return null;
       const rect = el.getBoundingClientRect();
+      const counterRect = counter?.getBoundingClientRect() ?? null;
       const style = window.getComputedStyle(el);
       return {
         parentTag: el.parentElement?.tagName ?? null,
         zIndex: style.zIndex,
         rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+        counterRect: counterRect
+          ? {
+              left: counterRect.left,
+              right: counterRect.right,
+              top: counterRect.top,
+              bottom: counterRect.bottom,
+            }
+          : null,
         viewport: { width: window.innerWidth, height: window.innerHeight },
       };
     });
@@ -555,8 +641,13 @@ export default async function workspacePages(t) {
         popoverMetrics.rect.bottom <= popoverMetrics.viewport.height,
       `${vp.tag}: WorkspaceMetaPopover 应完全位于视口内，实际: ${JSON.stringify(popoverMetrics)}`,
     );
-    if (vp.tag === '1024x700') {
-      await t.shot('08-top-header-popover-1024x700');
+    t.assert(
+      popoverMetrics.counterRect !== null &&
+        rectsOverlap(popoverMetrics.rect, popoverMetrics.counterRect) === 0,
+      `${vp.tag}: WorkspaceMetaPopover 与 page-counter 不应重叠，实际: ${JSON.stringify(popoverMetrics)}`,
+    );
+    if (vp.tag === '1024x700' || vp.tag === '1280x800') {
+      await t.shot(`08-top-header-popover-${vp.tag}`);
     }
     await t.page.keyboard.press('Escape');
     await popover.waitFor({ state: 'hidden' });

@@ -68,7 +68,14 @@ describe('AddShortcutModal', () => {
 
     const { container } = render(<AddShortcutModal />);
 
-    expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const panel = dialog.querySelector('[data-glass-modal-panel]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(panel.className).toContain('border-[var(--glass-border)]');
+    expect(panel.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(panel.className).toContain('rounded-[min(var(--widget-radius),24px)]');
     expect(screen.getByText('添加网页快捷方式')).toBeTruthy();
 
     const submitButton = screen.getByRole('button', { name: '确认添加' }) as HTMLButtonElement;

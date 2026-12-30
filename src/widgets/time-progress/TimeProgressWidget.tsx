@@ -6,10 +6,10 @@ import { calculateTimeProgress, type TimeProgressKey } from './timeProgress';
 const MINUTE_MS = 60_000;
 
 const BAR_FILL_CLASSES: Record<TimeProgressKey, string> = {
-  day: 'bg-sky-500 dark:bg-sky-400',
-  week: 'bg-indigo-500 dark:bg-indigo-400',
-  month: 'bg-violet-500 dark:bg-violet-400',
-  year: 'bg-emerald-500 dark:bg-emerald-400',
+  day: 'bg-[color-mix(in_srgb,var(--accent)_100%,transparent)]',
+  week: 'bg-[color-mix(in_srgb,var(--accent)_82%,transparent)]',
+  month: 'bg-[color-mix(in_srgb,var(--accent)_66%,transparent)]',
+  year: 'bg-[color-mix(in_srgb,var(--accent)_50%,transparent)]',
 };
 
 /**

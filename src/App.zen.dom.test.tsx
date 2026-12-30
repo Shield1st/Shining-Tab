@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -12,30 +11,6 @@ import {
   ZEN_CHROME_IDLE_MS,
   resetZenChromeVisibilityForTests,
 } from './hooks/useZenChromeVisibility';
-
-vi.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  motion: {
-    div: ({ children, className }: { children?: ReactNode; className?: string }) => (
-      <div className={className}>{children}</div>
-    ),
-    nav: ({
-      children,
-      className,
-      'aria-label': ariaLabel,
-    }: {
-      children?: ReactNode;
-      className?: string;
-      'aria-label'?: string;
-    }) => (
-      <nav className={className} aria-label={ariaLabel}>
-        {children}
-      </nav>
-    ),
-  },
-  useReducedMotion: () => true,
-}));
-
 import App from './App';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -219,9 +194,9 @@ describe('App Zen mode UI branch', () => {
     expect(exitTrigger.className).toContain('opacity-100');
     fireEvent.pointerLeave(exitTrigger);
 
-    // Alt+P still opens ProductivityDrawer without exiting pure wallpaper mode
+    // Alt+P is blocked in pure wallpaper mode
     fireEvent.keyDown(window, { key: 'p', altKey: true });
-    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 
     expect(gridLayer.getAttribute('aria-hidden')).toBe('true');
@@ -231,6 +206,9 @@ describe('App Zen mode UI branch', () => {
 
     // Exit pure wallpaper mode restores pomodoro-toolbar-pill
     fireEvent.click(exitTrigger);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
 
     const restoredTrigger = screen.getByTestId('zen-mode-trigger');
     expect(restoredTrigger.getAttribute('aria-pressed')).toBe('false');

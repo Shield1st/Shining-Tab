@@ -5,7 +5,10 @@ export type ProductivityTab = 'todo' | 'notes' | 'pomodoro';
 export const PRODUCTIVITY_TAB_KEY = 'shining_productivity_tab';
 export const PRODUCTIVITY_TAB_EVENT = 'shining-productivity-tab';
 
-export function openProductivityTab(tab: ProductivityTab) {
+export function openProductivityTab(tab: ProductivityTab, noteId?: string) {
+  if (tab === 'notes' && typeof noteId === 'string' && noteId.trim().length > 0) {
+    useLayoutStore.getState().setActiveNoteId(noteId.trim());
+  }
   try {
     localStorage.setItem(PRODUCTIVITY_TAB_KEY, tab);
   } catch {

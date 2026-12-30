@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MAX_PAGES, useLayoutStore, type LayoutItem } from '../store/layoutStore';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
 import { Z_INDEX, resetOverlayStackForTests } from '../utils/overlayGuard';
@@ -565,5 +565,228 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     // Outside mousedown dismisses the portaled popover cleanly
     fireEvent.mouseDown(screen.getByTestId('outside-target'));
     expect(screen.queryByTestId('workspace-meta-popover')).toBeNull();
+  });
+
+  it('detects horizontal overflow via ResizeObserver and scroll events, rendering directional fade masks and scroll buttons', () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    resetStore({
+      isEditMode: false,
+      pages: [[], [], [], [], []],
+      pageMeta: [
+        { name: '日常高频工作台' },
+        { name: '产品需求与排期' },
+        { name: '设计灵感收藏夹' },
+        { name: '研发监控与告警' },
+        { name: '周末阅读与放松' },
+      ],
+      currentPage: 0,
+      appearance: { ...initialLayoutState.appearance, pageSwitcherPosition: 'top' },
+    });
+
+    render(<PageIndicator />);
+    const strip = screen.getByTestId('workspace-tab-strip');
+
+    let clientWidth = 230;
+    const scrollWidth = 650;
+    let scrollLeft = 0;
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => clientWidth });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => scrollWidth });
+    Object.defineProperty(strip, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = value;
+      },
+    });
+
+    // Trigger ResizeObserver -> right-only overflow at scrollLeft = 0
+    expect(resizeCallback).not.toBeNull();
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+
+    const leftBtn = screen.getByTestId('workspace-tab-scroll-left') as HTMLButtonElement;
+    const rightBtn = screen.getByTestId('workspace-tab-scroll-right') as HTMLButtonElement;
+    expect(leftBtn.getAttribute('aria-label')).toBe('向左滚动工作区');
+    expect(rightBtn.getAttribute('aria-label')).toBe('向右滚动工作区');
+    expect(leftBtn.disabled).toBe(true);
+    expect(rightBtn.disabled).toBe(false);
+    expect(strip.getAttribute('data-overflow-left')).toBe('false');
+    expect(strip.getAttribute('data-overflow-right')).toBe('true');
+    expect(strip.style.maskImage).toContain('linear-gradient');
+    expect(strip.style.maskImage).toContain('transparent 100%');
+
+    // Scroll into the middle -> both edges overflow and both buttons are enabled
+    scrollLeft = 180;
+    fireEvent.scroll(strip);
+    expect((screen.getByTestId('workspace-tab-scroll-left') as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect((screen.getByTestId('workspace-tab-scroll-right') as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(strip.getAttribute('data-overflow-left')).toBe('true');
+    expect(strip.getAttribute('data-overflow-right')).toBe('true');
+    expect(strip.style.maskImage).toContain('transparent 0%');
+    expect(strip.style.maskImage).toContain('transparent 100%');
+
+    // Scroll to the end -> left-only overflow
+    scrollLeft = 420;
+    fireEvent.scroll(strip);
+    expect((screen.getByTestId('workspace-tab-scroll-left') as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect((screen.getByTestId('workspace-tab-scroll-right') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(strip.getAttribute('data-overflow-left')).toBe('true');
+    expect(strip.getAttribute('data-overflow-right')).toBe('false');
+
+    // Expand container so no overflow remains -> controls and fade mask disappear
+    clientWidth = 700;
+    scrollLeft = 0;
+    fireEvent(window, new Event('resize'));
+    expect(screen.queryByTestId('workspace-tab-scroll-left')).toBeNull();
+    expect(screen.queryByTestId('workspace-tab-scroll-right')).toBeNull();
+    expect(strip.style.maskImage).toBe('');
+    vi.unstubAllGlobals();
+  });
+
+  it('scrolls horizontally on chevron clicks, respects prefers-reduced-motion, and scrolls active tab into view on page change', () => {
+    let reducedMotion = false;
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    });
+
+    try {
+      resetStore({
+        isEditMode: false,
+        pages: [[], [], [], [], []],
+        pageMeta: [
+          { name: '工作区一' },
+          { name: '工作区二' },
+          { name: '工作区三' },
+          { name: '工作区四' },
+          { name: '工作区五' },
+        ],
+        currentPage: 0,
+        appearance: { ...initialLayoutState.appearance, pageSwitcherPosition: 'top' },
+      });
+
+      const { rerender } = render(<PageIndicator />);
+      const strip = screen.getByTestId('workspace-tab-strip');
+
+      let scrollLeft = 100;
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => 220 });
+      Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => 620 });
+      Object.defineProperty(strip, 'scrollLeft', {
+        configurable: true,
+        get: () => scrollLeft,
+        set: (value: number) => {
+          scrollLeft = value;
+        },
+      });
+      const scrollByMock = vi.fn((options?: ScrollToOptions | number) => {
+        if (typeof options === 'object' && typeof options?.left === 'number') {
+          scrollLeft = Math.max(0, Math.min(400, scrollLeft + options.left));
+        }
+      });
+      strip.scrollBy = scrollByMock as typeof strip.scrollBy;
+
+      fireEvent(window, new Event('resize'));
+
+      // Default motion -> smooth scroll right & left
+      fireEvent.click(screen.getByTestId('workspace-tab-scroll-right'));
+      expect(scrollByMock).toHaveBeenLastCalledWith({
+        left: expect.any(Number),
+        behavior: 'smooth',
+      });
+      expect((scrollByMock.mock.lastCall?.[0] as ScrollToOptions).left).toBeGreaterThan(0);
+
+      fireEvent.click(screen.getByTestId('workspace-tab-scroll-left'));
+      expect(scrollByMock).toHaveBeenLastCalledWith({
+        left: expect.any(Number),
+        behavior: 'smooth',
+      });
+      expect((scrollByMock.mock.lastCall?.[0] as ScrollToOptions).left).toBeLessThan(0);
+
+      // Reduced motion -> auto behavior on button click and active tab scrollIntoView
+      reducedMotion = true;
+      const tab4 = screen.getByTestId('workspace-tab-4');
+      const scrollIntoViewMock = vi.fn();
+      tab4.scrollIntoView = scrollIntoViewMock;
+
+      fireEvent.click(screen.getByTestId('workspace-tab-scroll-right'));
+      expect(scrollByMock).toHaveBeenLastCalledWith({
+        left: expect.any(Number),
+        behavior: 'auto',
+      });
+
+      useLayoutStore.getState().setCurrentPage(4);
+      rerender(<PageIndicator />);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({
+        behavior: 'auto',
+        block: 'nearest',
+        inline: 'nearest',
+      });
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
+
+  it('renders page-counter inline inside page-indicator at top position and below the pill at bottom position', () => {
+    resetStore({
+      isEditMode: false,
+      pages: [[], [], []],
+      pageMeta: [{ name: '主页' }, { name: '工作' }, { name: '阅读' }],
+      currentPage: 0,
+      appearance: { ...initialLayoutState.appearance, pageSwitcherPosition: 'top' },
+    });
+
+    const { rerender } = render(<PageIndicator />);
+    const topNav = screen.getByTestId('page-indicator');
+    const topCounter = screen.getByTestId('page-counter');
+    expect(topNav.contains(topCounter)).toBe(true);
+    expect(topCounter.className).toContain('shrink-0');
+    expect(topCounter.className).toContain('tabular-nums');
+    expect(topCounter.textContent).toBe('1 / 3');
+
+    fireEvent.click(screen.getByTestId('workspace-tab-2'));
+    expect(screen.getByTestId('page-counter').textContent).toBe('3 / 3');
+
+    // Switch to bottom -> counter moves below page-indicator with mt-1.5
+    useLayoutStore.getState().setAppearance({ pageSwitcherPosition: 'bottom' });
+    rerender(<PageIndicator />);
+    const bottomNav = screen.getByTestId('page-indicator');
+    const bottomCounter = screen.getByTestId('page-counter');
+    expect(bottomNav.contains(bottomCounter)).toBe(false);
+    expect(bottomCounter.className).toContain('mt-1.5');
+    expect(bottomCounter.style.color).toBe('var(--fg-muted)');
   });
 });

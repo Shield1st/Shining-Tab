@@ -208,12 +208,37 @@ export interface HabitItem {
   createdAt: number;
 }
 
+export type NoteTint = 'default' | 'amber' | 'mint' | 'sky' | 'rose';
+
+export const NOTE_TINTS: readonly NoteTint[] = ['default', 'amber', 'mint', 'sky', 'rose'];
+export const DEFAULT_NOTE_ID = 'default';
+export const DEFAULT_NOTE_TITLE = '快速便签';
+export const MAX_NOTE_TITLE_LENGTH = 40;
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  tint: NoteTint;
+  updatedAt: number;
+}
+
+export const createDefaultNoteItem = (content = '', updatedAt = 0): NoteItem => ({
+  id: DEFAULT_NOTE_ID,
+  title: DEFAULT_NOTE_TITLE,
+  content,
+  tint: 'default',
+  updatedAt,
+});
+
 export interface ProductivityState {
   dailyFocus: string;
   dailyFocusCompleted: boolean;
   todos: TodoItem[];
   habits: HabitItem[];
   notes: string;
+  noteItems: NoteItem[];
+  activeNoteId: string;
   pomodoro: PomodoroState;
 }
 
@@ -233,6 +258,8 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
   todos: [],
   habits: [],
   notes: '',
+  noteItems: [createDefaultNoteItem('')],
+  activeNoteId: DEFAULT_NOTE_ID,
   pomodoro: {
     phase: 'focus',
     status: 'idle',
@@ -519,6 +546,15 @@ const sanitizeItemData = (type: string, rawData: unknown): Rec | undefined => {
         if (sanitizedChild) items.push(sanitizedChild);
       }
       sanitized.items = items;
+    }
+    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+  }
+
+  if (type === 'note') {
+    const sanitized: Rec = {};
+    if (typeof rawData.variant === 'string') sanitized.variant = rawData.variant;
+    if (typeof rawData.noteId === 'string' && rawData.noteId.trim().length > 0) {
+      sanitized.noteId = rawData.noteId.trim();
     }
     return Object.keys(sanitized).length > 0 ? sanitized : undefined;
   }
@@ -1063,12 +1099,45 @@ export const migrateProductivity = (
       ? Math.round(rawPomodoro.remainingMs)
       : defaultRemainingMs;
 
+  const legacyNotes = typeof data.notes === 'string' ? data.notes : '';
+  const rawNoteItems = Array.isArray(data.noteItems) ? data.noteItems : [];
+  const noteItems: NoteItem[] = [];
+  const seenNoteIds = new Set<string>();
+
+  for (const entry of rawNoteItems) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' && entry.id.trim().length > 0 ? entry.id.trim() : '';
+    if (!id || seenNoteIds.has(id)) continue;
+    seenNoteIds.add(id);
+    const rawTitle = typeof entry.title === 'string' ? entry.title.trim().slice(0, MAX_NOTE_TITLE_LENGTH) : '';
+    const title = rawTitle.length > 0 ? rawTitle : id === DEFAULT_NOTE_ID ? DEFAULT_NOTE_TITLE : '未命名便签';
+    const content = typeof entry.content === 'string' ? entry.content : '';
+    const tint = pick(entry.tint, NOTE_TINTS, 'default');
+    const updatedAt =
+      typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) && entry.updatedAt >= 0
+        ? entry.updatedAt
+        : 0;
+    noteItems.push({ id, title, content, tint, updatedAt });
+  }
+
+  if (noteItems.length === 0) {
+    noteItems.push(createDefaultNoteItem(legacyNotes, 0));
+  }
+
+  const primaryNote = noteItems.find((item) => item.id === DEFAULT_NOTE_ID) ?? noteItems[0];
+  const rawActiveNoteId = typeof data.activeNoteId === 'string' ? data.activeNoteId.trim() : '';
+  const activeNoteId = noteItems.some((item) => item.id === rawActiveNoteId)
+    ? rawActiveNoteId
+    : primaryNote.id;
+
   return {
     dailyFocus: typeof data.dailyFocus === 'string' ? data.dailyFocus : '',
     dailyFocusCompleted: bool(data.dailyFocusCompleted, false),
     todos,
     habits,
-    notes: typeof data.notes === 'string' ? data.notes : '',
+    notes: primaryNote.content,
+    noteItems,
+    activeNoteId,
     pomodoro: {
       phase,
       status,

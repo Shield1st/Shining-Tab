@@ -20,17 +20,16 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "framer-motion": "^12.23.25",
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.555.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-grid-layout": "^1.5.2",
-    "tailwind-merge": "^3.4.0",
     "zustand": "^5.0.9"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@tailwindcss/postcss": "^4.1.17",
     "@testing-library/react": "^16.3.3",
     "@types/chrome": "^0.1.32",
     "@types/node": "^24.10.1",
@@ -44,7 +43,6 @@
     "fake-indexeddb": "^6.2.8",
     "globals": "^16.5.0",
     "jsdom": "^31.0.1",
-    "@tailwindcss/postcss": "^4.1.17",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.17",
     "typescript": "~5.9.3",

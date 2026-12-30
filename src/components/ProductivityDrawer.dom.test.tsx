@@ -487,4 +487,51 @@ describe('ProductivityDrawer', () => {
     });
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('supports multi-note switching, creating, renaming, tinting, and undoable deletion in NotesTabView', async () => {
+    localStorage.setItem(PRODUCTIVITY_TAB_KEY, 'notes');
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('productivity-trigger'));
+    await screen.findByTestId('productivity-panel-notes');
+
+    // Initially only primary note exists -> delete button is disabled
+    const deleteBtn = screen.getByTestId('notes-delete-btn') as HTMLButtonElement;
+    expect(deleteBtn.disabled).toBe(true);
+    expect(screen.getByTestId('notes-item-default').getAttribute('aria-selected')).toBe('true');
+
+    // Create a second note
+    fireEvent.click(screen.getByTestId('notes-create-btn'));
+    const secondId = useLayoutStore.getState().productivity.activeNoteId;
+    expect(secondId).not.toBe('default');
+    expect(deleteBtn.disabled).toBe(false);
+
+    // Rename, tint, and edit second note
+    fireEvent.change(screen.getByTestId('notes-title-input'), { target: { value: '项目复盘' } });
+    fireEvent.click(screen.getByTestId('notes-tint-sky'));
+    fireEvent.change(screen.getByTestId('notes-textarea'), { target: { value: '复盘要点 A' } });
+
+    expect(screen.getByTestId(`notes-item-${secondId}`).textContent).toContain('项目复盘');
+    expect(screen.getByTestId(`notes-item-${secondId}`).getAttribute('data-note-tint')).toBe('sky');
+    expect(screen.getByTestId('notes-char-count').textContent).toBe('6 字');
+
+    // Switch back to default note and confirm content is independent
+    fireEvent.click(screen.getByTestId('notes-item-default'));
+    expect((screen.getByTestId('notes-textarea') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByTestId('notes-title-input') as HTMLInputElement).value).toBe('快速便签');
+
+    // Switch to second note and delete with undo
+    fireEvent.click(screen.getByTestId(`notes-item-${secondId}`));
+    fireEvent.click(deleteBtn);
+    expect(screen.queryByTestId(`notes-item-${secondId}`)).toBeNull();
+    expect(useLayoutStore.getState().productivity.noteItems).toHaveLength(1);
+
+    const undoToast = useToastStore.getState().toasts.at(-1);
+    expect(undoToast?.actionLabel).toBe('撤销');
+    undoToast?.onAction?.();
+    await waitFor(() => {
+      expect(screen.getByTestId(`notes-item-${secondId}`)).toBeTruthy();
+    });
+    expect((screen.getByTestId('notes-textarea') as HTMLTextAreaElement).value).toBe('复盘要点 A');
+  });
 });

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import clsx from 'clsx';
 import { Copy, Pause, RefreshCw, Timer } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
 import { toast } from '../store/toastStore';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { usePomodoroTicker } from '../hooks/usePomodoroTicker';
 import { useNow } from '../widgets/useNow';
 import { formatGreeting } from '../widgets/clock/clockGreeting';
@@ -274,22 +275,27 @@ function ZenHeroClockContent() {
 }
 
 export function ZenHeroClock({ visible }: { visible: boolean }) {
-  const prefersReducedMotion = useReducedMotion();
+  const { shouldRender, isVisible, reducedMotion } = useAnimatedPresence(visible, 250);
+
+  if (!shouldRender) {
+    return null;
+  }
 
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          key="zen-hero-clock-layer"
-          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.985 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.985 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.25, ease: 'easeOut' }}
-          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center"
-        >
-          <ZenHeroClockContent />
-        </motion.div>
+    <div
+      data-testid="zen-hero-clock-layer"
+      data-reduced-motion={reducedMotion ? 'true' : 'false'}
+      className={clsx(
+        'pointer-events-none fixed inset-0 z-20 flex items-center justify-center',
+        !reducedMotion && 'transition-[opacity,transform] duration-[250ms] ease-out',
+        isVisible
+          ? 'scale-100 opacity-100'
+          : reducedMotion
+            ? 'scale-100 opacity-0'
+            : 'scale-[0.985] opacity-0',
       )}
-    </AnimatePresence>
+    >
+      <ZenHeroClockContent />
+    </div>
   );
 }

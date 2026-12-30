@@ -19,6 +19,12 @@ import {
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type PomodoroPhase } from '../store/layoutStore';
+import {
+  DEFAULT_NOTE_ID,
+  MAX_NOTE_TITLE_LENGTH,
+  createDefaultNoteItem,
+} from '../store/migrations';
+import { NOTE_TINT_OPTIONS, getNoteTintOption } from '../widgets/notes/noteTints';
 import { toast } from '../store/toastStore';
 import { SegmentedControl } from './settings/ui/SegmentedControl';
 import { SettingsSection } from './settings/ui/SettingsSection';
@@ -408,17 +414,49 @@ function TodoTabView() {
 }
 
 function NotesTabView() {
-  const notes = useLayoutStore((state) => state.productivity.notes);
-  const setNotes = useLayoutStore((state) => state.setNotes);
+  const {
+    noteItems,
+    activeNoteId,
+    legacyNotes,
+    createNote,
+    updateNote,
+    deleteNote,
+    setActiveNoteId,
+  } = useLayoutStore(
+    useShallow((state) => ({
+      noteItems: state.productivity.noteItems,
+      activeNoteId: state.productivity.activeNoteId,
+      legacyNotes: state.productivity.notes,
+      createNote: state.createNote,
+      updateNote: state.updateNote,
+      deleteNote: state.deleteNote,
+      setActiveNoteId: state.setActiveNoteId,
+    })),
+  );
+
+  const resolvedItems =
+    Array.isArray(noteItems) && noteItems.length > 0
+      ? noteItems
+      : [createDefaultNoteItem(legacyNotes)];
+  const primaryNote =
+    resolvedItems.find((item) => item.id === DEFAULT_NOTE_ID) ?? resolvedItems[0];
+  const activeNote =
+    resolvedItems.find((item) => item.id === activeNoteId) ?? primaryNote;
+  const activeContent =
+    activeNote.id === DEFAULT_NOTE_ID && activeNote.content === '' && legacyNotes.length > 0
+      ? legacyNotes
+      : activeNote.content;
+  const activeTint = getNoteTintOption(activeNote.tint);
+  const canDelete = resolvedItems.length > 1;
 
   const handleCopyNotes = async () => {
-    if (notes.length === 0) return;
+    if (activeContent.length === 0) return;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(notes);
+        await navigator.clipboard.writeText(activeContent);
       } else {
         const temp = document.createElement('textarea');
-        temp.value = notes;
+        temp.value = activeContent;
         temp.setAttribute('readonly', '');
         temp.style.position = 'fixed';
         temp.style.opacity = '0';
@@ -434,18 +472,124 @@ function NotesTabView() {
   };
 
   const handleClearNotes = () => {
-    if (notes.length === 0) return;
-    const snapshot = notes;
-    setNotes('');
+    if (activeContent.length === 0) return;
+    const targetId = activeNote.id;
+    const snapshot = activeContent;
+    updateNote(targetId, { content: '' });
     toast('已清空便签', {
       actionLabel: '撤销',
-      onAction: () => setNotes(snapshot),
+      onAction: () => updateNote(targetId, { content: snapshot }),
     });
+  };
+
+  const handleCreateNote = () => {
+    createNote();
   };
 
   return (
     <div className="flex flex-col gap-6">
+      <SettingsSection title="便签列表" testId="productivity-section-note-list">
+        <SettingsCard className="gap-2.5 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              共 {resolvedItems.length} 条便签
+            </span>
+            <button
+              type="button"
+              data-testid="notes-create-btn"
+              onClick={handleCreateNote}
+              className={clsx(
+                smallButtonClass,
+                'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)] hover:brightness-95 dark:bg-[var(--accent)]/20 dark:text-indigo-200',
+              )}
+            >
+              <Plus size={13} />
+              <span>新建便签</span>
+            </button>
+          </div>
+          <div
+            data-testid="notes-switcher"
+            role="tablist"
+            aria-label="切换便签"
+            className="flex flex-wrap gap-1.5"
+          >
+            {resolvedItems.map((item) => {
+              const selected = item.id === activeNote.id;
+              const itemTint = getNoteTintOption(item.tint);
+              const label = item.title.trim() || '未命名便签';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  data-testid={`notes-item-${item.id}`}
+                  data-note-tint={item.tint}
+                  onClick={() => setActiveNoteId(item.id)}
+                  className={clsx(
+                    'inline-flex max-w-[168px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                    selected
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/25 dark:text-indigo-100'
+                      : 'border-black/10 bg-white/65 text-zinc-700 hover:bg-white dark:border-white/10 dark:bg-white/5 dark:text-zinc-200 dark:hover:bg-white/10',
+                  )}
+                >
+                  <span className={clsx('h-2 w-2 shrink-0 rounded-full', itemTint.dotClass)} />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="快速便签" testId="productivity-section-notes">
+        <SettingsCard className={clsx('gap-3 p-3.5', activeTint.cardOverlayClass)}>
+          <SettingsBlock label="标题" htmlFor="drawer-note-title">
+            <input
+              id="drawer-note-title"
+              data-testid="notes-title-input"
+              type="text"
+              value={activeNote.title}
+              maxLength={MAX_NOTE_TITLE_LENGTH}
+              placeholder="未命名便签"
+              onChange={(event) => updateNote(activeNote.id, { title: event.target.value })}
+              className={clsx(inputClass, 'py-2')}
+            />
+          </SettingsBlock>
+
+          <SettingsBlock label="玻璃底色">
+            <div
+              data-testid="notes-tint-picker"
+              role="group"
+              aria-label="选择便签玻璃底色"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {NOTE_TINT_OPTIONS.map((option) => {
+                const selected = activeNote.tint === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    data-testid={`notes-tint-${option.id}`}
+                    aria-label={`底色：${option.label}`}
+                    aria-pressed={selected}
+                    onClick={() => updateNote(activeNote.id, { tint: option.id })}
+                    className={clsx(
+                      'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors',
+                      selected
+                        ? 'border-[var(--accent)] bg-white/90 font-medium text-zinc-900 dark:bg-white/15 dark:text-white'
+                        : 'border-black/10 bg-white/55 text-zinc-600 hover:bg-white/85 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300 dark:hover:bg-white/10',
+                    )}
+                  >
+                    <span className={clsx('h-3 w-3 rounded-full border', option.swatchClass)} />
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </SettingsBlock>
+        </SettingsCard>
+
         <SettingsBlock
           hint="本地自动保存，随时记录想法与草稿"
           footer={
@@ -454,7 +598,7 @@ function NotesTabView() {
                 <button
                   type="button"
                   data-testid="notes-copy-btn"
-                  disabled={notes.length === 0}
+                  disabled={activeContent.length === 0}
                   onClick={() => void handleCopyNotes()}
                   className={clsx(
                     smallButtonClass,
@@ -467,7 +611,7 @@ function NotesTabView() {
                 <button
                   type="button"
                   data-testid="notes-clear-btn"
-                  disabled={notes.length === 0}
+                  disabled={activeContent.length === 0}
                   onClick={handleClearNotes}
                   className={clsx(
                     smallButtonClass,
@@ -477,23 +621,41 @@ function NotesTabView() {
                   <Eraser size={13} />
                   <span>清空</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="notes-delete-btn"
+                  disabled={!canDelete}
+                  title={canDelete ? '删除当前便签' : '至少保留一条便签'}
+                  onClick={() => deleteNote(activeNote.id)}
+                  className={clsx(
+                    smallButtonClass,
+                    'hover:text-rose-600 dark:hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40',
+                  )}
+                >
+                  <Trash2 size={13} />
+                  <span>删除</span>
+                </button>
               </div>
               <span
                 data-testid="notes-char-count"
                 className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500"
               >
-                {notes.length} 字
+                {activeContent.length} 字
               </span>
             </div>
           }
         >
           <textarea
             data-testid="notes-textarea"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            value={activeContent}
+            onChange={(event) => updateNote(activeNote.id, { content: event.target.value })}
             placeholder="随手记下想法、链接或临时草稿…"
-            rows={11}
-            className={clsx(inputClass, 'min-h-[240px] resize-y leading-relaxed')}
+            rows={10}
+            className={clsx(
+              inputClass,
+              'min-h-[220px] resize-y leading-relaxed',
+              activeTint.textareaTintClass,
+            )}
           />
         </SettingsBlock>
       </SettingsSection>

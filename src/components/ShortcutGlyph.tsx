@@ -1,7 +1,17 @@
 import clsx from 'clsx'
-import { twMerge } from 'tailwind-merge'
 import { ShortcutIcon } from './ShortcutIcon'
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore'
+import {
+  hasDarkBgClass,
+  hasFontWeightClass,
+  hasHeightClass,
+  hasLightBgClass,
+  hasMaxWidthClass,
+  hasRoundedClass,
+  hasShadowClass,
+  hasTextSizeClass,
+  hasWidthClass,
+} from '../utils/classOverrides'
 
 interface ShortcutGlyphProps {
   title?: string
@@ -47,19 +57,19 @@ export function ShortcutGlyph({
   const showLabels = useLayoutStore((state) => state.appearance.showLabels)
   const displayTitle = title?.trim() || url?.trim() || '网站'
 
+  const hasCustomLabelLightBg = hasLightBgClass(labelContainerClassName)
+  const hasCustomLabelDarkBg = hasDarkBgClass(labelContainerClassName)
+  const combinedLabelWidthOverrides = clsx(labelMaxWidthClassName, labelClassName)
+
   return (
-    <div
-      className={twMerge(clsx('flex w-full flex-col items-center justify-center', className))}
-    >
+    <div className={clsx('flex w-full flex-col items-center justify-center', className)}>
       <div
         data-shortcut-merge-anchor
-        className={twMerge(
-          clsx(
-            'relative mb-1.5 transition-transform duration-300',
-            interactive && 'group-hover:scale-105',
-            active && 'scale-[1.03]',
-            iconWrapperClassName,
-          ),
+        className={clsx(
+          'relative mb-1.5 transition-transform duration-300',
+          interactive && 'group-hover:scale-105',
+          active && 'scale-[1.03]',
+          iconWrapperClassName,
         )}
       >
         <ShortcutIcon
@@ -72,17 +82,19 @@ export function ShortcutGlyph({
           iconBgColor={iconBgColor}
           iconEmoji={iconEmoji}
           alt={displayTitle}
-          className={twMerge(
-            clsx(
-              'h-[var(--icon-size)] w-[var(--icon-size)] rounded-[var(--icon-radius)] drop-shadow-md',
-              iconClassName,
-            ),
+          className={clsx(
+            !hasHeightClass(iconClassName) && 'h-[var(--icon-size)]',
+            !hasWidthClass(iconClassName) && 'w-[var(--icon-size)]',
+            !hasRoundedClass(iconClassName) && 'rounded-[var(--icon-radius)]',
+            'drop-shadow-md',
+            iconClassName,
           )}
-          letterClassName={twMerge(
-            clsx(
-              'rounded-[var(--icon-radius)] text-2xl font-bold shadow-md',
-              iconLetterClassName,
-            ),
+          letterClassName={clsx(
+            !hasRoundedClass(iconLetterClassName) && 'rounded-[var(--icon-radius)]',
+            !hasTextSizeClass(iconLetterClassName) && 'text-2xl',
+            !hasFontWeightClass(iconLetterClassName) && 'font-bold',
+            !hasShadowClass(iconLetterClassName) && 'shadow-md',
+            iconLetterClassName,
           )}
         />
       </div>
@@ -91,29 +103,27 @@ export function ShortcutGlyph({
         (labelVariant === 'wallpaper' ? (
           <span
             data-shortcut-label
-            className={twMerge(clsx('shining-label shrink-0 text-center', labelMaxWidthClassName, labelClassName))}
+            className={clsx('shining-label shrink-0 text-center', labelMaxWidthClassName, labelClassName)}
             title={displayTitle}
           >
             {displayTitle}
           </span>
         ) : (
           <div
-            className={twMerge(
-              clsx(
-                'rounded-full border border-white/20 bg-white/40 px-3 py-1 shadow-sm backdrop-blur-md transition-all dark:bg-black/30',
-                interactive && 'group-hover:scale-105 group-hover:bg-white/60 dark:group-hover:bg-black/50',
-                active && 'bg-white/70 dark:bg-black/45',
-                labelContainerClassName,
-              ),
+            className={clsx(
+              'rounded-full border border-white/20 px-3 py-1 shadow-sm backdrop-blur-md transition-all',
+              !hasCustomLabelLightBg && (active ? 'bg-white/70' : 'bg-white/40'),
+              !hasCustomLabelDarkBg && (active ? 'dark:bg-black/45' : 'dark:bg-black/30'),
+              interactive && 'group-hover:scale-105 group-hover:bg-white/60 dark:group-hover:bg-black/50',
+              labelContainerClassName,
             )}
           >
             <span
-              className={twMerge(
-                clsx(
-                  'block max-w-[80px] truncate text-center text-[11px] font-medium leading-tight text-zinc-800 dark:text-white',
-                  labelMaxWidthClassName,
-                  labelClassName,
-                ),
+              className={clsx(
+                'block truncate text-center text-[11px] font-medium leading-tight text-zinc-800 dark:text-white',
+                !hasMaxWidthClass(combinedLabelWidthOverrides) && 'max-w-[80px]',
+                labelMaxWidthClassName,
+                labelClassName,
               )}
               title={displayTitle}
             >

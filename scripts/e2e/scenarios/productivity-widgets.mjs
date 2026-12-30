@@ -74,6 +74,14 @@ async function assertNoOverflow(t, testId) {
 }
 
 export default async function productivityWidgets(t) {
+  // 1. Seed a clean offline layout and verify default layout has no productivity cards.
+  // Unload the initial default-Bing page via clearAll() before attaching the request listener.
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1440, height: 900 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
+  });
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -82,12 +90,6 @@ export default async function productivityWidgets(t) {
     }
   });
 
-  // 1. Seed a clean offline layout and verify default layout has no productivity cards
-  await t.clearAll();
-  await t.page.setViewportSize({ width: 1440, height: 900 });
-  await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
-  });
   await t.reload();
   await t.page.waitForSelector('.layout', { state: 'visible' });
 
@@ -226,12 +228,16 @@ export default async function productivityWidgets(t) {
     t,
     (state) => {
       const items = state.pages.flat();
+      const noteItem = items.find((item) => item.type === 'note' && item.data?.variant === 'wide');
+      const boundNote = state.productivity?.noteItems?.find(
+        (note) => note.id === noteItem?.data?.noteId,
+      );
       return (
         items.some((item) => item.type === 'todo' && item.data?.variant === 'wide') &&
-        items.some((item) => item.type === 'note' && item.data?.variant === 'wide') &&
+        Boolean(noteItem) &&
         items.some((item) => item.type === 'pomodoro' && item.data?.variant === 'wide') &&
         state.productivity?.todos?.some((todo) => todo.text === '完成桌面组件回归测试' && todo.completed) &&
-        state.productivity?.notes?.includes('- [x] 检查打包产物') &&
+        Boolean(boundNote?.content?.includes('- [x] 检查打包产物')) &&
         state.productivity?.pomodoro?.status === 'paused'
       );
     },

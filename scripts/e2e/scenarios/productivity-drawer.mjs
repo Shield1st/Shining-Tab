@@ -59,17 +59,25 @@ export default async function productivityDrawer(t) {
   await todoItems.nth(1).locator('[data-testid^="todo-toggle-"]').click();
   await t.shot('01-drawer-todo');
 
-  // 3. Notes tab: write Markdown checklist, toggle checkbox, and insert new checkbox line
+  // 3. Notes tab: clean plain-text scratchpad without duplicated checklist controls
   await t.page.getByTestId('productivity-tab-notes').click();
   await t.page.getByTestId('productivity-panel-notes').waitFor({ state: 'visible' });
-  await t.page
-    .getByTestId('notes-textarea')
-    .fill('工作记录\n- [ ] 检查备份导出恢复\n- [ ] 核对暗色模式对比度');
-  await t.page.getByTestId('note-checkbox-1').click();
-  await t.page.getByTestId('notes-insert-checkbox').click();
-  const noteVal = await t.page.getByTestId('notes-textarea').inputValue();
-  t.assert(noteVal.includes('- [x] 检查备份导出恢复'), '点击清单复选框应更新 Markdown 文本');
-  t.assert(noteVal.endsWith('\n- [ ] '), `点击插入清单项应在末尾追加 - [ ] ，实测 ${JSON.stringify(noteVal)}`);
+  t.assert(
+    (await t.page.getByTestId('notes-checklist-section').count()) === 0,
+    '便签页不应渲染清单快捷勾选卡片',
+  );
+  t.assert(
+    (await t.page.getByTestId('notes-insert-checkbox').count()) === 0,
+    '便签页不应渲染插入清单项按钮',
+  );
+  const noteSample = '工作记录\n- [ ] 检查备份导出恢复\n参考链接：https://example.com';
+  await t.page.getByTestId('notes-textarea').fill(noteSample);
+  t.assert(
+    (await t.page.getByTestId('notes-checklist-section').count()) === 0,
+    '输入包含 - [ ] 的文本后也不应渲染清单快捷勾选卡片',
+  );
+  const charCount = (await t.page.getByTestId('notes-char-count').textContent())?.trim();
+  t.assert(charCount === `${noteSample.length} 字`, `便签字数统计应准确，实测 ${charCount}`);
   await t.shot('02-drawer-notes');
 
   // 4. Pomodoro tab: phase switches, calm mode toggle, reset, skip + toast/counter, then run focus
@@ -194,13 +202,18 @@ export default async function productivityDrawer(t) {
     '重载后第 2 条待办应保持已完成状态',
   );
 
-  // Verify Notes tab persistence
+  // Verify Notes tab persistence (verbatim plain text including any - [ ] lines)
   await t.page.getByTestId('productivity-tab-notes').click();
   await t.page.getByTestId('productivity-panel-notes').waitFor({ state: 'visible' });
   const reloadedNotes = await t.page.getByTestId('notes-textarea').inputValue();
-  t.assert(reloadedNotes.includes('- [x] 检查备份导出恢复'), '重载后便签已勾选清单项应保留');
-  t.assert(reloadedNotes.includes('- [ ] 核对暗色模式对比度'), '重载后便签未勾选清单项应保留');
-  t.assert(reloadedNotes.endsWith('\n- [ ] '), '重载后插入的空白清单项应保留');
+  t.assert(
+    reloadedNotes === noteSample,
+    `重载后便签内容应原样保留，实测 ${JSON.stringify(reloadedNotes)}`,
+  );
+  t.assert(
+    (await t.page.getByTestId('notes-checklist-section').count()) === 0,
+    '重载后便签页仍不应渲染清单快捷勾选卡片',
+  );
 
   // Verify Pomodoro tab persistence (focus label + completed count)
   await t.page.getByTestId('productivity-tab-pomodoro').click();

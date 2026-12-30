@@ -341,7 +341,7 @@ export default async function backupSafeFlow(t) {
   const selectiveLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await selectiveLoad;
-  await t.page.waitForSelector('[data-testid="settings-trigger"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
 
   const afterSelectiveState = await readStoredState(t);
   const selectiveIds = afterSelectiveState.pages[0].map((item) => item.i).sort();
@@ -366,7 +366,7 @@ export default async function backupSafeFlow(t) {
   const selectiveRollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-rollback-button').click();
   await selectiveRollbackLoad;
-  await t.page.waitForSelector('[data-testid="settings-trigger"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
 
   const afterSelectiveRollbackState = await readStoredState(t);
   const selectiveRolledBackIds = afterSelectiveRollbackState.pages[0].map((item) => item.i).sort();

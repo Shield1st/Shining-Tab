@@ -109,6 +109,7 @@ interface Harness {
   db: WallpaperDb;
   provider: FakeProvider;
   wallhaven: FakeProvider;
+  analyze: ReturnType<typeof vi.fn<EngineDeps['analyze']>>;
   now: { value: number };
   setLockBusy(busy: boolean): void;
 }
@@ -134,6 +135,8 @@ const createHarness = (
     return lockBusy ? LOCK_BUSY : fn();
   };
 
+  const analyzeMock = vi.fn<EngineDeps['analyze']>(async () => analysis());
+
   const engine = createWallpaperEngine({
     db,
     providers: {
@@ -141,7 +144,7 @@ const createHarness = (
       wallhaven,
       ...(options.unsplash ? { unsplash: options.unsplash } : {}),
     },
-    analyze: vi.fn(async () => analysis()),
+    analyze: analyzeMock,
     fetchBlob: options.fetchBlob ?? vi.fn(async () => imageBlob()),
     withLock,
     now: () => now.value,
@@ -154,6 +157,7 @@ const createHarness = (
     db,
     provider,
     wallhaven,
+    analyze: analyzeMock,
     now,
     setLockBusy(busy) {
       lockBusy = busy;
@@ -767,6 +771,134 @@ describe('wallpaper engine', () => {
     expect(await h.engine.getThumb('local:old')).not.toBeNull();
     expect(await h.engine.getThumb('local:new-1')).toBeNull();
     expect(await readState(h.db)).toEqual(priorState);
+  });
+
+  it('importFromBackup rejects unsafe MIME types, >40MB blobs, and decode failures before mutating IndexedDB', async () => {
+    const h = createHarness();
+    const oldBlob = imageBlob();
+    await putImage(h.db, 'local:old', { origin: 'local', sourceKey: 'local' }, oldBlob);
+    await putImage(h.db, 'bing:fav-old', { favorite: true });
+    await h.engine.show('local:old');
+
+    const localEntry = (id: string, dataUrl: string) => ({
+      meta: {
+        id,
+        origin: 'local' as const,
+        sourceKey: 'local',
+        addedAt: 1,
+        lastShownAt: 0,
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+      },
+      dataUrl,
+    });
+
+    // 1. Unsafe MIME types (HTML & SVG)
+    await expect(
+      h.engine.importFromBackup(
+        {
+          local: [localEntry('local:html', 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==')],
+          favorites: [],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('不支持的图片格式');
+
+    await expect(
+      h.engine.importFromBackup(
+        {
+          local: [localEntry('local:svg', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')],
+          favorites: [],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('不支持的图片格式');
+
+    // 2. Blob exceeding MAX_LOCAL_BYTES (40MB)
+    const overLimitBase64 = 'A'.repeat(Math.ceil(((40 * 1024 * 1024 + 3) * 4) / 3));
+    await expect(
+      h.engine.importFromBackup(
+        {
+          local: [localEntry('local:huge', `data:image/png;base64,${overLimitBase64}`)],
+          favorites: [],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('图片不能超过 40MB');
+
+    // 3. Undecodable image bytes (deps.analyze rejects — must not be swallowed)
+    h.analyze.mockRejectedValueOnce(new Error('decode failed'));
+    await expect(
+      h.engine.importFromBackup(
+        {
+          local: [
+            localEntry('local:corrupt', 'data:image/png;base64,QUJD'),
+          ],
+          favorites: [],
+        },
+        { replace: true },
+      ),
+    ).rejects.toThrow('图片数据无法解码，请检查备份文件');
+
+    // Existing IndexedDB state must be completely untouched after all rejections.
+    expect((await h.engine.list({ origin: 'local' })).map((meta) => meta.id)).toEqual(['local:old']);
+    expect(await h.engine.getBlob('local:old')).not.toBeNull();
+    expect((await h.engine.list({ favorite: true })).map((meta) => meta.id)).toEqual(['bing:fav-old']);
+    expect((await readState(h.db))?.currentId).toBe('local:old');
+  });
+
+  it('importFromBackup strips unvalidated WallpaperMeta fields on local and favorite entries', async () => {
+    const h = createHarness();
+    await h.engine.importFromBackup(
+      {
+        local: [
+          {
+            meta: {
+              id: 'local:clean',
+              origin: 'local',
+              sourceKey: 'local',
+              title: 'Clean',
+              addedAt: 10,
+              lastShownAt: 0,
+              favorite: false,
+              banned: false,
+              hasBlob: true,
+              pageUrl: 'javascript:alert(1)',
+              extraInjected: 'should-be-dropped',
+            } as unknown as WallpaperMeta,
+            dataUrl: 'data:image/png;base64,QUJD',
+          },
+        ],
+        favorites: [
+          {
+            id: 'bing:clean-fav',
+            origin: 'bing',
+            sourceKey: BING_KEY,
+            addedAt: 20,
+            lastShownAt: 0,
+            favorite: true,
+            banned: false,
+            hasBlob: false,
+            downloadUrl: 'https://bing.com/test.jpg',
+            pageUrl: 'data:text/html,evil',
+            extraFavField: 'should-be-dropped',
+          } as unknown as WallpaperMeta,
+        ],
+      },
+      { replace: true },
+    );
+
+    const locals = await h.engine.list({ origin: 'local' });
+    expect(locals).toHaveLength(1);
+    expect(locals[0]).not.toHaveProperty('extraInjected');
+    expect(locals[0].pageUrl).toBeUndefined();
+
+    const favs = await h.engine.list({ favorite: true });
+    expect(favs).toHaveLength(1);
+    expect(favs[0]).not.toHaveProperty('extraFavField');
+    expect(favs[0].pageUrl).toBeUndefined();
+    expect(favs[0].downloadUrl).toBe('https://bing.com/test.jpg');
   });
 
   it('pickNext does not throw when stored records have missing or non-numeric lastShownAt', async () => {

@@ -210,4 +210,63 @@ describe('GridWrapper drag rect caching and prop stability', () => {
     });
     expect(mergeSpy).toHaveBeenCalledWith('sc-1', 'sc-2');
   });
+
+  it('strips react-grid-layout internal fields when persisting layout changes', () => {
+    render(<GridWrapper />);
+    const latestProps = capturedPropsHistory[capturedPropsHistory.length - 1];
+
+    act(() => {
+      latestProps.onLayoutChange?.([
+        {
+          i: 'sc-1',
+          x: 1,
+          y: 2,
+          w: 1,
+          h: 1,
+          moved: false,
+          static: false,
+          isResizable: false,
+        },
+        {
+          i: 'sc-2',
+          x: 3,
+          y: 0,
+          w: 1,
+          h: 1,
+          moved: false,
+          static: false,
+          isResizable: false,
+        },
+      ]);
+    });
+
+    const saved = useLayoutStore.getState().pages[0];
+    expect(saved).toEqual([
+      {
+        i: 'sc-1',
+        x: 1,
+        y: 2,
+        w: 1,
+        h: 1,
+        type: 'shortcut',
+        pinned: false,
+        data: { title: 'One', url: 'https://one.example' },
+      },
+      {
+        i: 'sc-2',
+        x: 3,
+        y: 0,
+        w: 1,
+        h: 1,
+        type: 'shortcut',
+        pinned: false,
+        data: { title: 'Two', url: 'https://two.example' },
+      },
+    ]);
+    for (const item of saved) {
+      expect(item).not.toHaveProperty('moved');
+      expect(item).not.toHaveProperty('static');
+      expect(item).not.toHaveProperty('isResizable');
+    }
+  });
 });

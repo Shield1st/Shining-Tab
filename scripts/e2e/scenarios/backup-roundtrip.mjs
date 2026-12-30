@@ -128,22 +128,23 @@ export default async function backupRoundtrip(t) {
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByRole('button', { name: '导出备份' }).waitFor({ state: 'visible' });
 
-  let dialogMessage = null;
+  let dialogSeen = false;
   t.page.once('dialog', async (dialog) => {
-    dialogMessage = dialog.message();
-    await dialog.accept();
+    dialogSeen = true;
+    await dialog.dismiss();
   });
 
-  const loadPromise = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(backupPath);
   t.log('step: import file set');
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+  t.assert(!dialogSeen, '导入时不应再弹出原生 window.confirm 对话框');
+
+  const loadPromise = t.page.waitForEvent('load', { timeout: 30_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
   t.log('step: import reload done');
   await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
   await t.page.waitForTimeout(800);
-
-  t.assert(dialogMessage !== null, '导入时没有出现确认对话框');
-  t.assert(dialogMessage.includes('确定导入吗'), `确认对话框文案异常: ${dialogMessage}`);
 
   const raw = await t.evalExt(
     async (key) => (await chrome.storage.local.get(key))[key],

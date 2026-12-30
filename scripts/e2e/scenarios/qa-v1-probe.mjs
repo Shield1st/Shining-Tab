@@ -39,7 +39,12 @@ export default async function qaV1Probe(t) {
   await t.page.getByTestId('settings-tab-data').click();
   t.log('before import storage', JSON.stringify(await t.evalExt(async (key) => (await chrome.storage.local.get(key))[key], LAYOUT_KEY)));
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(file);
-  await t.page.waitForTimeout(5000);
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+  const loadPromise = t.page.waitForEvent('load', { timeout: 30_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
+  await loadPromise;
+  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForTimeout(800);
   t.log('dialogs', JSON.stringify(dialogs));
   t.log('storage', JSON.stringify(await t.evalExt(async (key) => (await chrome.storage.local.get(key))[key], LAYOUT_KEY)));
   const db = await t.evalExt(async () => {

@@ -1,7 +1,11 @@
+import { del, get, set } from 'idb-keyval';
 import storage, { flushPending } from './storage';
 import { deleteImage } from './imageStorage';
 import { wallpaperEngine } from '../wallpaper';
 import { isRemoteSource, type WallpaperBackup, type WallpaperMeta } from '../wallpaper/types';
+import { GRID_COLS, GRID_ROWS, placeNewItem } from '../layout/placement';
+import { migrateLayoutState, PERSIST_VERSION } from '../store/migrations';
+import type { FolderShortcutItem, LayoutItem } from '../store/layoutStore';
 
 /**
  * Backup / restore of all user data.
@@ -15,9 +19,12 @@ import { isRemoteSource, type WallpaperBackup, type WallpaperMeta } from '../wal
  */
 
 export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
+export const LAST_BACKUP_AT_KEY = 'shining-last-backup-at';
+export const ROLLBACK_SNAPSHOT_KEY = 'shining-backup-rollback-snapshot';
 const LOCAL_WALLPAPER_KEY = 'local-wallpaper';
 const BACKUP_APP_ID = 'shining-tab';
 const BACKUP_FORMAT_VERSION = 2;
+const MAX_PAGES = 5;
 
 // Re-downloadable image caches; dropped to keep backups small.
 const CACHE_FIELDS = ['bingCache', 'unsplashCache'] as const;
@@ -50,6 +57,50 @@ export interface BackupSummary {
   localImageCount: number;
   favoriteCount: number;
   exportedAt: string;
+}
+
+export interface CreateBackupOptions {
+  /** When false, omits base64 local wallpaper blobs for lightweight config JSON transfer. */
+  includeLocalWallpapers?: boolean;
+}
+
+export type RestoreMode = 'overwrite' | 'merge';
+
+export interface OverwriteScope {
+  /** Pages, widgets, folders, and shortcuts. */
+  layout: boolean;
+  /** General, appearance, widget, and productivity settings. */
+  settings: boolean;
+  /** Wallpaper settings and wallpaper library (local images + favorites). */
+  wallpapers: boolean;
+}
+
+export const DEFAULT_OVERWRITE_SCOPE: OverwriteScope = {
+  layout: true,
+  settings: true,
+  wallpapers: true,
+};
+
+export interface RestoreBackupOptions {
+  mode?: RestoreMode;
+  scope?: Partial<OverwriteScope>;
+  fallbackEnvelope?: () => FallbackPersistedEnvelope;
+  /** Saves a pre-restore rollback snapshot in IndexedDB before mutating data. Default: true. */
+  saveSnapshot?: boolean;
+}
+
+export interface MergeSummary {
+  addedShortcuts: number;
+  addedFolders: number;
+  addedFolderItems: number;
+  skippedDuplicates: number;
+  skippedFull: number;
+}
+
+export interface RollbackSnapshot {
+  createdAt: string;
+  mode: RestoreMode;
+  backup: BackupFile;
 }
 
 const getExtensionVersion = (): string => {
@@ -198,6 +249,32 @@ const countShortcuts = (pages: unknown): number => {
   return count;
 };
 
+export const formatBackupFreshness = (
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+): string => {
+  if (!iso) return '尚未备份';
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return '尚未备份';
+  const minutes = Math.max(0, Math.floor((nowMs - timestamp) / 60_000));
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
+};
+
+export const getLastBackupAt = async (): Promise<string | null> => {
+  const value = await storage.getItem(LAST_BACKUP_AT_KEY);
+  return value && Number.isFinite(Date.parse(value)) ? value : null;
+};
+
+export const recordLastBackupAt = async (iso = new Date().toISOString()): Promise<string> => {
+  await storage.setItem(LAST_BACKUP_AT_KEY, iso);
+  await flushPending();
+  return iso;
+};
+
 export const summarizeBackup = (backup: BackupFile): BackupSummary => {
   const pages = backup.layoutStorage.state.pages;
   const library = backup.wallpaperLibrary;
@@ -211,10 +288,21 @@ export const summarizeBackup = (backup: BackupFile): BackupSummary => {
   };
 };
 
-/** Reads the persisted store straight from extension storage (fallback: live state). */
-export const createBackup = async (
+export const summarizeCurrentState = (
+  state: Record<string, unknown>,
+  localImageCount: number,
+  favoriteCount: number,
+): BackupSummary => ({
+  pageCount: Array.isArray(state.pages) ? state.pages.length : 0,
+  shortcutCount: countShortcuts(state.pages),
+  localImageCount,
+  favoriteCount,
+  exportedAt: '',
+});
+
+const readPersistedLayoutEnvelope = async (
   fallbackEnvelope: () => FallbackPersistedEnvelope,
-): Promise<BackupFile> => {
+): Promise<PersistedEnvelope> => {
   const raw = await storage.getItem(LAYOUT_STORAGE_KEY);
   const fallback = fallbackEnvelope();
   let stateSource = fallback.state;
@@ -228,18 +316,51 @@ export const createBackup = async (
       }
     }
   }
-
   const state = { ...stateSource };
   for (const field of CACHE_FIELDS) delete state[field];
+  return {
+    state,
+    version: isValidLayoutVersion(version) ? version : 0,
+  };
+};
+
+const exportWallpaperLibrary = async (includeLocalWallpapers: boolean): Promise<WallpaperBackup> => {
+  if (!includeLocalWallpapers) {
+    if (typeof wallpaperEngine.list === 'function') {
+      const favoriteMetas = await wallpaperEngine.list({ favorite: true });
+      return {
+        local: [],
+        favorites: Array.isArray(favoriteMetas)
+          ? favoriteMetas.filter((meta) => meta.favorite && meta.origin !== 'local')
+          : [],
+      };
+    }
+    const exported = await wallpaperEngine.exportForBackup();
+    return {
+      local: [],
+      favorites: exported?.favorites ?? [],
+    };
+  }
+  const exported = await wallpaperEngine.exportForBackup();
+  return exported ?? { local: [], favorites: [] };
+};
+
+/** Reads the persisted store straight from extension storage (fallback: live state). */
+export const createBackup = async (
+  fallbackEnvelope: () => FallbackPersistedEnvelope,
+  options: CreateBackupOptions = {},
+): Promise<BackupFile> => {
+  const includeLocalWallpapers = options.includeLocalWallpapers ?? true;
+  const layoutStorage = await readPersistedLayoutEnvelope(fallbackEnvelope);
 
   return {
     app: BACKUP_APP_ID,
     formatVersion: BACKUP_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
     extensionVersion: getExtensionVersion(),
-    layoutStorage: { state, version: isValidLayoutVersion(version) ? version : 0 },
+    layoutStorage,
     localWallpaper: null,
-    wallpaperLibrary: await wallpaperEngine.exportForBackup(),
+    wallpaperLibrary: await exportWallpaperLibrary(includeLocalWallpapers),
   };
 };
 
@@ -365,26 +486,401 @@ export const parseBackup = (text: string): BackupFile => {
   };
 };
 
+export const normalizeShortcutUrl = (raw?: string): string | null => {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const withScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withScheme);
+    const protocol = parsed.protocol.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    const port =
+      (protocol === 'http:' && parsed.port === '80') ||
+      (protocol === 'https:' && parsed.port === '443')
+        ? ''
+        : parsed.port
+          ? `:${parsed.port}`
+          : '';
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    return `${protocol}//${host}${port}${pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return trimmed.toLowerCase().replace(/\/+$/, '');
+  }
+};
+
+const cloneLayoutItem = (item: LayoutItem): LayoutItem => ({
+  ...item,
+  ...(item.data
+    ? {
+        data: {
+          ...item.data,
+          ...(Array.isArray(item.data.items)
+            ? { items: item.data.items.map((child) => ({ ...child })) }
+            : {}),
+        },
+      }
+    : {}),
+});
+
+const findMergePlacement = (
+  pages: LayoutItem[][],
+  preferredPageIndex: number,
+  w: number,
+  h: number,
+): { pageIndex: number; x: number; y: number } | null => {
+  const clampedPreferred = Math.max(0, Math.min(preferredPageIndex, Math.max(0, pages.length - 1)));
+  const candidates: number[] = [clampedPreferred];
+  for (let i = 0; i < pages.length; i += 1) {
+    if (i !== clampedPreferred) candidates.push(i);
+  }
+  for (const pageIndex of candidates) {
+    const pos = placeNewItem(pages, pageIndex, w, h, undefined, {
+      cols: GRID_COLS,
+      rows: GRID_ROWS,
+    });
+    if (pos) return { pageIndex, x: pos.x, y: pos.y };
+  }
+  if (pages.length < MAX_PAGES) {
+    pages.push([]);
+    const pageIndex = pages.length - 1;
+    const pos = placeNewItem(pages, pageIndex, w, h, undefined, {
+      cols: GRID_COLS,
+      rows: GRID_ROWS,
+    });
+    if (pos) return { pageIndex, x: pos.x, y: pos.y };
+    pages.pop();
+  }
+  return null;
+};
+
 /**
- * Overwrites current data with the backup. Caller must reload the page afterwards
- * so the store rehydrates (and runs migrations) from the restored storage.
+ * Non-destructively merges incoming shortcuts and folder items into `currentPages`.
+ * Deduplicates by item ID and normalized URL, and places new items into free 16×8 grid
+ * cells within the 5-page limit without touching existing widgets or pinned items.
  */
-export const restoreBackup = async (backup: BackupFile): Promise<void> => {
+export const mergeShortcutPages = (
+  currentPages: readonly (readonly LayoutItem[])[],
+  incomingPages: readonly (readonly LayoutItem[])[],
+): { pages: LayoutItem[][]; summary: MergeSummary } => {
+  const mergedPages: LayoutItem[][] =
+    currentPages.length > 0 ? currentPages.map((page) => page.map(cloneLayoutItem)) : [[]];
+
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  const existingFoldersById = new Map<string, LayoutItem>();
+
+  for (const page of mergedPages) {
+    for (const item of page) {
+      seenIds.add(item.i);
+      if (item.type === 'shortcut') {
+        const norm = normalizeShortcutUrl(item.data?.url);
+        if (norm) seenUrls.add(norm);
+      } else if (item.type === 'folder') {
+        existingFoldersById.set(item.i, item);
+        if (Array.isArray(item.data?.items)) {
+          for (const child of item.data.items) {
+            if (child.id) seenIds.add(child.id);
+            const norm = normalizeShortcutUrl(child.url);
+            if (norm) seenUrls.add(norm);
+          }
+        }
+      }
+    }
+  }
+
+  const summary: MergeSummary = {
+    addedShortcuts: 0,
+    addedFolders: 0,
+    addedFolderItems: 0,
+    skippedDuplicates: 0,
+    skippedFull: 0,
+  };
+
+  for (let incomingPageIndex = 0; incomingPageIndex < incomingPages.length; incomingPageIndex += 1) {
+    const incomingPage = incomingPages[incomingPageIndex];
+    if (!Array.isArray(incomingPage)) continue;
+
+    for (const rawItem of incomingPage) {
+      if (!isRecord(rawItem) || typeof rawItem.i !== 'string') continue;
+      const item = rawItem as unknown as LayoutItem;
+
+      if (item.type === 'shortcut') {
+        const normUrl = normalizeShortcutUrl(item.data?.url);
+        if (seenIds.has(item.i) || (normUrl !== null && seenUrls.has(normUrl))) {
+          summary.skippedDuplicates += 1;
+          continue;
+        }
+        const w = Math.min(Math.max(1, Math.round(item.w || 1)), GRID_COLS);
+        const h = Math.min(Math.max(1, Math.round(item.h || 1)), GRID_ROWS);
+        const placed = findMergePlacement(mergedPages, incomingPageIndex, w, h);
+        if (!placed) {
+          summary.skippedFull += 1;
+          continue;
+        }
+        mergedPages[placed.pageIndex].push({
+          ...cloneLayoutItem(item),
+          x: placed.x,
+          y: placed.y,
+          w,
+          h,
+          pinned: false,
+        });
+        seenIds.add(item.i);
+        if (normUrl) seenUrls.add(normUrl);
+        summary.addedShortcuts += 1;
+      } else if (item.type === 'folder') {
+        const incomingChildren = Array.isArray(item.data?.items) ? item.data.items : [];
+        const newChildren: FolderShortcutItem[] = [];
+        const batchIds = new Set<string>();
+        const batchUrls = new Set<string>();
+        let folderDupes = 0;
+
+        for (const child of incomingChildren) {
+          if (!isRecord(child) || typeof child.id !== 'string') continue;
+          const normUrl = normalizeShortcutUrl(child.url);
+          if (
+            seenIds.has(child.id) ||
+            batchIds.has(child.id) ||
+            (normUrl !== null && (seenUrls.has(normUrl) || batchUrls.has(normUrl)))
+          ) {
+            folderDupes += 1;
+            continue;
+          }
+          newChildren.push({ ...child });
+          batchIds.add(child.id);
+          if (normUrl) batchUrls.add(normUrl);
+        }
+
+        summary.skippedDuplicates += folderDupes;
+        if (newChildren.length === 0) continue;
+
+        const existingFolder = existingFoldersById.get(item.i);
+        if (existingFolder) {
+          const currentItems = Array.isArray(existingFolder.data?.items)
+            ? existingFolder.data.items
+            : [];
+          existingFolder.data = {
+            ...existingFolder.data,
+            items: [...currentItems, ...newChildren],
+          };
+          for (const id of batchIds) seenIds.add(id);
+          for (const url of batchUrls) seenUrls.add(url);
+          summary.addedFolderItems += newChildren.length;
+          continue;
+        }
+
+        let folderId = item.i;
+        let suffix = 1;
+        while (seenIds.has(folderId)) {
+          folderId = `${item.i}-merged-${suffix}`;
+          suffix += 1;
+        }
+        const w = Math.min(Math.max(1, Math.round(item.w || 1)), GRID_COLS);
+        const h = Math.min(Math.max(1, Math.round(item.h || 1)), GRID_ROWS);
+        const placed = findMergePlacement(mergedPages, incomingPageIndex, w, h);
+        if (!placed) {
+          summary.skippedFull += 1;
+          continue;
+        }
+        const newFolder: LayoutItem = {
+          ...cloneLayoutItem(item),
+          i: folderId,
+          x: placed.x,
+          y: placed.y,
+          w,
+          h,
+          pinned: false,
+          data: {
+            ...item.data,
+            items: newChildren,
+          },
+        };
+        mergedPages[placed.pageIndex].push(newFolder);
+        existingFoldersById.set(folderId, newFolder);
+        seenIds.add(folderId);
+        for (const id of batchIds) seenIds.add(id);
+        for (const url of batchUrls) seenUrls.add(url);
+        summary.addedFolders += 1;
+        summary.addedFolderItems += newChildren.length;
+      }
+    }
+  }
+
+  return { pages: mergedPages, summary };
+};
+
+export const getRollbackSnapshot = async (): Promise<RollbackSnapshot | null> => {
+  if (typeof indexedDB === 'undefined') return null;
+  const raw: unknown = await get(ROLLBACK_SNAPSHOT_KEY);
+  if (!isRecord(raw) || typeof raw.createdAt !== 'string' || !isRecord(raw.backup)) {
+    return null;
+  }
+  const mode: RestoreMode = raw.mode === 'merge' ? 'merge' : 'overwrite';
+  try {
+    const backup = parseBackup(JSON.stringify(raw.backup));
+    return { createdAt: raw.createdAt, mode, backup };
+  } catch {
+    return null;
+  }
+};
+
+export const saveRollbackSnapshot = async (snapshot: RollbackSnapshot): Promise<void> => {
+  if (typeof indexedDB === 'undefined') return;
+  await set(ROLLBACK_SNAPSHOT_KEY, snapshot);
+};
+
+export const clearRollbackSnapshot = async (): Promise<void> => {
+  if (typeof indexedDB === 'undefined') return;
+  await del(ROLLBACK_SNAPSHOT_KEY);
+};
+
+const defaultFallbackEnvelope = (): FallbackPersistedEnvelope => ({
+  state: { pages: [[]], currentPage: 0 },
+  version: PERSIST_VERSION,
+});
+
+const normalizeMigratedState = (envelope: PersistedEnvelope): Record<string, unknown> =>
+  migrateLayoutState(envelope.state, envelope.version) as Record<string, unknown>;
+
+const LAYOUT_FIELDS = new Set(['pages', 'currentPage']);
+const WALLPAPER_FIELDS = new Set(['wallpaper']);
+
+const combineSelectiveState = (
+  current: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  scope: OverwriteScope,
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = { ...current };
+
+  if (scope.layout) {
+    next.pages = incoming.pages;
+    next.currentPage = incoming.currentPage;
+  }
+
+  if (scope.settings) {
+    for (const key of Object.keys(incoming)) {
+      if (!LAYOUT_FIELDS.has(key) && !WALLPAPER_FIELDS.has(key)) {
+        next[key] = incoming[key];
+      }
+    }
+  }
+
+  if (scope.wallpapers) {
+    next.wallpaper = incoming.wallpaper;
+  }
+
+  return next;
+};
+
+/**
+ * Restores a backup in overwrite (full or selective) or non-destructive shortcut merge mode.
+ * Saves a bounded pre-restore rollback snapshot in IndexedDB before mutating data unless
+ * `options.saveSnapshot` is false. Caller must reload the page afterwards so the store
+ * rehydrates (and runs migrations) from the restored storage.
+ */
+export const restoreBackup = async (
+  backup: BackupFile,
+  options: RestoreBackupOptions = {},
+): Promise<MergeSummary | null> => {
   const layoutVersion = backup.layoutStorage.version;
   if (!isValidLayoutVersion(layoutVersion)) {
     throw new Error('备份文件缺少有效的布局版本');
   }
 
-  // Wallpaper data first: if it fails, layout data is still untouched.
-  const wallpaperLibrary =
-    backup.formatVersion >= 2 ? backup.wallpaperLibrary : buildV1WallpaperBackup(backup.localWallpaper);
-  await wallpaperEngine.importFromBackup(wallpaperLibrary, { replace: true });
-  await deleteImage(LOCAL_WALLPAPER_KEY);
+  const mode: RestoreMode = options.mode ?? 'overwrite';
+  const scope: OverwriteScope = {
+    ...DEFAULT_OVERWRITE_SCOPE,
+    ...options.scope,
+  };
+  const fallbackEnvelope = options.fallbackEnvelope ?? defaultFallbackEnvelope;
+  const shouldSaveSnapshot = options.saveSnapshot ?? true;
 
-  await storage.setItem(
-    LAYOUT_STORAGE_KEY,
-    JSON.stringify({ state: backup.layoutStorage.state, version: layoutVersion }),
-  );
+  if (shouldSaveSnapshot && typeof indexedDB !== 'undefined') {
+    const preRestoreBackup = await createBackup(fallbackEnvelope, { includeLocalWallpapers: true });
+    await saveRollbackSnapshot({
+      createdAt: new Date().toISOString(),
+      mode,
+      backup: preRestoreBackup,
+    });
+  }
+
+  if (mode === 'merge') {
+    const currentEnvelope = await readPersistedLayoutEnvelope(fallbackEnvelope);
+    const currentMigrated = normalizeMigratedState(currentEnvelope);
+    const incomingMigrated = normalizeMigratedState(backup.layoutStorage);
+
+    const currentPages = Array.isArray(currentMigrated.pages)
+      ? (currentMigrated.pages as LayoutItem[][])
+      : [[]];
+    const incomingPages = Array.isArray(incomingMigrated.pages)
+      ? (incomingMigrated.pages as LayoutItem[][])
+      : [];
+
+    const { pages: mergedPages, summary } = mergeShortcutPages(currentPages, incomingPages);
+
+    // Keep existing local wallpapers and favorites intact.
+    await wallpaperEngine.importFromBackup({ local: [], favorites: [] }, { replace: false });
+
+    const nextState: Record<string, unknown> = {
+      ...currentMigrated,
+      pages: mergedPages,
+    };
+    await storage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ state: nextState, version: PERSIST_VERSION }),
+    );
+    await flushPending();
+    return summary;
+  }
+
+  const isFullOverwrite = scope.layout && scope.settings && scope.wallpapers;
+
+  // Wallpaper data first: if it fails, layout data is still untouched.
+  if (scope.wallpapers) {
+    const wallpaperLibrary =
+      backup.formatVersion >= 2
+        ? backup.wallpaperLibrary
+        : buildV1WallpaperBackup(backup.localWallpaper);
+    await wallpaperEngine.importFromBackup(wallpaperLibrary, { replace: true });
+    await deleteImage(LOCAL_WALLPAPER_KEY);
+  } else {
+    await wallpaperEngine.importFromBackup({ local: [], favorites: [] }, { replace: false });
+  }
+
+  if (isFullOverwrite) {
+    await storage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ state: backup.layoutStorage.state, version: layoutVersion }),
+    );
+  } else {
+    const currentEnvelope = await readPersistedLayoutEnvelope(fallbackEnvelope);
+    const currentMigrated = normalizeMigratedState(currentEnvelope);
+    const incomingMigrated = normalizeMigratedState(backup.layoutStorage);
+    const combinedState = combineSelectiveState(currentMigrated, incomingMigrated, scope);
+    await storage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ state: combinedState, version: PERSIST_VERSION }),
+    );
+  }
+
   // The caller reloads immediately; debounced writes must reach chrome.storage first.
   await flushPending();
+  return null;
+};
+
+/**
+ * Restores the latest pre-restore rollback snapshot from IndexedDB and clears it.
+ * Returns false if no rollback snapshot exists.
+ */
+export const rollbackLastRestore = async (): Promise<boolean> => {
+  const snapshot = await getRollbackSnapshot();
+  if (!snapshot) return false;
+  await restoreBackup(snapshot.backup, {
+    mode: 'overwrite',
+    scope: DEFAULT_OVERWRITE_SCOPE,
+    saveSnapshot: false,
+  });
+  await clearRollbackSnapshot();
+  return true;
 };

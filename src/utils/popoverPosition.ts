@@ -1,4 +1,10 @@
-export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
+export type PopoverPlacement =
+  | 'bottom-start'
+  | 'bottom-center'
+  | 'bottom-end'
+  | 'top-start'
+  | 'top-center'
+  | 'top-end';
 
 export interface AnchorRectLike {
   top: number;
@@ -49,10 +55,13 @@ export function computeAnchoredPosition(
   const { placement = 'bottom-end', offset = 6, viewportPadding = 12 } = options;
   const isTopPreferred = placement.startsWith('top');
   const isEndAligned = placement.endsWith('end');
+  const isCenterAligned = placement.endsWith('center');
 
   const rawLeft = isEndAligned
     ? anchorRect.right - popoverSize.width
-    : anchorRect.left;
+    : isCenterAligned
+      ? anchorRect.left + (anchorRect.width - popoverSize.width) / 2
+      : anchorRect.left;
 
   const maxLeft = viewport.width - viewportPadding - popoverSize.width;
   const left = clampCoordinate(rawLeft, viewportPadding, maxLeft);

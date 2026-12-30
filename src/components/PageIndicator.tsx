@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -37,6 +37,7 @@ export function PageIndicator() {
   );
 
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
+  const switcherRef = useRef<HTMLDivElement>(null);
 
   const canAddPage = totalPages < MAX_PAGES;
   const canRemovePage = totalPages > 1 && currentPage !== 0;
@@ -65,6 +66,7 @@ export function PageIndicator() {
 
   return (
     <div
+      ref={switcherRef}
       data-testid="workspace-switcher"
       data-position={position}
       style={{ zIndex: Z_INDEX.fixedChrome }}
@@ -79,6 +81,7 @@ export function PageIndicator() {
             key={activeEditPageIndex}
             pageIndex={activeEditPageIndex}
             position={position}
+            anchorRef={switcherRef}
             onClose={() => setEditingPageIndex(null)}
           />
         )}
@@ -106,7 +109,10 @@ export function PageIndicator() {
                   aria-label={`切换到 ${label} (${shortcutHint})`}
                   aria-current={isActive ? 'page' : undefined}
                   title={`${label} (${shortcutHint})`}
-                  onClick={() => setCurrentPage(index)}
+                  onClick={() => {
+                    setCurrentPage(index);
+                    setEditingPageIndex(null);
+                  }}
                   onDoubleClick={() => {
                     setCurrentPage(index);
                     setEditingPageIndex(index);

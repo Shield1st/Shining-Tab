@@ -100,7 +100,7 @@ export default async function curatedSiteDirectory(t) {
   await t.page.mouse.click(220, 620, { button: 'right' });
   await t.page.getByTestId('context-menu').getByText('添加网页快捷方式', { exact: true }).click();
 
-  const dialog = t.page.getByRole('dialog');
+  const dialog = t.page.getByRole('dialog', { name: '添加网页快捷方式' });
   await dialog.waitFor({ state: 'visible' });
   await dialog.getByRole('tab', { name: '自定义网址' }).waitFor({ state: 'visible' });
   const destinationSelect = dialog.getByLabel('保存到');
@@ -282,13 +282,14 @@ export default async function curatedSiteDirectory(t) {
   const chatgptTile = t.page.locator('[data-widget-type="shortcut"]').filter({ hasText: 'ChatGPT' });
   await chatgptTile.click({ button: 'right' });
   await t.page.getByTestId('context-menu').getByRole('menuitem', { name: '编辑' }).click();
-  await dialog.waitFor({ state: 'visible' });
+  const editDialog = t.page.getByRole('dialog', { name: '编辑快捷方式' });
+  await editDialog.waitFor({ state: 'visible' });
   t.assert(
-    (await dialog.getByRole('tab', { name: '常用网站' }).count()) === 0,
+    (await editDialog.getByRole('tab', { name: '常用网站' }).count()) === 0,
     '编辑模式下应隐藏常用网站标签页',
   );
-  t.assert(await dialog.getByLabel('所在位置').isVisible(), '编辑模式下应保留所在位置选择器');
-  await dialog.getByRole('button', { name: '关闭' }).click();
+  t.assert(await editDialog.getByLabel('所在位置').isVisible(), '编辑模式下应保留所在位置选择器');
+  await editDialog.getByRole('button', { name: '关闭' }).click();
 
   const cspErrors = t.consoleErrors.filter((message) =>
     /Content Security Policy|Refused to load|violates the following/im.test(message),

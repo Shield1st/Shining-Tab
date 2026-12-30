@@ -1,5 +1,5 @@
 import { useRef, useEffect } from 'react';
-import { Globe, Clock, Search, Cloud, Calendar, FolderPlus } from 'lucide-react';
+import { Globe, Globe2, Clock, Search, Cloud, Calendar, FolderPlus } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { useOverlayEscape } from '../utils/overlayGuard';
@@ -69,6 +69,14 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
         >
             <Clock size={18} className="text-blue-500 group-hover:text-white/80"/>
             <span className="text-sm">时钟</span>
+        </button>
+
+        <button 
+          onClick={() => handleAddWidget('world-clock')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Globe2 size={18} className="text-cyan-500 group-hover:text-white/80"/>
+            <span className="text-sm">世界时钟</span>
         </button>
 
         <button 

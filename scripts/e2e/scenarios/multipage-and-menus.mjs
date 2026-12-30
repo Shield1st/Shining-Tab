@@ -301,7 +301,7 @@ export default async function multipageAndMenus(t) {
   const clockCountBefore = await t.page.locator('[data-widget-type="clock"]').count();
   await addMenuTrigger.click();
   await widgetLibraryHeading.waitFor({ state: 'visible' });
-  await t.page.locator('header button', { hasText: '时钟' }).click();
+  await t.page.locator('header button', { hasText: /^时钟$/ }).click();
   await widgetLibraryHeading.waitFor({ state: 'hidden' });
   await t.page.waitForFunction(
     (expected) => document.querySelectorAll('[data-widget-type="clock"]').length === expected,

@@ -2,10 +2,10 @@ import { X, Pin, LayoutTemplate, Edit2 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { forwardRef, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { AnchoredPopover } from './AnchoredPopover';
 
 interface WidgetContainerProps {
   id: string;
@@ -34,7 +34,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     const togglePinned = useLayoutStore((state) => state.togglePinned);
     const changeVariant = useLayoutStore((state) => state.changeVariant);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const appearanceRef = useRef<HTMLDivElement>(null);
+    const appearanceButtonRef = useRef<HTMLButtonElement>(null);
     const currentVariant = useLayoutStore(
       (state) => state.pages.flat().find((item) => item.i === id)?.data?.variant ?? 'default',
     );
@@ -45,21 +45,6 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     const isAppearanceMenuOpen = isEditMode && appearanceOpen;
     const variants = type ? WIDGET_VARIANTS[type as keyof typeof WIDGET_VARIANTS] : undefined;
     const compact = type === 'shortcut' || type === 'folder';
-
-    useOverlayEscape('widget-appearance-popover', isAppearanceMenuOpen, () => {
-      setAppearanceOpen(false);
-    });
-
-    useEffect(() => {
-      if (!isAppearanceMenuOpen) return;
-      const handleOutsideMouseDown = (event: MouseEvent) => {
-        if (appearanceRef.current && !appearanceRef.current.contains(event.target as Node)) {
-          setAppearanceOpen(false);
-        }
-      };
-      document.addEventListener('mousedown', handleOutsideMouseDown);
-      return () => document.removeEventListener('mousedown', handleOutsideMouseDown);
-    }, [isAppearanceMenuOpen]);
 
     const handlePointerDown = () => {
       if (isEditMode) return;
@@ -130,7 +115,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             !isEditMode &&
               !transparent &&
               'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
-            isEditMode && 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-50',
+            isEditMode && 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-20',
             className
           )
         )}
@@ -161,8 +146,9 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             >
               {/* Appearance Button (DESIGN §13.7): same list as the context menu */}
               {variants && (
-                <div ref={appearanceRef} className="relative">
+                <div className="relative">
                   <motion.button
+                    ref={appearanceButtonRef}
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
                     onClick={(e) => {
@@ -171,43 +157,48 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                       setAppearanceOpen((open) => !open);
                     }}
                     onMouseDown={(e) => e.stopPropagation()}
-                    className="no-drag p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
+                    className="no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
                     title="更改外观"
                     data-testid="widget-appearance"
                   >
                     <LayoutTemplate size={10} strokeWidth={2.5} />
                   </motion.button>
-                  {isAppearanceMenuOpen && (
-                    <div
-                      data-testid="widget-appearance-menu"
-                      className="no-drag absolute right-0 top-full z-[70] mt-1 w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
-                    >
-                      {variants.map((variant) => (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setAppearanceOpen(false);
-                            changeVariant(id, variant.id, variant.w, variant.h);
-                          }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+                  <AnchoredPopover
+                    open={isAppearanceMenuOpen}
+                    anchorRef={appearanceButtonRef}
+                    onClose={() => setAppearanceOpen(false)}
+                    layer="widget-appearance-popover"
+                    placement="bottom-end"
+                    offset={6}
+                    testId="widget-appearance-menu"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    className="no-drag w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
+                  >
+                    {variants.map((variant) => (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setAppearanceOpen(false);
+                          changeVariant(id, variant.id, variant.w, variant.h);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+                      >
+                        <span
+                          className={
+                            currentVariant === variant.id
+                              ? 'opacity-100'
+                              : 'opacity-0'
+                          }
                         >
-                          <span
-                            className={
-                              currentVariant === variant.id
-                                ? 'opacity-100'
-                                : 'opacity-0'
-                            }
-                          >
-                            •
-                          </span>
-                          <span>{variant.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                          •
+                        </span>
+                        <span>{variant.name}</span>
+                      </button>
+                    ))}
+                  </AnchoredPopover>
                 </div>
               )}
 

@@ -177,15 +177,13 @@ export function MonthCalendar({ now, settings, density }: MonthCalendarProps) {
               data-calendar-date={cell.key}
               data-today={cell.isToday ? 'true' : undefined}
               className={clsx(
-                'relative flex min-h-0 overflow-hidden transition-colors',
-                isFull
-                  ? 'flex-col items-center justify-center rounded-lg px-0.5'
-                  : 'flex-row items-center justify-center gap-0.5 rounded-md px-0.5',
+                'relative flex min-h-0 flex-col items-center justify-center overflow-hidden px-0.5 transition-colors',
+                isFull ? 'rounded-lg' : 'rounded-md',
                 cell.isToday
                   ? 'bg-indigo-500 text-white shadow-sm'
                   : cell.isCurrentMonth
                     ? 'text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-400/60 dark:text-zinc-500/50',
+                    : 'text-zinc-400/60 dark:text-zinc-400/75',
               )}
             >
               {badge && isFull && (
@@ -206,58 +204,68 @@ export function MonthCalendar({ now, settings, density }: MonthCalendarProps) {
                 </span>
               )}
 
-              <span
-                className={clsx(
-                  'shrink-0 font-semibold tabular-nums leading-none',
-                  !cell.isToday && cell.isCurrentMonth && cell.isWeekend && 'text-rose-600 dark:text-rose-400',
-                )}
-                style={{
-                  fontSize: isFull
-                    ? 'clamp(0.6875rem, 3.4cqh, 0.875rem)'
-                    : 'clamp(0.625rem, 6.2cqh, 0.75rem)',
-                }}
-              >
-                {cell.day}
-              </span>
+              {isFull ? (
+                <span
+                  className={clsx(
+                    'shrink-0 font-semibold tabular-nums leading-none',
+                    !cell.isToday && cell.isCurrentMonth && cell.isWeekend && 'text-rose-600 dark:text-rose-400',
+                  )}
+                  style={{ fontSize: 'clamp(0.6875rem, 3.4cqh, 0.875rem)' }}
+                >
+                  {cell.day}
+                </span>
+              ) : (
+                <div className="flex max-w-full shrink-0 items-center justify-center gap-0.5">
+                  <span
+                    className={clsx(
+                      'shrink-0 font-semibold tabular-nums leading-none',
+                      !cell.isToday && cell.isCurrentMonth && cell.isWeekend && 'text-rose-600 dark:text-rose-400',
+                    )}
+                    style={{ fontSize: 'clamp(0.5625rem, 5.4cqh, 0.75rem)' }}
+                  >
+                    {cell.day}
+                  </span>
+                  {badge && (
+                    <span
+                      data-testid={`calendar-badge-${cell.key}`}
+                      className={clsx(
+                        'shrink-0 rounded px-0.5 font-semibold leading-none',
+                        cell.isToday
+                          ? 'bg-white/25 text-white'
+                          : badge.type === 'rest'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300',
+                        !cell.isCurrentMonth && !cell.isToday && 'opacity-65',
+                      )}
+                      style={{ fontSize: 'clamp(0.4375rem, 3.8cqh, 0.5625rem)' }}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {showSubLabel && (
                 <span
+                  data-calendar-sublabel="true"
                   className={clsx(
-                    'min-w-0 truncate leading-none',
-                    isFull ? 'mt-0.5 max-w-full' : '',
+                    'min-w-0 max-w-full truncate text-center leading-none',
+                    isFull ? 'mt-0.5' : 'mt-px w-full',
                     cell.isToday
                       ? 'text-white/90'
                       : cell.isHighlightLabel && cell.isCurrentMonth
                         ? 'font-medium text-rose-600 dark:text-rose-400'
                         : cell.isCurrentMonth
                           ? 'text-zinc-500 dark:text-zinc-400'
-                          : 'text-zinc-400/50 dark:text-zinc-500/40',
+                          : 'text-zinc-400/50 dark:text-zinc-400/65',
                   )}
                   style={{
                     fontSize: isFull
                       ? 'clamp(0.5rem, 2.3cqh, 0.6875rem)'
-                      : 'clamp(0.4375rem, 4.4cqh, 0.5625rem)',
+                      : 'clamp(0.4375rem, 4cqh, 0.5625rem)',
                   }}
                 >
                   {cell.subLabel}
-                </span>
-              )}
-
-              {badge && !isFull && (
-                <span
-                  data-testid={`calendar-badge-${cell.key}`}
-                  className={clsx(
-                    'shrink-0 rounded px-0.5 font-semibold leading-none',
-                    cell.isToday
-                      ? 'bg-white/25 text-white'
-                      : badge.type === 'rest'
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300'
-                        : 'bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300',
-                    !cell.isCurrentMonth && !cell.isToday && 'opacity-50',
-                  )}
-                  style={{ fontSize: 'clamp(0.4375rem, 4.2cqh, 0.5625rem)' }}
-                >
-                  {badge.label}
                 </span>
               )}
             </div>

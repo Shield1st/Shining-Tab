@@ -88,10 +88,10 @@ async function waitPanelHidden(t) {
 }
 
 async function enterEditMode(t) {
-  const editBtn = t.page.locator('button[title="Edit Layout"]');
+  const editBtn = t.page.locator('button[title="编辑布局"]');
   if (await editBtn.isVisible()) {
     await editBtn.click();
-    await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+    await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   }
 }
 
@@ -270,7 +270,7 @@ export default async function folderLifecycle(t) {
   // Phase 2: 800ms long-press enters edit mode + inline rename (Enter / blur / Escape / empty / reload)
   // =========================================================================
   panel = await openFolder(t, 'folder-main');
-  t.assert(await t.page.locator('button[title="Edit Layout"]').isVisible(), '长按前应处于非编辑模式');
+  t.assert(await t.page.locator('button[title="编辑布局"]').isVisible(), '长按前应处于非编辑模式');
 
   const firstShortcutBtn = panel.locator('[data-folder-shortcut-id="s1"] > button');
   const firstBox = await firstShortcutBtn.boundingBox();
@@ -280,7 +280,7 @@ export default async function folderLifecycle(t) {
   await t.page.waitForTimeout(950);
   await t.page.mouse.up();
 
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   const titleInput = panel.locator('input[placeholder="文件夹"]');
   await titleInput.waitFor({ state: 'visible' });
   const openedAfterLongPress = await t.page.evaluate(() => window.__openedUrls.length);

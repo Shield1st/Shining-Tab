@@ -74,8 +74,8 @@ export default async function visualGateAddWidgetMenu(t) {
     await t.reload();
     await waitForVisualSettle(t.page, 250);
 
-    await t.page.locator('button[title="Edit Layout"]').click();
-    const addButton = t.page.getByTestId('edit-add-widget-button');
+    await t.page.getByTestId('edit-layout-trigger').click();
+    const addButton = t.page.getByTestId('add-widget-button');
     await addButton.waitFor({ state: 'visible' });
     await waitForVisualSettle(t.page, 200);
 

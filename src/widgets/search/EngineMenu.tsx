@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
   SEARCH_ENGINE_OPTIONS,
@@ -7,18 +7,28 @@ import {
   type SearchEngineId,
 } from '../../utils/searchEngine';
 import { openSettingsTab } from '../../components/settings/navigation';
+import {
+  Z_INDEX,
+  markEscapeEventHandled,
+  useOverlayEscape,
+} from '../../utils/overlayGuard';
 import { SearchEngineIcon } from './engineIcons';
 
 interface EngineMenuProps {
   id?: string;
+  menuRef?: RefObject<HTMLDivElement | null>;
   onSelect: (engine: SearchEngineId) => void;
   onClose: (restoreFocus?: boolean) => void;
 }
 
 /** DESIGN §10.5 engine dropdown, positioned by the caller. */
-export function EngineMenu({ id, onSelect, onClose }: EngineMenuProps) {
+export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) {
   const general = useLayoutStore((state) => state.general);
   const customReady = isValidCustomSearchTemplate(general.customSearchTemplate);
+
+  useOverlayEscape('search-engine-menu', true, () => {
+    onClose(true);
+  });
 
   const initialIndex = Math.max(
     0,
@@ -75,6 +85,7 @@ export function EngineMenu({ id, onSelect, onClose }: EngineMenuProps) {
       case 'Escape':
         event.preventDefault();
         event.stopPropagation();
+        markEscapeEventHandled(event.nativeEvent);
         onClose(true);
         return;
       default:
@@ -84,12 +95,15 @@ export function EngineMenu({ id, onSelect, onClose }: EngineMenuProps) {
 
   return (
     <div
+      ref={menuRef}
       id={id}
       role="menu"
       aria-label="搜索引擎"
       data-testid="search-engine-menu"
+      data-overlay-layer="search-engine-menu"
       onKeyDown={handleKeyDown}
-      className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
+      style={{ zIndex: Z_INDEX.popover }}
+      className="absolute left-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
     >
       {SEARCH_ENGINE_OPTIONS.map((option, index) => {
         const needsSettings = option.id === 'custom' && !customReady;

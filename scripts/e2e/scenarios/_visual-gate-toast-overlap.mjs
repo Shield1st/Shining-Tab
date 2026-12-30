@@ -78,8 +78,8 @@ export default async function visualGateToastOverlap(t) {
     await t.reload();
     await waitForVisualSettle(t.page, 250);
 
-    await t.page.locator('button[title="Edit Layout"]').click();
-    await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+    await t.page.getByTestId('edit-layout-trigger').click();
+    await t.page.getByTestId('add-widget-button').waitFor({ state: 'visible' });
     await waitForVisualSettle(t.page, 200);
 
     const shortcut = t.page.locator('[data-widget-id="sc-del"]');

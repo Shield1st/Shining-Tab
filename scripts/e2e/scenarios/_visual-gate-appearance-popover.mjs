@@ -92,8 +92,8 @@ export default async function visualGateAppearancePopover(t) {
     await t.reload();
     await waitForVisualSettle(t.page, 250);
 
-    await t.page.locator('button[title="Edit Layout"]').click();
-    await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+    await t.page.getByTestId('edit-layout-trigger').click();
+    await t.page.getByTestId('add-widget-button').waitFor({ state: 'visible' });
     await waitForVisualSettle(t.page, 300);
 
     for (const widgetId of ['clock', 'weather']) {
@@ -101,7 +101,7 @@ export default async function visualGateAppearancePopover(t) {
       await btn.waitFor({ state: 'visible' });
       await btn.click();
 
-      const menu = t.page.locator(`[data-widget-id="${widgetId}"] [data-testid="widget-appearance-menu"]`);
+      const menu = t.page.getByTestId('widget-appearance-menu');
       await menu.waitFor({ state: 'visible' });
       await waitForVisualSettle(t.page, 150);
       await t.shot(`popover-${mode.scheme}-${widgetId}`);

@@ -96,7 +96,7 @@ export default async function calendarWidget(t) {
   );
 
   // 2. Add 日历 from AddWidgetMenu in edit mode (default 2×2 compact variant)
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.getByRole('button', { name: '添加', exact: true }).click();
   const addMenu = t.page.getByTestId('add-widget-menu');
   await addMenu.waitFor({ state: 'visible' });
@@ -115,20 +115,41 @@ export default async function calendarWidget(t) {
   t.assert(lunarText.length > 0, '2×2 卡片应显示农历文本');
 
   // Exit edit mode briefly for a clean 2×2 screenshot
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(250);
   await t.shot('01-calendar-compact-2x2');
 
   // 3. Re-enter edit mode and switch 2×2 -> 4×2 -> 4×4 via appearance popover
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(250);
 
   const openAppearanceMenu = async () => {
     const btn = calendarBox.getByTestId('widget-appearance');
     await btn.waitFor({ state: 'visible' });
     await btn.click();
-    const menu = calendarBox.getByTestId('widget-appearance-menu');
+    const menu = t.page.getByTestId('widget-appearance-menu');
     await menu.waitFor({ state: 'visible' });
+
+    const hitTest = await t.page.evaluate(() => {
+      const menuEl = document.querySelector('[data-testid="widget-appearance-menu"]');
+      if (!menuEl) return { ok: false, reason: 'missing menu' };
+      const buttons = Array.from(menuEl.querySelectorAll('button'));
+      if (buttons.length === 0) return { ok: false, reason: 'no buttons' };
+      for (const button of buttons) {
+        const rect = button.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || !menuEl.contains(hit)) {
+          return {
+            ok: false,
+            reason: `obstructed at (${cx}, ${cy}) by ${hit?.tagName ?? 'null'}`,
+          };
+        }
+      }
+      return { ok: true, count: buttons.length };
+    });
+    t.assert(hitTest.ok, `widget-appearance-menu 命中测试失败: ${JSON.stringify(hitTest)}`);
     return menu;
   };
 
@@ -143,7 +164,22 @@ export default async function calendarWidget(t) {
 
   await appearanceMenu.getByText('月历 (4×2)', { exact: true }).click();
   await t.page.getByTestId('calendar-month').waitFor({ state: 'visible' });
+  await t.page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="calendar-month"]');
+    return el ? el.clientWidth >= 240 : false;
+  });
+  await t.page.waitForTimeout(250);
   await assertNoOverflow(t, 'calendar-month');
+  const clippedSubLabels = await t.page.evaluate(() => {
+    const labels = [...document.querySelectorAll('[data-testid="calendar-month"] [data-calendar-sublabel="true"]')];
+    return labels
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => ({ text: el.textContent, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+  });
+  t.assert(
+    clippedSubLabels.length === 0,
+    `4×2 月历农历/节日标签不应截断，但发现截断项: ${JSON.stringify(clippedSubLabels)}`,
+  );
   await t.shot('02-calendar-month-4x2');
 
   appearanceMenu = await openAppearanceMenu();
@@ -151,7 +187,7 @@ export default async function calendarWidget(t) {
   await t.page.getByTestId('calendar-full').waitFor({ state: 'visible' });
 
   // Exit edit mode for interactive month navigation & clean 4×4 screenshot
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(250);
   await assertNoOverflow(t, 'calendar-full');
   await t.shot('03-calendar-full-4x4');
@@ -191,7 +227,7 @@ export default async function calendarWidget(t) {
   t.assert((await t.page.getByTestId('calendar-today-button').count()) === 0, '回到本月后应隐藏「今天」按钮');
 
   // 5. Update calendar settings (week start -> 周日) and verify persistence across reload
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-calendar').waitFor({ state: 'visible' });
@@ -221,7 +257,7 @@ export default async function calendarWidget(t) {
   );
 
   // 6. Remove calendar widget with undo support, then add via ContextMenu
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(200);
   await t.page.locator('[data-widget-type="calendar"] button[title="删除"]').first().click();
   await t.page.getByTestId('toaster').getByText('已删除「日历」', { exact: false }).waitFor({ state: 'visible' });
@@ -233,7 +269,7 @@ export default async function calendarWidget(t) {
 
   // Delete again and re-add via desktop context menu
   await t.page.locator('[data-widget-type="calendar"] button[title="删除"]').first().click();
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(200);
 
   await t.page.mouse.click(40, 400, { button: 'right' });

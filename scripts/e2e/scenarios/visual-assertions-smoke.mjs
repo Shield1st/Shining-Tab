@@ -95,7 +95,7 @@ export default async function visualAssertionsSmoke(t) {
     await waitForVisualSettle(t.page, 250);
 
     // 1. Positive: assertElementClickableTopmost on Settings button & calendar glass card
-    const settingsBtn = t.page.locator('button[title="Settings"]');
+    const settingsBtn = t.page.getByTestId('settings-trigger');
     const glassCard = t.page.locator('[data-widget-id="calendar-smoke"] > div').first();
     await assertElementClickableTopmost(t.page, settingsBtn, { label: `设置按钮(${mode.scheme})` });
     await assertElementClickableTopmost(t.page, glassCard, { label: `日历玻璃卡片(${mode.scheme})` });

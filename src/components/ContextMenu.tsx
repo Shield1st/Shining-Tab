@@ -36,7 +36,7 @@ import {
 } from '../utils/contextMenuPosition';
 import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { openExternalUrl } from '../utils/safeUrl';
 
 type SubmenuId = 'appearance' | 'add-widget' | 'move';
@@ -563,8 +563,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
         role="menu"
         aria-label="组件菜单"
         data-testid="context-menu"
-        className={`fixed z-[9999] w-48 origin-top-left ${surfaceClass}`}
-        style={rootMenuStyle}
+        className={`fixed w-48 origin-top-left ${surfaceClass}`}
+        style={{ zIndex: Z_INDEX.contextMenu, ...rootMenuStyle }}
       >
         {(folderShortcutTarget || targetItem?.type === 'shortcut' || targetItem?.type === 'folder') && (
           <>
@@ -619,8 +619,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
                     data-testid="context-submenu-move"
                     data-submenu-side={submenuSide}
                     onMouseEnter={clearCloseTimer}
-                    className={`absolute z-[10000] max-h-72 w-56 overflow-y-auto ${surfaceClass}`}
-                    style={submenuStyle}
+                    className={`absolute max-h-72 w-56 overflow-y-auto ${surfaceClass}`}
+                    style={{ zIndex: Z_INDEX.contextSubmenu, ...submenuStyle }}
                   >
                     <div aria-hidden="true" className={submenuBridgeClass} />
                     {sourceFolderId && (
@@ -707,8 +707,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
                   data-testid="context-submenu-appearance"
                   data-submenu-side={submenuSide}
                   onMouseEnter={clearCloseTimer}
-                  className={`absolute z-[10000] w-52 ${surfaceClass}`}
-                  style={submenuStyle}
+                  className={`absolute w-52 ${surfaceClass}`}
+                  style={{ zIndex: Z_INDEX.contextSubmenu, ...submenuStyle }}
                 >
                   <div aria-hidden="true" className={submenuBridgeClass} />
                   {variants.map((variant) => (
@@ -753,8 +753,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       role="menu"
       aria-label="桌面菜单"
       data-testid="context-menu"
-      className={`fixed z-[9999] w-56 origin-top-left ${surfaceClass}`}
-      style={rootMenuStyle}
+      className={`fixed w-56 origin-top-left ${surfaceClass}`}
+      style={{ zIndex: Z_INDEX.contextMenu, ...rootMenuStyle }}
     >
       <button
         type="button"
@@ -796,8 +796,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             data-testid="context-submenu-add-widget"
             data-submenu-side={submenuSide}
             onMouseEnter={clearCloseTimer}
-            className={`absolute z-[10000] w-48 ${surfaceClass}`}
-            style={submenuStyle}
+            className={`absolute w-48 ${surfaceClass}`}
+            style={{ zIndex: Z_INDEX.contextSubmenu, ...submenuStyle }}
           >
             <div aria-hidden="true" className={submenuBridgeClass} />
             <button

@@ -57,7 +57,7 @@ const makeState = (colorId) => ({
 });
 
 async function openAppearanceTab(page) {
-  await page.locator('button[title="Settings"]').click();
+  await page.getByTestId('settings-trigger').click();
   await page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await page.getByTestId('settings-tab-appearance').click();
   await page.getByTestId('settings-panel-appearance').waitFor({ state: 'visible' });
@@ -133,13 +133,13 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
   );
 
   // 4. Edit-mode Add button
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.getByTestId('edit-add-widget-button').waitFor({ state: 'visible' });
+  await t.page.getByTestId('edit-layout-trigger').click();
+  await t.page.getByTestId('add-widget-button').waitFor({ state: 'visible' });
   await waitForVisualSettle(t.page, 200);
 
   await assertComputedSurfaceToken(
     t.page,
-    t.page.getByTestId('edit-add-widget-button'),
+    t.page.getByTestId('add-widget-button'),
     {
       backgroundColor: expected.accent,
       matchesRootToken: { backgroundColor: '--accent' },
@@ -147,8 +147,8 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
     { label: `${labelPrefix} - 编辑模式添加按钮` },
   );
 
-  await t.page.locator('button[title="Done"]').click();
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.getByTestId('edit-layout-trigger').click();
+  await t.page.getByTestId('add-widget-button').waitFor({ state: 'hidden' });
   await waitForVisualSettle(t.page, 150);
 
   // 5. Command Palette surface

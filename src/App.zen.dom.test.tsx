@@ -15,6 +15,19 @@ vi.mock('framer-motion', () => ({
     div: ({ children, className }: { children?: ReactNode; className?: string }) => (
       <div className={className}>{children}</div>
     ),
+    nav: ({
+      children,
+      className,
+      'aria-label': ariaLabel,
+    }: {
+      children?: ReactNode;
+      className?: string;
+      'aria-label'?: string;
+    }) => (
+      <nav className={className} aria-label={ariaLabel}>
+        {children}
+      </nav>
+    ),
   },
   useReducedMotion: () => true,
 }));

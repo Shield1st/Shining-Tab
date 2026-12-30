@@ -10,10 +10,16 @@ import {
   DEFAULT_WIDGET_SETTINGS,
   PERSIST_VERSION,
   migrateLayoutState,
+  normalizePageMeta,
+  sanitizePageIcon,
+  sanitizePageName,
   type AccentColorId,
   type AppearanceSettings,
   type CustomSearchEngine,
   type GeneralConfig,
+  type PageIcon,
+  type PageMeta,
+  type PageSwitcherPosition,
   type PomodoroPhase,
   type PomodoroSettings,
   type PomodoroState,
@@ -23,6 +29,7 @@ import {
   type WallpaperSettings,
   type WidgetRadiusId,
   type WidgetSettings,
+  type WorkspaceIconId,
 } from './migrations';
 import {
   completePomodoroPhase,
@@ -57,6 +64,9 @@ export type {
   AppearanceSettings,
   CustomSearchEngine,
   GeneralConfig,
+  PageIcon,
+  PageMeta,
+  PageSwitcherPosition,
   PomodoroPhase,
   PomodoroSettings,
   PomodoroState,
@@ -66,6 +76,7 @@ export type {
   WallpaperSettings,
   WidgetRadiusId,
   WidgetSettings,
+  WorkspaceIconId,
 };
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'text' | 'emoji' | 'manual';
@@ -148,6 +159,7 @@ interface FolderShortcutEditTarget {
 
 interface LayoutState {
   pages: LayoutItem[][];
+  pageMeta: PageMeta[];
   currentPage: number;
 
   isEditMode: boolean;
@@ -213,6 +225,7 @@ interface LayoutState {
   setCurrentPage: (page: number) => void;
   addPage: () => void;
   removePage: (pageIndex: number) => void;
+  updatePageMeta: (pageIndex: number, patch: { name?: string; icon?: PageIcon | null }) => void;
   toggleDeletePageDialog: () => void;
   togglePinned: (itemId: string) => void;
   getVisibleLayout: () => LayoutItem[];
@@ -394,6 +407,7 @@ export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 const partializeLayoutState = (state: LayoutState) => ({
   pages: state.pages,
+  pageMeta: state.pageMeta,
   isZenMode: state.isZenMode,
   wallpaper: state.wallpaper,
   appearance: state.appearance,
@@ -459,6 +473,7 @@ export const useLayoutStore = create<LayoutState>()(
   persist(
     (set, get) => ({
       pages: [DEFAULT_PAGE],
+      pageMeta: [{ name: '' }],
       currentPage: 0,
       isEditMode: false,
       isZenMode: false,
@@ -1304,19 +1319,49 @@ export const useLayoutStore = create<LayoutState>()(
       },
 
       addPage: () => {
-        const { pages } = get();
+        const { pages, pageMeta } = get();
         if (pages.length >= MAX_PAGES) return;
         const newPages = [...pages, []];
-        set({ pages: newPages, currentPage: newPages.length - 1 });
+        const newPageMeta = [...normalizePageMeta(pageMeta, pages.length), { name: '' }];
+        set({ pages: newPages, pageMeta: newPageMeta, currentPage: newPages.length - 1 });
       },
 
       removePage: (pageIndex) => {
-        const { pages, currentPage } = get();
-        if (pages.length <= 1 || pageIndex === 0) return;
+        const { pages, pageMeta, currentPage } = get();
+        if (pages.length <= 1 || pageIndex === 0 || pageIndex < 0 || pageIndex >= pages.length) return;
 
         const newPages = pages.filter((_, index) => index !== pageIndex);
+        const newPageMeta = normalizePageMeta(pageMeta, pages.length).filter(
+          (_, index) => index !== pageIndex,
+        );
         const newCurrentPage = currentPage >= newPages.length ? newPages.length - 1 : currentPage;
-        set({ pages: newPages, currentPage: newCurrentPage, isDeletePageDialogOpen: false });
+        set({
+          pages: newPages,
+          pageMeta: newPageMeta,
+          currentPage: newCurrentPage,
+          isDeletePageDialogOpen: false,
+        });
+      },
+
+      updatePageMeta: (pageIndex, patch) => {
+        const { pages, pageMeta } = get();
+        if (pageIndex < 0 || pageIndex >= pages.length) return;
+
+        const normalized = normalizePageMeta(pageMeta, pages.length);
+        const existing = normalized[pageIndex] ?? { name: '' };
+        const nextName =
+          Object.prototype.hasOwnProperty.call(patch, 'name')
+            ? sanitizePageName(patch.name)
+            : existing.name;
+        const nextIcon = Object.prototype.hasOwnProperty.call(patch, 'icon')
+          ? patch.icon === null || patch.icon === undefined
+            ? undefined
+            : sanitizePageIcon(patch.icon)
+          : existing.icon;
+
+        const nextEntry: PageMeta = nextIcon ? { name: nextName, icon: nextIcon } : { name: nextName };
+        const nextPageMeta = normalized.map((entry, index) => (index === pageIndex ? nextEntry : entry));
+        set({ pageMeta: nextPageMeta });
       },
 
       togglePinned: (itemId) => {
@@ -1579,10 +1624,15 @@ export const useLayoutStore = create<LayoutState>()(
       merge: (persisted, current) => {
         const migrated = migrateLayoutState(persisted, PERSIST_VERSION) as Partial<LayoutState>;
         const nextPages = Array.isArray(migrated.pages) ? migrated.pages : current.pages;
+        const nextPageMeta = normalizePageMeta(
+          migrated.pageMeta ?? current.pageMeta,
+          nextPages.length,
+        );
         const maxPageIndex = Math.max(0, nextPages.length - 1);
         return {
           ...current,
           ...migrated,
+          pageMeta: nextPageMeta,
           currentPage: Math.min(Math.max(0, current.currentPage), maxPageIndex),
         };
       },

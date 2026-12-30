@@ -672,6 +672,7 @@ export function AddShortcutModal() {
       className="fixed inset-0 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
+      aria-label={isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
       data-overlay-surface
     >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />

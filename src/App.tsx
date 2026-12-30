@@ -18,7 +18,7 @@ import { useWallpaperRuntime } from './wallpaper/runtime'
 import { useTone } from './hooks/useTone'
 import { usePomodoroTicker } from './hooks/usePomodoroTicker'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
-import { useOverlayEscape } from './utils/overlayGuard'
+import { Z_INDEX, useOverlayEscape } from './utils/overlayGuard'
 import { openProductivityTab } from './components/productivityNavigation'
 import { formatPomodoroDisplay, getPhaseLabel } from './widgets/pomodoro/pomodoroTimer'
 import {
@@ -141,6 +141,7 @@ function App() {
   const initWallpaper = useWallpaperRuntime((state) => state.init)
   const onWallpaperSettingsChanged = useWallpaperRuntime((state) => state.onSettingsChanged)
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false)
+  const addWidgetButtonRef = useRef<HTMLButtonElement>(null)
   const [hasOpenedFolder, setHasOpenedFolder] = useState(false)
   const [hasOpenedDeleteDialog, setHasOpenedDeleteDialog] = useState(false)
   const [folderExtractPreview, setFolderExtractPreview] = useState<FolderExtractPreviewState>(null)
@@ -419,8 +420,9 @@ function App() {
 
       {draggingShortcutData && activeFolderExtractPreview?.mode === 'valid' && (
         <div
-          className="pointer-events-none fixed z-[110]"
+          className="pointer-events-none fixed"
           style={{
+            zIndex: Z_INDEX.dragOverlay,
             left: activeFolderExtractPreview.rect.left,
             top: activeFolderExtractPreview.rect.top,
             width: activeFolderExtractPreview.rect.width,
@@ -450,8 +452,12 @@ function App() {
 
       {draggingShortcutData && activeFolderExtractPreview?.mode === 'invalid' && (
         <div
-          className="pointer-events-none fixed z-[110]"
-          style={{ left: activeFolderExtractPreview.left, top: activeFolderExtractPreview.top }}
+          className="pointer-events-none fixed"
+          style={{
+            zIndex: Z_INDEX.dragOverlay,
+            left: activeFolderExtractPreview.left,
+            top: activeFolderExtractPreview.top,
+          }}
         >
           <div className="relative">
             <div className="absolute inset-[-0.45rem] rounded-[1.9rem] border border-rose-400/70 bg-rose-500/12 shadow-[0_18px_42px_rgba(244,63,94,0.22)] backdrop-blur-md" />
@@ -478,7 +484,10 @@ function App() {
       )}
 
       {/* Fixed (out of flow) so the grid top equals metrics.top, measured from the viewport (G-08). */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-4 px-8 py-6">
+      <header
+        style={{ zIndex: Z_INDEX.fixedChrome }}
+        className="pointer-events-none fixed inset-x-0 top-0 flex items-center justify-between gap-4 px-8 py-6"
+      >
         <div className="pointer-events-auto flex min-w-0 items-center">
           <FocusGlanceBar />
         </div>
@@ -502,6 +511,8 @@ function App() {
               {isEditMode && (
                 <>
                   <button
+                    ref={addWidgetButtonRef}
+                    data-testid="add-widget-button"
                     onClick={() => setIsAddMenuOpen(!isAddMenuOpen)}
                     className="flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500 px-4 py-2 text-white shadow-lg shadow-indigo-500/30 transition-all active:scale-95 hover:bg-indigo-400"
                   >
@@ -511,7 +522,10 @@ function App() {
 
                   {isAddMenuOpen && (
                     <Suspense fallback={null}>
-                      <AddWidgetMenu onClose={() => setIsAddMenuOpen(false)} />
+                      <AddWidgetMenu
+                        anchorRef={addWidgetButtonRef}
+                        onClose={() => setIsAddMenuOpen(false)}
+                      />
                     </Suspense>
                   )}
                 </>

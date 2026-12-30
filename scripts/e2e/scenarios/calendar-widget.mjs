@@ -127,8 +127,29 @@ export default async function calendarWidget(t) {
     const btn = calendarBox.getByTestId('widget-appearance');
     await btn.waitFor({ state: 'visible' });
     await btn.click();
-    const menu = calendarBox.getByTestId('widget-appearance-menu');
+    const menu = t.page.getByTestId('widget-appearance-menu');
     await menu.waitFor({ state: 'visible' });
+
+    const hitTest = await t.page.evaluate(() => {
+      const menuEl = document.querySelector('[data-testid="widget-appearance-menu"]');
+      if (!menuEl) return { ok: false, reason: 'missing menu' };
+      const buttons = Array.from(menuEl.querySelectorAll('button'));
+      if (buttons.length === 0) return { ok: false, reason: 'no buttons' };
+      for (const button of buttons) {
+        const rect = button.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || !menuEl.contains(hit)) {
+          return {
+            ok: false,
+            reason: `obstructed at (${cx}, ${cy}) by ${hit?.tagName ?? 'null'}`,
+          };
+        }
+      }
+      return { ok: true, count: buttons.length };
+    });
+    t.assert(hitTest.ok, `widget-appearance-menu 命中测试失败: ${JSON.stringify(hitTest)}`);
     return menu;
   };
 

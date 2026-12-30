@@ -7,6 +7,7 @@ export type OverlayLayer =
   | 'context-menu'
   | 'add-widget-menu'
   | 'widget-appearance-popover'
+  | 'search-engine-menu'
   | 'delete-page-dialog'
   | 'add-shortcut-modal'
   | 'settings-panel'
@@ -19,11 +20,49 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'context-menu': 80,
   'add-widget-menu': 70,
   'widget-appearance-popover': 60,
+  'search-engine-menu': 60,
   'delete-page-dialog': 50,
   'add-shortcut-modal': 40,
   'settings-panel': 30,
   'productivity-drawer': 30,
   'shortcut-folder-panel': 20,
+};
+
+/**
+ * Centralized z-index token scale monotonically aligned with OVERLAY_PRIORITY.
+ * Keeps grid items, fixed chrome, drawers, dialogs, anchored popovers, context menus,
+ * drag previews, and toasts in one predictable stacking order.
+ */
+export const Z_INDEX = {
+  wallpaper: -10,
+  gridItem: 10,
+  gridItemEdit: 20,
+  fixedChrome: 40,
+  folderPanel: 100,
+  drawer: 200,
+  modal: 300,
+  dialog: 350,
+  popover: 400,
+  addWidgetMenu: 450,
+  contextMenu: 500,
+  contextSubmenu: 510,
+  commandPalette: 600,
+  dragOverlay: 700,
+  toast: 800,
+} as const;
+
+export const OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {
+  'shortcut-folder-panel': Z_INDEX.folderPanel,
+  'settings-panel': Z_INDEX.drawer,
+  'productivity-drawer': Z_INDEX.drawer,
+  'add-shortcut-modal': Z_INDEX.modal,
+  'delete-page-dialog': Z_INDEX.dialog,
+  'widget-appearance-popover': Z_INDEX.popover,
+  'search-engine-menu': Z_INDEX.popover,
+  'add-widget-menu': Z_INDEX.addWidgetMenu,
+  'context-menu': Z_INDEX.contextMenu,
+  'command-palette': Z_INDEX.commandPalette,
+  'folder-drag': Z_INDEX.dragOverlay,
 };
 
 interface OverlayEntry {

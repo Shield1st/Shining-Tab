@@ -118,6 +118,26 @@ export default async function undoDeleteToast(t) {
   await toaster.waitFor({ state: 'visible' });
   const toastText = await toaster.textContent();
   t.assert(toastText?.includes('已删除「工作常用」'), `Toast 应显示已删除文件夹名称，实际: ${toastText}`);
+
+  const overlapCheck = await t.page.evaluate(() => {
+    const toastEl = document.querySelector('[data-testid="toaster"]');
+    const indicatorEl = document.querySelector('.fixed.bottom-8');
+    if (!toastEl || !indicatorEl) return null;
+    const tr = toastEl.getBoundingClientRect();
+    const ir = indicatorEl.getBoundingClientRect();
+    const intersects = !(
+      tr.right <= ir.left ||
+      tr.left >= ir.right ||
+      tr.bottom <= ir.top ||
+      tr.top >= ir.bottom
+    );
+    return { intersects, tr: { top: tr.top, bottom: tr.bottom }, ir: { top: ir.top, bottom: ir.bottom } };
+  });
+  t.assert(overlapCheck !== null, 'Toaster 和 PageIndicator 均应可见');
+  t.assert(
+    !overlapCheck.intersects,
+    `Toaster 不应与 PageIndicator 重叠: ${JSON.stringify(overlapCheck)}`,
+  );
   await t.shot('01-undo-toast-after-folder-delete');
 
   const undoButton = toaster.getByTestId('toast-action');

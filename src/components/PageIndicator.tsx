@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, MAX_PAGES } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
+import { Z_INDEX } from '../utils/overlayGuard';
 
 export function PageIndicator() {
     const {
@@ -45,7 +46,10 @@ export function PageIndicator() {
     }
 
     return (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
+        <div
+            style={{ zIndex: Z_INDEX.fixedChrome }}
+            className="fixed bottom-8 left-1/2 -translate-x-1/2"
+        >
             <motion.div
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}

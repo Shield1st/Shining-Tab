@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { useToastStore } from '../store/toastStore';
+import { Z_INDEX } from '../utils/overlayGuard';
 
 export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
@@ -9,7 +10,8 @@ export function Toaster() {
   return (
     <div
       data-testid="toaster"
-      className="pointer-events-none fixed bottom-6 left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2"
+      style={{ zIndex: Z_INDEX.toast }}
+      className="pointer-events-none fixed bottom-32 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"
     >
       {toasts.map((item) => (
         <div

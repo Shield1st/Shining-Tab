@@ -126,7 +126,7 @@ export default async function keyboardCoordinator(t) {
 
   const clockWidget = t.page.locator('[data-widget-id="clock-1"]');
   await clockWidget.getByTestId('widget-appearance').click();
-  const appearanceMenu = clockWidget.getByTestId('widget-appearance-menu');
+  const appearanceMenu = t.page.getByTestId('widget-appearance-menu');
   await appearanceMenu.waitFor({ state: 'visible' });
   await t.shot('02-widget-appearance-popover');
 

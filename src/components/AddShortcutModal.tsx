@@ -12,7 +12,7 @@ import {
   clampShortcutEmoji,
   fetchBestShortcutIcon,
 } from '../utils/shortcutHelpers';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import {
   SAFE_RASTER_ICON_ACCEPT,
   normalizeShortcutUrl,
@@ -568,7 +568,12 @@ export function AddShortcutModal() {
   if (!isAddShortcutOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div
+      style={{ zIndex: Z_INDEX.modal }}
+      className="fixed inset-0 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
 
       <div className="relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/20 bg-white p-5 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900">

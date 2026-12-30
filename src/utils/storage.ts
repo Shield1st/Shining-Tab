@@ -18,6 +18,7 @@ const hasChromeStorageEvents = () =>
   typeof chrome !== 'undefined' && Boolean(chrome.storage?.onChanged);
 
 type StorageChangeListener = (newValue: string | null) => void;
+type StorageWriteErrorListener = (error: unknown) => void;
 
 const backend: Backend = {
   get: async (name) => {
@@ -52,17 +53,17 @@ const pending = new Map<string, string>();
 const removed = new Set<string>();
 /** Number of backend writes/deletes currently in flight per key. */
 const inFlightCounts = new Map<string, number>();
-/** Last value seen by getItem/setItem or external storage events; skips redundant writes and echoes. */
+/** Last value persisted to backend, read by getItem, or received via external storage events; skips redundant writes and echoes. */
 const lastKnown = new Map<string, string | null>();
 const changeListeners = new Map<string, Set<StorageChangeListener>>();
+const writeErrorListeners = new Set<StorageWriteErrorListener>();
 let attachedChromeOnChanged: typeof chrome.storage.onChanged | null = null;
 let attachedWindowStorage = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** A burst writes once immediately (leading edge) and once at the end (trailing edge). */
 let leadingUsed = false;
-/** Serializes flushes so a slow chrome.storage IPC cannot reorder writes. */
-let writeChain: Promise<void> = Promise.resolve();
-let lastFlushError: unknown = null;
+/** Serializes flushes so a slow chrome.storage IPC cannot reorder writes; resolves to the flush error or null. */
+let writeChain: Promise<unknown> = Promise.resolve(null);
 
 const touchInFlight = (name: string, delta: 1 | -1) => {
   const next = (inFlightCounts.get(name) ?? 0) + delta;
@@ -156,6 +157,24 @@ export const subscribeStorageChange = (
   };
 };
 
+/** Subscribes to background storage write/delete errors. Returns an unsubscribe function. */
+export const onStorageWriteError = (listener: StorageWriteErrorListener): (() => void) => {
+  writeErrorListeners.add(listener);
+  return () => {
+    writeErrorListeners.delete(listener);
+  };
+};
+
+const notifyWriteError = (error: unknown) => {
+  for (const listener of [...writeErrorListeners]) {
+    try {
+      listener(error);
+    } catch (listenerError) {
+      console.warn('[storage] write error listener failed', listenerError);
+    }
+  }
+};
+
 const flushWrites = () => {
   if (pending.size === 0 && removed.size === 0) return;
   const writes = [...pending.entries()];
@@ -165,7 +184,7 @@ const flushWrites = () => {
   for (const [name] of writes) touchInFlight(name, 1);
   for (const name of deletes) touchInFlight(name, 1);
 
-  writeChain = writeChain.then(async () => {
+  writeChain = writeChain.then(async (): Promise<unknown> => {
     try {
       for (const [name, value] of writes) {
         await backend.set(name, value);
@@ -175,16 +194,11 @@ const flushWrites = () => {
         await backend.remove(name);
         lastKnown.set(name, null);
       }
-      lastFlushError = null;
+      return null;
     } catch (error) {
-      for (const [name, value] of writes) {
-        if (lastKnown.get(name) === value) lastKnown.delete(name);
-      }
-      for (const name of deletes) {
-        if (lastKnown.get(name) === null) lastKnown.delete(name);
-      }
-      lastFlushError = error;
       console.warn('[storage] flush failed', error);
+      notifyWriteError(error);
+      return error;
     } finally {
       for (const [name] of writes) touchInFlight(name, -1);
       for (const name of deletes) touchInFlight(name, -1);
@@ -213,10 +227,12 @@ const schedule = () => {
 /** Writes every pending value now and resolves when the backend accepted them. */
 export const flushPending = async (): Promise<void> => {
   drain();
-  await writeChain;
-  if (lastFlushError !== null) {
-    const error = lastFlushError;
-    lastFlushError = null;
+  const currentChain = writeChain;
+  const error = await currentChain;
+  if (writeChain === currentChain) {
+    writeChain = Promise.resolve(null);
+  }
+  if (error !== null) {
     throw error;
   }
 };
@@ -237,8 +253,8 @@ const storage: StateStorage = {
     return value;
   },
   async setItem(name, value) {
-    if (lastKnown.get(name) === value) return;
-    lastKnown.set(name, value);
+    if (pending.has(name) && pending.get(name) === value) return;
+    if (!hasPendingWrites(name) && lastKnown.get(name) === value) return;
     pending.set(name, value);
     removed.delete(name);
     schedule();

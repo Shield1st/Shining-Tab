@@ -2,7 +2,11 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { DEFAULT_WIDGET_SETTINGS, useLayoutStore } from '../store/layoutStore';
+import {
+  DEFAULT_PRODUCTIVITY_STATE,
+  DEFAULT_WIDGET_SETTINGS,
+  useLayoutStore,
+} from '../store/layoutStore';
 import { formatDate, lunarText, weekdayShort } from '../widgets/clock/clockText';
 
 const reducedMotionMock = vi.fn<() => boolean>(() => false);
@@ -56,6 +60,11 @@ function resetStore(clockOverrides: Partial<typeof DEFAULT_WIDGET_SETTINGS.clock
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
         calendar: { ...DEFAULT_WIDGET_SETTINGS.calendar },
         pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
+      },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        todos: [],
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
       },
     },
     true,
@@ -209,5 +218,32 @@ describe('ZenHeroClock', () => {
         transition: { duration: 0, ease: 'easeOut' },
       }),
     );
+  });
+
+  it('stays minimal when pomodoro is idle and dailyFocus is empty, and shows dailyFocus or active Pomodoro countdown when present', () => {
+    render(<ZenHeroClock visible={true} />);
+    expect(screen.queryByTestId('zen-hero-focus-subtitle')).toBeNull();
+    expect(screen.getByTestId('zen-hero-clock').className).toContain('pointer-events-none');
+
+    // Setting dailyFocus while Pomodoro is idle shows dailyFocus subtitle
+    act(() => {
+      useLayoutStore.getState().setDailyFocus('整理季度复盘文档');
+    });
+    const dailySubtitle = screen.getByTestId('zen-hero-focus-subtitle');
+    expect(dailySubtitle.className).toContain('pointer-events-none');
+    expect(screen.getByTestId('zen-hero-daily-focus').textContent).toBe('整理季度复盘文档');
+
+    // Starting Pomodoro shows countdown + focus label (inherited from dailyFocus)
+    act(() => {
+      useLayoutStore.getState().startPomodoroTimer(Date.now());
+    });
+    expect(screen.getByTestId('zen-hero-pomodoro-countdown').textContent).toContain('专注 25m');
+    expect(screen.getByTestId('zen-hero-focus-label').textContent).toBe('整理季度复盘文档');
+
+    // Pausing Pomodoro shows paused status
+    act(() => {
+      useLayoutStore.getState().pausePomodoroTimer(Date.now());
+    });
+    expect(screen.getByTestId('zen-hero-pomodoro-countdown').textContent).toContain('专注已暂停 25m');
   });
 });

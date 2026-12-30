@@ -126,7 +126,7 @@ export default async function crossTabSync(t) {
     }, LAYOUT_KEY);
 
     const tabBIndicator = tabB.locator('.fixed.bottom-8');
-    const tabBDots = tabBIndicator.locator('button:not([title])');
+    const tabBDots = tabBIndicator.locator('[data-workspace-tab]');
     await tabBDots.nth(1).click();
     await tabB.locator('[data-widget-id="sc-p2"]').waitFor({ state: 'visible' });
     await tabB.waitForTimeout(400);
@@ -144,7 +144,7 @@ export default async function crossTabSync(t) {
     // 2. Adding a shortcut in Tab A automatically appears in Tab B without reload or write-back.
     await t.page.locator('button[title="Edit Layout"]').click();
     await t.page.locator('header button', { hasText: '添加' }).click();
-    await t.page.locator('header button', { hasText: '网页快捷方式' }).click();
+    await t.page.getByTestId('add-widget-menu').getByRole('button', { name: '网页快捷方式' }).click();
     const modal = t.page.getByRole('dialog');
     await modal.waitFor({ state: 'visible' });
     const inputs = modal.locator('input[type="text"]');
@@ -173,7 +173,7 @@ export default async function crossTabSync(t) {
     await tabB.locator('[data-widget-id="sc-p3"]').waitFor({ state: 'visible' });
 
     const tabAIndicator = t.page.locator('.fixed.bottom-8');
-    const tabADots = tabAIndicator.locator('button:not([title])');
+    const tabADots = tabAIndicator.locator('[data-workspace-tab]');
     await tabADots.nth(2).click();
     await tabAIndicator.locator('button[title="删除当前页"]').click();
     const deleteDialog = t.page.getByRole('dialog', { name: '删除页面' });

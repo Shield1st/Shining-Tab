@@ -6,6 +6,7 @@ export type OverlayLayer =
   | 'command-palette'
   | 'context-menu'
   | 'add-widget-menu'
+  | 'workspace-meta-popover'
   | 'widget-appearance-popover'
   | 'search-engine-menu'
   | 'delete-page-dialog'
@@ -19,6 +20,7 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'command-palette': 90,
   'context-menu': 80,
   'add-widget-menu': 70,
+  'workspace-meta-popover': 65,
   'widget-appearance-popover': 60,
   'search-engine-menu': 60,
   'delete-page-dialog': 50,
@@ -43,6 +45,7 @@ export const Z_INDEX = {
   modal: 300,
   dialog: 350,
   popover: 400,
+  workspaceMetaPopover: 420,
   addWidgetMenu: 450,
   contextMenu: 500,
   contextSubmenu: 510,
@@ -59,6 +62,7 @@ export const OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {
   'delete-page-dialog': Z_INDEX.dialog,
   'widget-appearance-popover': Z_INDEX.popover,
   'search-engine-menu': Z_INDEX.popover,
+  'workspace-meta-popover': Z_INDEX.workspaceMetaPopover,
   'add-widget-menu': Z_INDEX.addWidgetMenu,
   'context-menu': Z_INDEX.contextMenu,
   'command-palette': Z_INDEX.commandPalette,
@@ -75,6 +79,7 @@ interface OverlayEntry {
 const DOM_OVERLAY_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',
   '[role="menu"]',
+  '[data-testid="workspace-meta-popover"]',
   '[data-testid="widget-appearance-menu"]',
   '[data-testid="add-widget-menu"]',
   '[data-testid="settings-drawer"]',

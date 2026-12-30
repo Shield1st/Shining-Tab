@@ -3,19 +3,23 @@ import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
+import { getPageDisplayName } from '../utils/workspacePages';
+import { WorkspaceIcon } from './WorkspaceIcon';
 
 export function DeletePageDialog() {
     const {
         isDeletePageDialogOpen,
         toggleDeletePageDialog,
         removePage,
-        currentPage
+        currentPage,
+        pageMeta,
     } = useLayoutStore(
         useShallow((state) => ({
             isDeletePageDialogOpen: state.isDeletePageDialogOpen,
             toggleDeletePageDialog: state.toggleDeletePageDialog,
             removePage: state.removePage,
             currentPage: state.currentPage,
+            pageMeta: state.pageMeta,
         })),
     );
 
@@ -24,6 +28,9 @@ export function DeletePageDialog() {
             toggleDeletePageDialog();
         }
     });
+
+    const pageName = getPageDisplayName(currentPage, pageMeta);
+    const pageIcon = pageMeta[currentPage]?.icon;
 
     const handleConfirm = () => {
         removePage(currentPage);
@@ -73,8 +80,17 @@ export function DeletePageDialog() {
 
                             {/* Content */}
                             <div className="px-5 py-4">
+                                {pageIcon && (
+                                    <div
+                                        data-testid="delete-page-identity"
+                                        className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                                    >
+                                        <WorkspaceIcon icon={pageIcon} size={14} />
+                                        <span>{pageName}</span>
+                                    </div>
+                                )}
                                 <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                                    删除此页面后，该页面上的所有组件都将被永久删除。
+                                    删除「{pageName}」后，该页面上的所有组件都将被永久删除。
                                 </p>
                                 <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">
                                     此操作无法撤销。

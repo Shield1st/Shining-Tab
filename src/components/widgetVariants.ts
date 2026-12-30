@@ -25,6 +25,10 @@ export const WIDGET_VARIANTS = {
     { id: 'month', name: '月历 (4×2)', w: 4, h: 2 },
     { id: 'full', name: '大月历 (4×4)', w: 4, h: 4 },
   ],
+  countdown: [
+    { id: 'default', name: '单日卡片 (2×2)', w: 2, h: 2 },
+    { id: 'list', name: '日程列表 (4×2)', w: 4, h: 2 },
+  ],
   'time-progress': [
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },

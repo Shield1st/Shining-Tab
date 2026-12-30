@@ -61,6 +61,11 @@ const ShortcutFolderPanel = lazy(() =>
 const DeletePageDialog = lazy(() =>
   import('./components/DeletePageDialog').then((module) => ({ default: module.DeletePageDialog })),
 )
+const CountdownEditorModal = lazy(() =>
+  import('./widgets/countdown/CountdownEditorModal').then((module) => ({
+    default: module.CountdownEditorModal,
+  })),
+)
 
 const STORAGE_ERROR_TOAST_THROTTLE_MS = 5000
 
@@ -142,6 +147,7 @@ function App() {
     hasHydrated,
     isAddShortcutOpen,
     toggleAddShortcut,
+    editingCountdownTarget,
     setPendingShortcutData,
     openFolderId,
     isDeletePageDialogOpen,
@@ -171,6 +177,7 @@ function App() {
       hasHydrated: state.hasHydrated,
       isAddShortcutOpen: state.isAddShortcutOpen,
       toggleAddShortcut: state.toggleAddShortcut,
+      editingCountdownTarget: state.editingCountdownTarget,
       setPendingShortcutData: state.setPendingShortcutData,
       openFolderId: state.openFolderId,
       isDeletePageDialogOpen: state.isDeletePageDialogOpen,
@@ -477,6 +484,13 @@ function App() {
       {isAddShortcutOpen && (
         <Suspense fallback={null}>
           <AddShortcutModal />
+        </Suspense>
+      )}
+      {editingCountdownTarget && (
+        <Suspense fallback={null}>
+          <CountdownEditorModal
+            key={`${editingCountdownTarget.widgetId}-${editingCountdownTarget.eventId ?? 'new'}`}
+          />
         </Suspense>
       )}
       <ContextMenuHost />

@@ -7,6 +7,7 @@ import {
   Search,
   Cloud,
   Calendar,
+  CalendarClock,
   Hourglass,
   FolderPlus,
   ListTodo,
@@ -124,6 +125,15 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         >
             <Calendar size={18} className="text-rose-500 group-hover:text-white/80"/>
             <span className="text-sm">日历</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('countdown')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
+        >
+            <CalendarClock size={18} className="text-indigo-500 group-hover:text-white/80"/>
+            <span className="text-sm">倒数日</span>
         </button>
 
         <button

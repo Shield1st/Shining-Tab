@@ -8,10 +8,13 @@ import {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
+  MAX_COUNTDOWN_EVENTS,
   PERSIST_VERSION,
   migrateLayoutState,
   type AccentColorId,
   type AppearanceSettings,
+  type CountdownEvent,
+  type CountdownEventMode,
   type CustomSearchEngine,
   type GeneralConfig,
   type PomodoroPhase,
@@ -51,10 +54,13 @@ export {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
+  MAX_COUNTDOWN_EVENTS,
 };
 export type {
   AccentColorId,
   AppearanceSettings,
+  CountdownEvent,
+  CountdownEventMode,
   CustomSearchEngine,
   GeneralConfig,
   PomodoroPhase,
@@ -105,10 +111,11 @@ export interface LayoutItemData {
   iconBgColor?: string;
   iconEmoji?: string;
   items?: FolderShortcutItem[];
+  countdownEvents?: CountdownEvent[];
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
+export type WidgetType = 'clock' | 'search' | 'weather' | 'calendar' | 'countdown' | 'shortcut' | 'folder' | string;
 
 export interface LayoutItem {
   i: string;
@@ -146,6 +153,11 @@ interface FolderShortcutEditTarget {
   shortcutId: string;
 }
 
+export interface CountdownEditorTarget {
+  widgetId: string;
+  eventId?: string;
+}
+
 interface LayoutState {
   pages: LayoutItem[][];
   currentPage: number;
@@ -160,6 +172,7 @@ interface LayoutState {
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
+  editingCountdownTarget: CountdownEditorTarget | null;
   pendingAddPosition: { x: number; y: number } | null;
   pendingShortcutData: { url: string; title: string } | null;
   openFolderId: string | null;
@@ -186,6 +199,7 @@ interface LayoutState {
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
+  setEditingCountdownTarget: (target: CountdownEditorTarget | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   setOpenFolderId: (id: string | null) => void;
@@ -345,6 +359,9 @@ function cloneLayoutItem(item: LayoutItem): LayoutItem {
           items: Array.isArray(item.data.items)
             ? item.data.items.map((shortcut) => ({ ...shortcut }))
             : item.data.items,
+          countdownEvents: Array.isArray(item.data.countdownEvents)
+            ? item.data.countdownEvents.map((event) => ({ ...event }))
+            : item.data.countdownEvents,
         }
       : undefined,
   };
@@ -362,6 +379,8 @@ function getItemLabel(item: LayoutItem): string {
       return '天气';
     case 'calendar':
       return '日历';
+    case 'countdown':
+      return '倒数日';
     case 'folder':
       return '文件夹';
     case 'shortcut':
@@ -467,6 +486,7 @@ export const useLayoutStore = create<LayoutState>()(
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
+      editingCountdownTarget: null,
       pendingAddPosition: null,
       pendingShortcutData: null,
       openFolderId: null,
@@ -542,6 +562,7 @@ export const useLayoutStore = create<LayoutState>()(
                 isEditMode: false,
                 contextMenuTarget: null,
                 openFolderId: null,
+                editingCountdownTarget: null,
               }
             : { isZenMode: false },
         ),
@@ -554,6 +575,7 @@ export const useLayoutStore = create<LayoutState>()(
                 isEditMode: false,
                 contextMenuTarget: null,
                 openFolderId: null,
+                editingCountdownTarget: null,
               },
         ),
       toggleSettings: () =>
@@ -603,6 +625,7 @@ export const useLayoutStore = create<LayoutState>()(
       setContextMenuTarget: (target) => set({ contextMenuTarget: target }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),
       setEditingFolderShortcut: (target) => set({ editingFolderShortcut: target }),
+      setEditingCountdownTarget: (target) => set({ editingCountdownTarget: target }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
       setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
       setOpenFolderId: (id) => set({ openFolderId: id }),
@@ -745,6 +768,8 @@ export const useLayoutStore = create<LayoutState>()(
               ? null
               : state.contextMenuTarget,
           editingWidgetId: state.editingWidgetId === id ? null : state.editingWidgetId,
+          editingCountdownTarget:
+            state.editingCountdownTarget?.widgetId === id ? null : state.editingCountdownTarget,
           draggingFolderShortcut:
             state.draggingFolderShortcut?.folderId === id ? null : state.draggingFolderShortcut,
         }));

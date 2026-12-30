@@ -6,6 +6,7 @@ import {
   Search,
   Cloud,
   Calendar,
+  CalendarClock,
   Plus,
   Settings,
   ChevronRight,
@@ -75,6 +76,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     setContextMenuTarget,
     setEditingWidgetId,
     setEditingFolderShortcut,
+    setEditingCountdownTarget,
     openInNewTab,
     setPendingAddPosition,
     changeVariant,
@@ -93,6 +95,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       setContextMenuTarget: state.setContextMenuTarget,
       setEditingWidgetId: state.setEditingWidgetId,
       setEditingFolderShortcut: state.setEditingFolderShortcut,
+      setEditingCountdownTarget: state.setEditingCountdownTarget,
       openInNewTab: state.general.openInNewTab,
       setPendingAddPosition: state.setPendingAddPosition,
       changeVariant: state.changeVariant,
@@ -446,6 +449,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     } else if (targetItem?.type === 'shortcut') {
       setEditingWidgetId(targetItem.i);
       toggleAddShortcut();
+    } else if (targetItem?.type === 'countdown') {
+      setEditingCountdownTarget({ widgetId: targetItem.i });
     }
     setContextMenuTarget(null);
     onClose();
@@ -656,6 +661,16 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
           </>
         )}
 
+        {targetItem?.type === 'countdown' && (
+          <>
+            <button type="button" role="menuitem" onClick={handleEdit} className={`${itemClass} group`}>
+              <Edit2 size={16} className={iconClass} />
+              <span>编辑日程</span>
+            </button>
+            <div role="separator" className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
+          </>
+        )}
+
         {targetItem && variants && (
           <>
             <div
@@ -816,6 +831,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Calendar size={16} className={iconClass} />
               <span>日历</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('countdown')}
+              className={`${itemClass} group`}
+            >
+              <CalendarClock size={16} className={iconClass} />
+              <span>倒数日</span>
             </button>
           </div>
         )}

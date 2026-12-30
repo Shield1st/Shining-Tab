@@ -9,6 +9,7 @@ export type OverlayLayer =
   | 'widget-appearance-popover'
   | 'delete-page-dialog'
   | 'add-shortcut-modal'
+  | 'countdown-editor-modal'
   | 'settings-panel'
   | 'productivity-drawer'
   | 'shortcut-folder-panel';
@@ -21,6 +22,7 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'widget-appearance-popover': 60,
   'delete-page-dialog': 50,
   'add-shortcut-modal': 40,
+  'countdown-editor-modal': 40,
   'settings-panel': 30,
   'productivity-drawer': 30,
   'shortcut-folder-panel': 20,
@@ -190,6 +192,7 @@ export function hasBlockingOverlay(): boolean {
     state.isAddShortcutOpen ||
     state.isDeletePageDialogOpen ||
     state.isCommandPaletteOpen ||
+    Boolean(state.editingCountdownTarget) ||
     Boolean(state.openFolderId) ||
     Boolean(state.contextMenuTarget) ||
     Boolean(state.draggingFolderShortcut)

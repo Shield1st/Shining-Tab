@@ -187,6 +187,21 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   showHolidays: true,
 };
 
+export type CountdownEventMode = 'countdown' | 'anniversary';
+
+export interface CountdownEvent {
+  id: string;
+  title: string;
+  targetDate: string;
+  mode: CountdownEventMode;
+  repeatYearly: boolean;
+  emoji: string;
+  accentColor: AccentColorId;
+  createdAt: string;
+}
+
+export const MAX_COUNTDOWN_EVENTS = 12;
+
 export interface WidgetSettings {
   clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
   /**
@@ -217,6 +232,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  countdown: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -302,6 +318,7 @@ const TRANSIENT_KEYS = [
   'contextMenuTarget',
   'editingWidgetId',
   'editingFolderShortcut',
+  'editingCountdownTarget',
   'pendingAddPosition',
   'pendingShortcutData',
   'openFolderId',
@@ -612,6 +629,81 @@ export const migrateProductivity = (
   };
 };
 
+const COUNTDOWN_MODES: readonly CountdownEventMode[] = ['countdown', 'anniversary'];
+const COUNTDOWN_VARIANTS = ['default', 'list'] as const;
+
+const isValidCalendarDateString = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(year, month - 1, day);
+  return (
+    probe.getFullYear() === year &&
+    probe.getMonth() === month - 1 &&
+    probe.getDate() === day
+  );
+};
+
+const formatTodayLocalDate = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+/** Sanitizes persisted countdown event lists, dropping malformed dates and clamping to MAX_COUNTDOWN_EVENTS. */
+export const sanitizeCountdownEvents = (raw: unknown): CountdownEvent[] => {
+  if (!Array.isArray(raw)) return [];
+  const today = formatTodayLocalDate();
+  const events: CountdownEvent[] = [];
+  const seenIds = new Set<string>();
+
+  for (let index = 0; index < raw.length && events.length < MAX_COUNTDOWN_EVENTS; index += 1) {
+    const entry = raw[index];
+    if (!isRecord(entry)) continue;
+
+    const title = typeof entry.title === 'string' ? entry.title.trim().slice(0, 40) : '';
+    if (!title) continue;
+
+    const rawTargetDate = typeof entry.targetDate === 'string' ? entry.targetDate.trim() : '';
+    if (!isValidCalendarDateString(rawTargetDate)) continue;
+
+    let id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (!id || seenIds.has(id)) {
+      let suffix = index + 1;
+      id = `countdown-ev-${suffix}`;
+      while (seenIds.has(id)) {
+        suffix += 1;
+        id = `countdown-ev-${suffix}`;
+      }
+    }
+    seenIds.add(id);
+
+    const rawCreatedAt = typeof entry.createdAt === 'string' ? entry.createdAt.trim() : '';
+    const createdAt = isValidCalendarDateString(rawCreatedAt) ? rawCreatedAt : today;
+    const rawEmoji = typeof entry.emoji === 'string' ? entry.emoji.trim() : '';
+    const emoji = rawEmoji ? Array.from(rawEmoji).slice(0, 2).join('') : '📅';
+
+    events.push({
+      id,
+      title,
+      targetDate: rawTargetDate,
+      mode: pick(entry.mode, COUNTDOWN_MODES, 'countdown'),
+      repeatYearly: bool(entry.repeatYearly, false),
+      emoji,
+      accentColor: pick(entry.accentColor, ACCENT_COLORS, 'indigo'),
+      createdAt,
+    });
+  }
+
+  return events;
+};
+
 /** Fills missing sizes from DEFAULT_ITEM_SIZES and repairs overlaps / out-of-grid items. */
 export const normalizePages = (pages: unknown[]): unknown[][] => {
   const typed = pages.map((page) =>
@@ -622,14 +714,21 @@ export const normalizePages = (pages: unknown[]): unknown[][] => {
       if (item.type === 'weather' && data?.variant === 'forecast' && item.w === 3 && item.h === 2) {
         return { ...item, i: String(item.i), x: typeof item.x === 'number' ? item.x : 0, y: typeof item.y === 'number' ? item.y : 0, w: 4, h: 2 } as PlacedItem & Rec;
       }
-      return {
+      const normalizedItem: Rec = {
         ...item,
         i: String(item.i),
         x: typeof item.x === 'number' ? item.x : 0,
         y: typeof item.y === 'number' ? item.y : 0,
         w: typeof item.w === 'number' && item.w > 0 ? item.w : defaults.w,
         h: typeof item.h === 'number' && item.h > 0 ? item.h : defaults.h,
-      } as PlacedItem & Rec;
+      };
+      if (item.type === 'countdown') {
+        const sanitizedData: Rec = data ? { ...data } : {};
+        sanitizedData.variant = pick(sanitizedData.variant, COUNTDOWN_VARIANTS, 'default');
+        sanitizedData.countdownEvents = sanitizeCountdownEvents(sanitizedData.countdownEvents);
+        normalizedItem.data = sanitizedData;
+      }
+      return normalizedItem as PlacedItem & Rec;
     }),
   );
   return repairPages(typed);

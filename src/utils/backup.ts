@@ -518,6 +518,9 @@ const cloneLayoutItem = (item: LayoutItem): LayoutItem => ({
           ...(Array.isArray(item.data.items)
             ? { items: item.data.items.map((child) => ({ ...child })) }
             : {}),
+          ...(Array.isArray(item.data.countdownEvents)
+            ? { countdownEvents: item.data.countdownEvents.map((event) => ({ ...event })) }
+            : {}),
         },
       }
     : {}),

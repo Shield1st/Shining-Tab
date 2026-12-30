@@ -14,14 +14,14 @@ import {
   parseViewport,
 } from './lib/env.mjs';
 
-const USAGE = `用法: node scripts/e2e/run.mjs <scenario|all> [--out <dir>] [--network] [--viewport 2560x1440] [--dpr 1] [--shard i/n]
+const USAGE = `用法: node scripts/e2e/run.mjs <scenario|all|visual> [--out <dir>] [--network] [--viewport 2560x1440] [--dpr 1] [--shard i/n]
 
-  <scenario>    scripts/e2e/scenarios/<scenario>.mjs，或 all 依次运行全部场景
-  --out <dir>   产物目录。单个场景默认 .e2e-out/<scenario>/；all 默认 .e2e-out/<scenario>/
+  <scenario>    scripts/e2e/scenarios/<scenario>.mjs，all 运行全部场景，visual 运行全部视觉门禁（visual-gate-*.mjs）
+  --out <dir>   产物目录。单个场景默认 .e2e-out/<scenario>/；all/visual 默认 .e2e-out/<scenario>/
   --network     放行外部网络请求（默认只允许 chrome-extension://、data:、blob:）
   --viewport    视口，默认 2560x1440
   --dpr         设备像素比，默认 1
-  --shard i/n   仅运行第 i/n 分片（1-indexed，配合 all 并行加速）`;
+  --shard i/n   仅运行第 i/n 分片（1-indexed，配合 all/visual 并行加速）`;
 
 function parseShard(value) {
   const match = /^(\d+)\/(\d+)$/.exec(value);
@@ -80,7 +80,11 @@ function parseArgs(argv) {
   }
 
   if (!options.scenario) throw new Error('缺少 scenario 参数');
-  if (options.scenario !== 'all' && !fs.existsSync(path.join(SCENARIOS_DIR, `${options.scenario}.mjs`))) {
+  if (
+    options.scenario !== 'all' &&
+    options.scenario !== 'visual' &&
+    !fs.existsSync(path.join(SCENARIOS_DIR, `${options.scenario}.mjs`))
+  ) {
     throw new Error(`场景不存在: scripts/e2e/scenarios/${options.scenario}.mjs`);
   }
   return options;
@@ -376,10 +380,15 @@ async function main() {
   }
 
   let names;
-  if (options.scenario === 'all') {
+  const isSuite = options.scenario === 'all' || options.scenario === 'visual';
+  if (isSuite) {
+    const matcher =
+      options.scenario === 'visual'
+        ? (file) => file.startsWith('visual-gate-') && file.endsWith('.mjs')
+        : (file) => file.endsWith('.mjs') && !file.startsWith('_');
     names = fs
       .readdirSync(SCENARIOS_DIR)
-      .filter((file) => file.endsWith('.mjs') && !file.startsWith('_'))
+      .filter(matcher)
       .map((file) => file.slice(0, -4))
       .sort();
     if (names.length === 0) {
@@ -396,7 +405,7 @@ async function main() {
   }
 
   const results = [];
-  const maxAttempts = options.scenario === 'all' ? 2 : 1;
+  const maxAttempts = isSuite ? 2 : 1;
   for (const name of names) {
     let passed = await runScenario(name, options);
     for (let attempt = 2; !passed && attempt <= maxAttempts; attempt += 1) {

@@ -25,11 +25,36 @@ const makeState = (pages) => ({
     dim: 15,
     blur: 0,
   },
-  appearance: { labelStyle: 'auto', showLabels: true, iconSize: 'md' },
+  appearance: {
+    labelStyle: 'auto',
+    showLabels: true,
+    iconSize: 'md',
+    themePreset: 'aurora',
+    glassBlur: 24,
+    widgetRadius: 'pill',
+    accentColor: 'indigo',
+  },
   widgets: {
     clock: { hour24: true, showSeconds: false, showLunar: true },
     weather: { locationMode: 'city', city: null },
     search: { suggest: false },
+    showFocusGlance: true,
+  },
+  productivity: {
+    dailyFocus: '',
+    dailyFocusCompleted: false,
+    todos: [],
+    notes: '',
+    pomodoro: {
+      phase: 'focus',
+      status: 'idle',
+      remainingMs: 25 * 60_000,
+      endAt: null,
+      focusLabel: '',
+      completedToday: 0,
+      completedDate: '',
+      cycleCount: 0,
+    },
   },
 });
 
@@ -162,6 +187,91 @@ export default async function crossTabSync(t) {
       '删除第 3 页后 Tab B 应自动夹紧到第 2 页且不再渲染已删页内容',
     );
     await tabB.screenshot({ path: `${t.outDir}/03-tab-b-clamped-after-delete.png` });
+
+    // Exit edit mode in Tab A before testing appearance, Zen mode, and productivity sync.
+    await t.page.locator('button[title="Done"]').click();
+
+    // 4. Live appearance theme token & dark class sync from Tab A to Tab B.
+    const tabBInitialDark = await tabB.evaluate(() => document.documentElement.classList.contains('dark'));
+    t.assert(!tabBInitialDark, '初始 mist 浅色纯色壁纸下 Tab B 不应包含 dark 类');
+
+    await t.page.locator('button[title="Settings"]').click();
+    await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
+    await t.page.getByTestId('settings-tab-appearance').click();
+    await t.page.getByTestId('theme-preset-jade').click();
+    await t.page.getByTestId('label-style-light').click();
+
+    await tabB.waitForFunction(
+      () => {
+        const root = document.documentElement;
+        return (
+          root.classList.contains('dark') &&
+          root.style.getPropertyValue('--accent').trim() === '#10b981' &&
+          root.style.getPropertyValue('--glass-blur').trim() === '28px' &&
+          root.style.getPropertyValue('--widget-radius').trim() === '24px'
+        );
+      },
+      undefined,
+      { timeout: 8_000 },
+    );
+    await t.page.locator('button[aria-label="关闭设置"]').click();
+    await t.page.getByTestId('settings-drawer').waitFor({ state: 'hidden' });
+    await tabB.waitForTimeout(300);
+
+    const tabBWritesAfterAppearance = await tabB.evaluate(() => window.__layoutWrites);
+    t.assert(
+      tabBWritesAfterAppearance === 0,
+      `Tab B 接收外观主题同步后不应回写 storage，实际写入次数: ${tabBWritesAfterAppearance}`,
+    );
+
+    // 5. Live isZenMode sync from Tab A to Tab B (enter and exit).
+    await t.page.getByTestId('zen-mode-trigger').click();
+    await tabB.getByTestId('zen-hero-clock').waitFor({ state: 'visible', timeout: 8_000 });
+    t.assert(
+      (await tabB.getByTestId('workspace-grid-layer').getAttribute('aria-hidden')) === 'true',
+      'Tab A 进入专注模式后 Tab B 网格层应实时同步为 aria-hidden="true"',
+    );
+    await tabB.screenshot({ path: `${t.outDir}/04-tab-b-zen-synced.png`, animations: 'disabled' });
+
+    await t.page.getByTestId('zen-mode-trigger').click();
+    await tabB.getByTestId('zen-hero-clock').waitFor({ state: 'hidden', timeout: 8_000 });
+    t.assert(
+      (await tabB.getByTestId('workspace-grid-layer').getAttribute('aria-hidden')) === 'false',
+      'Tab A 退出专注模式后 Tab B 网格层应实时恢复为 aria-hidden="false"',
+    );
+    await tabB.waitForTimeout(300);
+
+    const tabBWritesAfterZen = await tabB.evaluate(() => window.__layoutWrites);
+    t.assert(
+      tabBWritesAfterZen === 0,
+      `Tab B 接收专注模式同步后不应回写 storage，实际写入次数: ${tabBWritesAfterZen}`,
+    );
+
+    // 6. Live productivity state sync (daily focus + todo) from Tab A to Tab B.
+    await t.page.getByTestId('productivity-trigger').click();
+    await t.page.getByTestId('daily-focus-input').waitFor({ state: 'visible' });
+    await t.page.getByTestId('daily-focus-input').fill('跨标签同步今日专注');
+    await t.page.getByTestId('todo-input').fill('验证多标签待办同步');
+    await t.page.getByTestId('todo-add-btn').click();
+
+    await tabB.getByTestId('focus-glance-bar').waitFor({ state: 'visible', timeout: 8_000 });
+    await tabB.waitForFunction(
+      () => {
+        const focusText = document.querySelector('[data-testid="focus-glance-text"]')?.textContent?.trim();
+        const todoChip = document.querySelector('[data-testid="focus-glance-todo-chip"]')?.textContent?.trim();
+        return focusText === '跨标签同步今日专注' && todoChip === '待办 1';
+      },
+      undefined,
+      { timeout: 8_000 },
+    );
+    await tabB.waitForTimeout(400);
+
+    const tabBWritesAfterProductivity = await tabB.evaluate(() => window.__layoutWrites);
+    t.assert(
+      tabBWritesAfterProductivity === 0,
+      `Tab B 接收效率数据同步后不应回写 storage，实际写入次数: ${tabBWritesAfterProductivity}`,
+    );
+    await tabB.screenshot({ path: `${t.outDir}/05-tab-b-productivity-synced.png` });
 
     t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
   } finally {

@@ -428,6 +428,42 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ isZenMode: false }, 4).isZenMode).toBe(false);
   });
 
+  it('defaults worldClock cities for legacy payloads, sanitizes invalid IANA zones, and caps at 4', () => {
+    const legacy = migrateWidgets({
+      clock: { hour24: true, showSeconds: false, showLunar: true },
+    });
+    expect(legacy.worldClock.cities).toEqual([
+      { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+      { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+      { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+    ]);
+
+    // Preserves explicit empty array when user intentionally removed all cities
+    expect(migrateWidgets({ worldClock: { cities: [] } }).worldClock.cities).toEqual([]);
+
+    // Filters invalid IANA timezones, deduplicates, and caps at 4
+    const sanitized = migrateWidgets({
+      worldClock: {
+        cities: [
+          { id: 'bad-tz', name: '火星', timeZone: 'Mars/Base' },
+          { id: 'empty-name', name: '   ', timeZone: 'Asia/Tokyo' },
+          { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+          { id: 'dup-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+          { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+          { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+          { id: 'america-la', name: '旧金山', timeZone: 'America/Los_Angeles' },
+          { id: 'australia-sydney', name: '悉尼', timeZone: 'Australia/Sydney' },
+        ],
+      },
+    });
+    expect(sanitized.worldClock.cities).toEqual([
+      { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+      { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+      { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+      { id: 'america-la', name: '旧金山', timeZone: 'America/Los_Angeles' },
+    ]);
+  });
+
   it('normalizes an empty persisted pages array to a single empty page', () => {
     const migratedV5 = migrateLayoutState({ pages: [], currentPage: 2 }, 5);
     expect(migratedV5.pages).toEqual([[]]);

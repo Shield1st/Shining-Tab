@@ -108,7 +108,7 @@ export interface LayoutItemData {
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
+export type WidgetType = 'clock' | 'world-clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
 
 export interface LayoutItem {
   i: string;
@@ -222,6 +222,7 @@ interface LayoutState {
   setAppearance: (config: Partial<AppearanceSettings>) => void;
   setWidgetSettings: (config: {
     clock?: Partial<WidgetSettings['clock']>;
+    worldClock?: Partial<WidgetSettings['worldClock']>;
     weather?: Partial<WidgetSettings['weather']>;
     search?: Partial<WidgetSettings['search']>;
     calendar?: Partial<WidgetSettings['calendar']>;
@@ -356,6 +357,8 @@ function getItemLabel(item: LayoutItem): string {
   switch (item.type) {
     case 'clock':
       return '时钟';
+    case 'world-clock':
+      return '世界时钟';
     case 'search':
       return '搜索栏';
     case 'weather':
@@ -476,6 +479,9 @@ export const useLayoutStore = create<LayoutState>()(
       appearance: { ...DEFAULT_APPEARANCE },
       widgets: {
         clock: { ...DEFAULT_WIDGET_SETTINGS.clock },
+        worldClock: {
+          cities: DEFAULT_WIDGET_SETTINGS.worldClock.cities.map((city) => ({ ...city })),
+        },
         weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
         calendar: { ...DEFAULT_WIDGET_SETTINGS.calendar },
@@ -1359,6 +1365,9 @@ export const useLayoutStore = create<LayoutState>()(
           return {
             widgets: {
               clock: config.clock ? { ...state.widgets.clock, ...config.clock } : state.widgets.clock,
+              worldClock: config.worldClock
+                ? { ...state.widgets.worldClock, ...config.worldClock }
+                : state.widgets.worldClock,
               weather: config.weather
                 ? { ...state.widgets.weather, ...config.weather }
                 : state.widgets.weather,

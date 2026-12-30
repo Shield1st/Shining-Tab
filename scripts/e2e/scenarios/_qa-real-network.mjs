@@ -12,7 +12,7 @@ const imageSize = (page) =>
   });
 
 const statusText = async (t) => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   const status = await t.page.getByTestId('source-status').innerText().catch(() => null);
@@ -82,7 +82,7 @@ export default async function qaRealNetwork(t) {
   await t.shot('A2-bing-next');
 
   // 天气：城市搜索 + 真实 Open-Meteo
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('weather-city-input').fill('杭州');
@@ -106,7 +106,7 @@ export default async function qaRealNetwork(t) {
   await t.shot('A3-weather-real');
 
   // Wallhaven 真实请求
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-wallhaven').click();

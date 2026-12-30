@@ -35,7 +35,7 @@ export default async function wallpaperLegacy(t) {
   await t.seedIdbBlob(IDB_DB, IDB_STORE, WALLPAPER_KEY, WALLPAPER_FILE, 'image/png');
   await t.reload();
 
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('wallpaper-source-local').waitFor({ state: 'visible' });
   await t.page.waitForFunction(

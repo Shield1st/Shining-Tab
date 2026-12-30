@@ -91,7 +91,7 @@ export default async function backupRoundtrip(t) {
   await t.seedIdbBlob(IDB_DB, IDB_STORE, WALLPAPER_KEY, WALLPAPER_FILE, 'image/png');
   await t.reload();
 
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByRole('button', { name: '导出备份' }).waitFor({ state: 'visible' });
   t.log('step: data tab ready');
@@ -124,7 +124,7 @@ export default async function backupRoundtrip(t) {
   t.log('step: cleared');
   await t.reload();
   t.log('step: reloaded for import');
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByRole('button', { name: '导出备份' }).waitFor({ state: 'visible' });
 
@@ -143,7 +143,7 @@ export default async function backupRoundtrip(t) {
   await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
   t.log('step: import reload done');
-  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
   await t.page.waitForTimeout(800);
 
   const raw = await t.evalExt(

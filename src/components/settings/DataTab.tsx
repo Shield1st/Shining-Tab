@@ -146,14 +146,18 @@ export function DataTab() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      getLastBackupAt().catch(() => null),
-      getRollbackSnapshot().catch(() => null),
-    ]).then(([lastAt, snapshot]) => {
-      if (!active) return;
-      setLastBackupAt(lastAt);
-      setRollbackSnapshot(snapshot);
-    });
+    void getLastBackupAt()
+      .catch(() => null)
+      .then((lastAt) => {
+        if (!active) return;
+        setLastBackupAt((prev) => prev ?? lastAt);
+      });
+    void getRollbackSnapshot()
+      .catch(() => null)
+      .then((snapshot) => {
+        if (!active) return;
+        setRollbackSnapshot((prev) => prev ?? snapshot);
+      });
     return () => {
       active = false;
     };
@@ -322,7 +326,7 @@ export function DataTab() {
       const summary = summarizeBackup(backup);
       setBackupMessage({
         tone: 'ok',
-        text: `已复制配置 JSON（${summary.pageCount} 页、${summary.shortcutCount} 个快捷方式，不含本地图片）。`,
+        text: `已复制配置文本（${summary.pageCount} 页、${summary.shortcutCount} 个快捷方式，不含本地图片）。`,
       });
     } catch (error) {
       setBackupMessage({ tone: 'error', text: `复制失败：${(error as Error).message}` });
@@ -334,7 +338,7 @@ export function DataTab() {
   const handleParsePastedJson = async () => {
     const trimmed = pasteText.trim();
     if (!trimmed) {
-      setBackupMessage({ tone: 'error', text: '请先粘贴配置 JSON 内容' });
+      setBackupMessage({ tone: 'error', text: '请先粘贴配置文本内容' });
       return;
     }
     setBackupMessage(null);
@@ -433,7 +437,7 @@ export function DataTab() {
           <SettingsCard testId="backup-preview-card">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-sm font-medium text-zinc-800 dark:text-zinc-100">
-                {pendingImport.source === 'file' ? '备份文件预览' : '配置 JSON 预览'}
+                {pendingImport.source === 'file' ? '备份文件预览' : '配置文本预览'}
               </span>
               <span
                 data-testid="backup-preview-exported-at"
@@ -599,6 +603,7 @@ export function DataTab() {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
+            aria-label="导出备份"
             onClick={() => void handleExportBackup()}
             disabled={backupBusy}
             className="flex items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] py-2.5 text-sm font-medium text-white transition-[filter,opacity] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -608,6 +613,7 @@ export function DataTab() {
           </button>
           <button
             type="button"
+            aria-label="导入备份"
             onClick={() => backupInputRef.current?.click()}
             disabled={backupBusy}
             className="flex items-center justify-center gap-2 rounded-[10px] bg-zinc-100 py-2.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
@@ -619,6 +625,7 @@ export function DataTab() {
         <input
           ref={backupInputRef}
           type="file"
+          aria-label="选择备份文件"
           accept="application/json,.json"
           className="hidden"
           onChange={handleImportFile}
@@ -633,16 +640,18 @@ export function DataTab() {
           <button
             type="button"
             data-testid="backup-copy-json"
+            aria-label="复制配置文本"
             onClick={() => void handleCopyConfigJson()}
             disabled={backupBusy}
             className="flex items-center justify-center gap-2 rounded-[10px] bg-zinc-100 py-2.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
             <ClipboardCopy size={16} />
-            <span>复制配置 JSON</span>
+            <span>复制配置文本</span>
           </button>
           <button
             type="button"
             data-testid="backup-paste-json-toggle"
+            aria-label="粘贴配置文本"
             onClick={() => {
               setBackupMessage(null);
               setIsPasteOpen((prev) => !prev);
@@ -651,24 +660,25 @@ export function DataTab() {
             className="flex items-center justify-center gap-2 rounded-[10px] bg-zinc-100 py-2.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
             <ClipboardPaste size={16} />
-            <span>粘贴配置 JSON</span>
+            <span>粘贴配置文本</span>
           </button>
         </div>
 
         {isPasteOpen && (
           <SettingsCard testId="backup-paste-card">
             <SettingsBlock
-              label="配置 JSON"
+              label="配置文本"
               htmlFor="backup-paste-input"
-              hint="粘贴从其他设备复制的配置 JSON，解析后可预览并选择覆盖或合并。"
+              hint="粘贴从其他设备复制的配置文本，解析后可预览并选择覆盖或合并。"
             >
               <textarea
                 id="backup-paste-input"
                 data-testid="backup-paste-input"
+                aria-label="配置文本"
                 rows={4}
                 value={pasteText}
                 onChange={(event) => setPasteText(event.target.value)}
-                placeholder="粘贴配置 JSON…"
+                placeholder="粘贴配置文本…"
                 className={`${inputClass} resize-y font-mono text-xs`}
               />
             </SettingsBlock>

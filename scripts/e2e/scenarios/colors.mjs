@@ -54,7 +54,7 @@ export default async function colors(t) {
   await t.page.setViewportSize({ width: 1280, height: 720 });
 
   for (const id of PRESET_IDS) {
-    await t.page.locator('button[title="Settings"]').click();
+    await t.page.locator('button[title="设置"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('settings-tab-wallpaper').click();
     await t.page.getByTestId(`color-${id}`).click();

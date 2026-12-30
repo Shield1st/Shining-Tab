@@ -1,4 +1,5 @@
 import {
+  formatClockAriaLabel,
   formatDate,
   formatTime,
   lunarText,
@@ -21,6 +22,8 @@ export function MinimalClock({ now, settings }: MinimalClockProps) {
   return (
     <div
       data-testid="clock-minimal"
+      role="img"
+      aria-label={formatClockAriaLabel(now, settings)}
       className="flex h-full w-full select-none flex-col items-center justify-center"
       style={{
         containerType: 'size',

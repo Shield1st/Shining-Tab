@@ -148,7 +148,7 @@ export default async function regressionContextMenu(t) {
   );
 
   // 3. Right-clicking DeletePageDialog card body never opens ContextMenu
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   // Switch to page 2 (page 1 cannot be deleted)
   await t.page.locator('.fixed.bottom-8 button.rounded-full').nth(1).click();

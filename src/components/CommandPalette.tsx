@@ -642,7 +642,7 @@ export function CommandPalette() {
         aria-modal="true"
         aria-label="命令面板"
         data-testid="command-palette"
-        className="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/60 bg-white/85 shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-[length:var(--glass-blur)] dark:border-white/15 dark:bg-zinc-900/85"
+        className="w-full max-w-[580px] overflow-hidden rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-[length:var(--glass-blur)]"
       >
         <div className="flex items-center gap-3 border-b border-black/[0.06] px-4 py-3.5 dark:border-white/10">
           <Search

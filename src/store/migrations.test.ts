@@ -107,12 +107,13 @@ describe('migrateLayoutState', () => {
       iconSize: 'lg',
       pageSwitcherPosition: 'bottom',
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 24,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
 
-    // Valid custom theme fields are preserved.
+    // Valid curated preset infers matching basePreset even when omitted in legacy backups.
     expect(
       migrateAppearance({
         themePreset: 'jade',
@@ -122,9 +123,37 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'jade',
+      basePreset: 'jade',
       glassBlur: 18,
       widgetRadius: 'sharp',
       accentColor: 'emerald',
+    });
+
+    // Custom preset preserves valid basePreset and falls back to aurora when missing/invalid.
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'warm-paper',
+        glassBlur: 20,
+        widgetRadius: 'rounded',
+        accentColor: 'amber',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'warm-paper',
+      glassBlur: 20,
+      widgetRadius: 'rounded',
+      accentColor: 'amber',
+    });
+
+    expect(
+      migrateAppearance({
+        themePreset: 'custom',
+        basePreset: 'custom',
+      }),
+    ).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'aurora',
     });
 
     // Out-of-range blur is clamped and invalid enums fall back to defaults.
@@ -137,6 +166,7 @@ describe('migrateLayoutState', () => {
       }),
     ).toMatchObject({
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 32,
       widgetRadius: 'pill',
       accentColor: 'indigo',
@@ -523,6 +553,7 @@ describe('migrateLayoutState', () => {
       iconSize: 'lg',
       pageSwitcherPosition: 'bottom',
       themePreset: 'aurora',
+      basePreset: 'aurora',
       glassBlur: 24,
       widgetRadius: 'pill',
       accentColor: 'indigo',
@@ -589,6 +620,50 @@ describe('migrateLayoutState', () => {
     const migratedV4 = migrateLayoutState({ pages: [], currentPage: 1 }, 4);
     expect(migratedV4.pages).toEqual([[]]);
     expect(migratedV4.currentPage).toBe(0);
+  });
+
+  it('defaults clock greeting and quote fields to off and sanitizes string values in migrateWidgets', () => {
+    const legacy = migrateWidgets({
+      clock: { hour24: false, showSeconds: true, showLunar: false },
+    });
+    expect(legacy.clock).toEqual({
+      hour24: false,
+      showSeconds: true,
+      showLunar: false,
+      showGreeting: false,
+      greetingName: '',
+      showQuote: false,
+      customMotto: '',
+    });
+
+    const sanitized = migrateWidgets({
+      clock: {
+        showGreeting: true,
+        greetingName: `  林\n深\t${'测'.repeat(40)}  `,
+        showQuote: true,
+        customMotto: `  专注\r\n当下${'字'.repeat(100)}  `,
+      },
+    });
+    expect(sanitized.clock.showGreeting).toBe(true);
+    expect(sanitized.clock.greetingName.length).toBe(24);
+    expect(sanitized.clock.greetingName).not.toContain('\n');
+    expect(sanitized.clock.greetingName).not.toContain('\t');
+    expect(sanitized.clock.showQuote).toBe(true);
+    expect(sanitized.clock.customMotto.length).toBe(80);
+    expect(sanitized.clock.customMotto).not.toContain('\n');
+
+    const invalidTypes = migrateWidgets({
+      clock: {
+        showGreeting: 'yes',
+        greetingName: 123,
+        showQuote: 1,
+        customMotto: null,
+      },
+    });
+    expect(invalidTypes.clock.showGreeting).toBe(false);
+    expect(invalidTypes.clock.greetingName).toBe('');
+    expect(invalidTypes.clock.showQuote).toBe(false);
+    expect(invalidTypes.clock.customMotto).toBe('');
   });
 
   it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {

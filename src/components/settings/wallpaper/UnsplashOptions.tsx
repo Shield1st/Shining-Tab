@@ -96,7 +96,7 @@ export function UnsplashOptions(props: SourceOptionsProps) {
                 setDraftKey(wallpaper.unsplashKey);
                 setEditingKey(true);
               }}
-              className="shrink-0 rounded-[10px] px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-300"
+              className="shrink-0 rounded-[10px] px-2 py-1 text-xs text-[var(--accent)] hover:bg-[var(--accent-soft)]"
             >
               修改
             </button>

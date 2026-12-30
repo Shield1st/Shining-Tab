@@ -22,7 +22,7 @@ export function ColorOptions({ wallpaper, setWallpaper }: SourceOptionsProps) {
             }
             className={clsx(
               // Selection and hover stay inside the tile (no scale, no outer ring) so the grid edge lines up with the content margin.
-              'aspect-square overflow-hidden rounded-[10px] transition-[filter] hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500',
+              'aspect-square overflow-hidden rounded-[10px] transition-[filter] hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]',
               thumbFrameClass(selected),
             )}
             style={{ background: colorPreset.css }}
@@ -36,7 +36,7 @@ export function ColorOptions({ wallpaper, setWallpaper }: SourceOptionsProps) {
       })}
       <label
         className={clsx(
-          'flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-[10px] bg-white/70 text-xs text-zinc-500 transition-colors hover:bg-white focus-within:ring-2 focus-within:ring-inset focus-within:ring-indigo-500 dark:bg-white/10 dark:text-zinc-300 dark:hover:bg-white/15',
+          'flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-[10px] bg-white/70 text-xs text-zinc-500 transition-colors hover:bg-white focus-within:ring-2 focus-within:ring-inset focus-within:ring-[var(--accent)] dark:bg-white/10 dark:text-zinc-300 dark:hover:bg-white/15',
           thumbFrameClass(wallpaper.source === 'color' && Boolean(customColor)),
         )}
       >

@@ -7,6 +7,9 @@ import {
   Search,
   Cloud,
   Calendar,
+  ListTodo,
+  StickyNote,
+  Timer,
   Plus,
   Settings,
   ChevronRight,
@@ -497,9 +500,9 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
   if (contextMenuTarget && !targetItem && !folderShortcutTarget) return null;
 
   const surfaceClass =
-    'rounded-xl border border-white/60 bg-white/85 py-1.5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.25)] backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80';
+    'rounded-[min(var(--widget-radius),18px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] py-1.5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.25)] backdrop-blur-[length:var(--glass-blur)]';
   const itemClass =
-    'mx-1 w-[calc(100%-8px)] rounded-md px-3 py-2 text-left flex items-center gap-3 text-sm text-zinc-700 transition-all hover:bg-indigo-500 hover:text-white focus:bg-indigo-500 focus:text-white focus:outline-none dark:text-zinc-200';
+    'mx-1 w-[calc(100%-8px)] rounded-md px-3 py-2 text-left flex items-center gap-3 text-sm text-zinc-700 transition-all hover:bg-[var(--accent)] hover:text-white focus:bg-[var(--accent)] focus:text-white focus:outline-none dark:text-zinc-200';
   const deleteItemClass =
     'mx-1 w-[calc(100%-8px)] rounded-md px-3 py-2 text-left flex items-center gap-3 text-sm text-red-500 transition-all hover:bg-red-500 hover:text-white focus:bg-red-500 focus:text-white focus:outline-none';
   const iconClass =
@@ -844,6 +847,33 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Calendar size={16} className={iconClass} />
               <span>日历</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('todo')}
+              className={`${itemClass} group`}
+            >
+              <ListTodo size={16} className={iconClass} />
+              <span>待办清单</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('note')}
+              className={`${itemClass} group`}
+            >
+              <StickyNote size={16} className={iconClass} />
+              <span>便签</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('pomodoro')}
+              className={`${itemClass} group`}
+            >
+              <Timer size={16} className={iconClass} />
+              <span>番茄钟</span>
             </button>
           </div>
         )}

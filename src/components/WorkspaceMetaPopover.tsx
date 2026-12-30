@@ -104,14 +104,14 @@ export function WorkspaceMetaPopover({
       data-testid="workspace-meta-popover"
       data-overlay-layer="workspace-meta-popover"
       className={clsx(
-        'absolute left-1/2 z-[70] w-[308px] -translate-x-1/2 rounded-2xl border border-white/45 bg-white/85 p-4 text-zinc-800 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/90 dark:text-zinc-100',
+        'absolute left-1/2 z-[70] w-[308px] -translate-x-1/2 rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100',
         position === 'top' ? 'top-full mt-3' : 'bottom-full mb-3',
       )}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">
           {currentIcon && (
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/20 dark:text-indigo-300">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
               <WorkspaceIcon icon={currentIcon} size={14} />
             </span>
           )}
@@ -156,7 +156,7 @@ export function WorkspaceMetaPopover({
           }}
           onChange={(event) => handleNameChange(event.target.value)}
           onKeyDown={handleNameKeyDown}
-          className="w-full rounded-xl border border-black/10 bg-white/75 px-3 py-2 text-sm text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-indigo-500/60 focus:ring-2 focus:ring-indigo-500/20 dark:border-white/15 dark:bg-white/10 dark:text-white dark:placeholder:text-zinc-500"
+          className="w-full rounded-xl border border-black/10 bg-white/75 px-3 py-2 text-sm text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] dark:border-white/15 dark:bg-white/10 dark:text-white dark:placeholder:text-zinc-500"
         />
       </div>
 
@@ -197,7 +197,7 @@ export function WorkspaceMetaPopover({
                 className={clsx(
                   'flex h-8 w-8 items-center justify-center rounded-lg border transition-all active:scale-95',
                   isSelected
-                    ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 shadow-sm dark:border-indigo-400 dark:bg-indigo-400/25 dark:text-indigo-200'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
                     : 'border-transparent bg-black/[0.04] text-zinc-600 hover:bg-black/[0.08] hover:text-zinc-900 dark:bg-white/[0.07] dark:text-zinc-300 dark:hover:bg-white/15 dark:hover:text-white',
                 )}
               >
@@ -225,7 +225,7 @@ export function WorkspaceMetaPopover({
             placeholder="自定义 Emoji"
             aria-label="自定义 Emoji"
             onChange={(event) => handleCustomEmojiChange(event.target.value)}
-            className="w-24 rounded-lg border border-black/10 bg-white/75 px-2 py-0.5 text-center text-xs text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-indigo-500/60 dark:border-white/15 dark:bg-white/10 dark:text-white dark:placeholder:text-zinc-500"
+            className="w-24 rounded-lg border border-black/10 bg-white/75 px-2 py-0.5 text-center text-xs text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-[var(--accent)] dark:border-white/15 dark:bg-white/10 dark:text-white dark:placeholder:text-zinc-500"
           />
         </div>
         <div className="grid grid-cols-5 gap-1.5">
@@ -242,7 +242,7 @@ export function WorkspaceMetaPopover({
                 className={clsx(
                   'flex h-8 items-center justify-center rounded-lg border text-sm transition-all active:scale-95',
                   isSelected
-                    ? 'border-indigo-500 bg-indigo-500/15 shadow-sm dark:border-indigo-400 dark:bg-indigo-400/25'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] shadow-sm'
                     : 'border-transparent bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:hover:bg-white/15',
                 )}
               >
@@ -257,7 +257,7 @@ export function WorkspaceMetaPopover({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-xl bg-indigo-500 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-indigo-400 active:scale-95"
+          className="rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-all hover:brightness-110 active:scale-95"
         >
           完成
         </button>

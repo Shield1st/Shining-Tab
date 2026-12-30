@@ -147,7 +147,7 @@ describe('useNow', () => {
       ],
       widgets: {
         ...state.widgets,
-        clock: { hour24: true, showSeconds: false, showLunar: true },
+        clock: { ...state.widgets.clock, hour24: true, showSeconds: false, showLunar: true },
       },
     }));
 

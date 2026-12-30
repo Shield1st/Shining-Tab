@@ -185,11 +185,22 @@ const CASES = [
     prepare: async (t) => {
       await t.page
         .getByTestId('appearance-section-presets')
-        .getByText('当前为自定义参数，点击预设可恢复对应默认风格')
+        .getByText('当前为自定义参数（基于「极光磨砂」），点击预设可恢复默认风格')
         .waitFor({ state: 'visible', timeout: 10_000 });
     },
   },
   { id: 'widgets', tab: 'widgets', title: '组件' },
+  {
+    id: 'widgets-clock-greeting-quote',
+    tab: 'widgets',
+    title: '组件 · 时钟问候与一言展开',
+    prepare: async (t) => {
+      await t.page.getByTestId('clock-show-greeting-switch').click();
+      await t.page.getByTestId('clock-greeting-name-input').waitFor({ state: 'visible', timeout: 10_000 });
+      await t.page.getByTestId('clock-show-quote-switch').click();
+      await t.page.getByTestId('clock-custom-motto-input').waitFor({ state: 'visible', timeout: 10_000 });
+    },
+  },
   {
     id: 'widgets-city-results',
     tab: 'widgets',

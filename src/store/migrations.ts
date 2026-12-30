@@ -821,7 +821,9 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
     city &&
     typeof city.name === 'string' &&
     typeof city.latitude === 'number' &&
-    typeof city.longitude === 'number'
+    Number.isFinite(city.latitude) &&
+    typeof city.longitude === 'number' &&
+    Number.isFinite(city.longitude)
       ? {
           name: city.name,
           latitude: city.latitude,
@@ -1105,11 +1107,12 @@ const upgradeToV5Pages = (pages: unknown[]): unknown[] =>
   pages.map((page) =>
     (Array.isArray(page) ? page : []).map((item) => {
       if (!isRecord(item)) return item;
-      const next: Rec = { ...item, x: (typeof item.x === 'number' ? item.x : 0) + V5_COLUMN_SHIFT };
+      const baseX = typeof item.x === 'number' && Number.isFinite(item.x) ? item.x : 0;
+      const next: Rec = { ...item, x: baseX + V5_COLUMN_SHIFT };
       if (item.type === 'search') {
         const data = isRecord(item.data) ? item.data : {};
         if (typeof data.variant !== 'string') {
-          const w = typeof item.w === 'number' && item.w > 0 ? item.w : 6;
+          const w = isPositiveFiniteNumber(item.w) ? item.w : 6;
           next.data = { ...data, variant: inferSearchVariant(w) };
         }
       }

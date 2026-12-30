@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { useTone } from './useTone';
 
@@ -14,6 +15,8 @@ function ToneHarness() {
 }
 
 function resetState() {
+  useToastStore.getState().toasts.forEach((item) => useToastStore.getState().remove(item.id));
+  useToastStore.setState({ toasts: [] });
   useLayoutStore.setState(initialLayoutState, true);
   useWallpaperRuntime.setState(initialRuntimeState, true);
   const root = document.documentElement;
@@ -132,5 +135,68 @@ describe('useTone', () => {
 
     expect(root.dataset.tone).toBe('light');
     expect(root.classList.contains('dark')).toBe(true);
+  });
+
+  it('resolves tone, CSS variables, and localStorage hint via renderHook across labelStyle modes', () => {
+    useLayoutStore.setState({
+      wallpaper: {
+        ...initialLayoutState.wallpaper,
+        source: 'color',
+        colorId: 'mist',
+        customColor: '#111827',
+      },
+      appearance: { ...initialLayoutState.appearance, labelStyle: 'auto' },
+    });
+
+    const { unmount } = renderHook(() => useTone());
+
+    const root = document.documentElement;
+    expect(root.dataset.tone).toBe('light');
+    expect(root.dataset.labelPill).toBe('false');
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.style.getPropertyValue('--fg')).toBe('#ffffff');
+    expect(root.style.getPropertyValue('--fg-muted')).toBe('rgba(255,255,255,.78)');
+    expect(root.style.getPropertyValue('--text-halo')).toContain('rgba(0,0,0,.55)');
+    expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}')).toEqual({
+      avgColor: '#111827',
+      tone: 'light',
+      isDark: true,
+    });
+
+    // Switching labelStyle to forced 'dark' text updates attributes and hint reactively
+    act(() => {
+      useLayoutStore.setState({
+        appearance: { ...initialLayoutState.appearance, labelStyle: 'dark' },
+      });
+    });
+
+    expect(root.dataset.tone).toBe('dark');
+    expect(root.dataset.labelPill).toBe('false');
+    expect(root.classList.contains('dark')).toBe(false);
+    expect(root.style.getPropertyValue('--fg')).toBe('#18181b');
+    expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}')).toEqual({
+      avgColor: '#111827',
+      tone: 'dark',
+      isDark: false,
+    });
+
+    // Switching labelStyle to forced 'light' text on a light custom background
+    act(() => {
+      useLayoutStore.setState({
+        wallpaper: {
+          ...initialLayoutState.wallpaper,
+          source: 'color',
+          customColor: '#f8fafc',
+        },
+        appearance: { ...initialLayoutState.appearance, labelStyle: 'light' },
+      });
+    });
+
+    expect(root.dataset.tone).toBe('light');
+    expect(root.dataset.labelPill).toBe('false');
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.style.getPropertyValue('--fg')).toBe('#ffffff');
+
+    unmount();
   });
 });

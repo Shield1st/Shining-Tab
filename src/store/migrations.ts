@@ -362,6 +362,7 @@ const VALID_ITEM_TYPES = new Set([
   'weather',
   'search',
   'calendar',
+  'time-progress',
   'shortcut',
   'folder',
 ]);

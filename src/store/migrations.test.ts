@@ -694,4 +694,36 @@ describe('migrateLayoutState', () => {
       ],
     });
   });
+
+  it('preserves time-progress widget items and their variant through allowlist sanitization', () => {
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'tp-1',
+              x: 0,
+              y: 2,
+              w: 4,
+              h: 2,
+              type: 'time-progress',
+              data: { variant: 'wide', extra: 'strip-me' },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      5,
+    );
+
+    const page = (migrated.pages as Record<string, unknown>[][])[0];
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({
+      i: 'tp-1',
+      type: 'time-progress',
+      w: 4,
+      h: 2,
+      data: { variant: 'wide' },
+    });
+  });
 });

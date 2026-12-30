@@ -279,6 +279,55 @@ export function getSiteHostname(url: string): string {
 }
 
 /**
+ * Collect normalized URLs of shortcuts currently inside a specific destination
+ * (`page:<index>` top-level grid shortcuts, or `folder:<id>` nested folder items).
+ */
+export function collectDestinationShortcutUrls(
+  pages: readonly (readonly LayoutItem[])[],
+  destination: string,
+): Set<string> {
+  const urls = new Set<string>();
+
+  if (destination.startsWith('folder:')) {
+    const folderId = destination.slice('folder:'.length);
+    if (!folderId) return urls;
+
+    for (const page of pages) {
+      const folder = page.find((item) => item.type === 'folder' && item.i === folderId);
+      if (folder && Array.isArray(folder.data?.items)) {
+        for (const folderItem of folder.data.items) {
+          const normalized = normalizeSiteUrlForDedup(folderItem.url);
+          if (normalized) {
+            urls.add(normalized);
+          }
+        }
+        break;
+      }
+    }
+    return urls;
+  }
+
+  if (destination.startsWith('page:')) {
+    const pageIndex = Number.parseInt(destination.slice('page:'.length), 10);
+    if (!Number.isFinite(pageIndex) || pageIndex < 0 || pageIndex >= pages.length) {
+      return urls;
+    }
+
+    for (const item of pages[pageIndex]) {
+      if (item.type === 'shortcut') {
+        const normalized = normalizeSiteUrlForDedup(item.data?.url);
+        if (normalized) {
+          urls.add(normalized);
+        }
+      }
+    }
+    return urls;
+  }
+
+  return urls;
+}
+
+/**
  * Collect normalized URLs of all existing shortcuts across every page and nested folder.
  */
 export function collectExistingShortcutUrls(pages: readonly (readonly LayoutItem[])[]): Set<string> {

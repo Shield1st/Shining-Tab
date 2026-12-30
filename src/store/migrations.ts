@@ -278,6 +278,9 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  todo: { w: 2, h: 2 },
+  note: { w: 2, h: 2 },
+  pomodoro: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -361,6 +364,9 @@ const VALID_ITEM_TYPES = new Set([
   'weather',
   'search',
   'calendar',
+  'todo',
+  'note',
+  'pomodoro',
   'shortcut',
   'folder',
 ]);

@@ -167,7 +167,7 @@ function ZenHeroClockContent() {
       {showSubtitle && (
         <div
           data-testid="zen-hero-focus-subtitle"
-          className="pointer-events-none mt-5 flex max-w-[min(520px,84vw)] items-center justify-center gap-2 rounded-full border border-white/25 bg-black/20 px-4 py-1.5 backdrop-blur-md"
+          className="pointer-events-none mt-5 flex max-w-[min(520px,84vw)] items-center justify-center gap-2 rounded-full border border-black/15 bg-white/65 px-4 py-1.5 backdrop-blur-md dark:border-white/25 dark:bg-black/25"
           style={{
             fontSize: 'clamp(0.875rem, 1.35vw, 1.05rem)',
             color: 'var(--fg)',

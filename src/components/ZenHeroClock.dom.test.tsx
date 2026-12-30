@@ -234,6 +234,11 @@ describe('ZenHeroClock', () => {
     });
     const dailySubtitle = screen.getByTestId('zen-hero-focus-subtitle');
     expect(dailySubtitle.className).toContain('pointer-events-none');
+    expect(dailySubtitle.className).toContain('bg-white/65');
+    expect(dailySubtitle.className).toContain('border-black/15');
+    expect(dailySubtitle.className).toContain('dark:bg-black/25');
+    expect(dailySubtitle.className).toContain('dark:border-white/25');
+    expect(dailySubtitle.className).not.toContain('bg-black/20');
     expect(screen.getByTestId('zen-hero-daily-focus').textContent).toBe('整理季度复盘文档');
 
     // Starting Pomodoro shows countdown + focus label (inherited from dailyFocus)

@@ -283,4 +283,47 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isEditMode).toBe(false);
   });
+
+  it('dismisses WallpaperControls overflow menu in Zen mode on first Escape without exiting Zen mode, then exits on second Escape', () => {
+    resetStore({
+      isZenMode: true,
+      wallpaper: {
+        ...initialLayoutState.wallpaper,
+        source: 'bing',
+      },
+    });
+    useWallpaperRuntime.setState({
+      current: {
+        id: 'bing:20261229',
+        origin: 'bing',
+        sourceKey: 'bing:zh-cn',
+        title: '静谧山湖',
+        addedAt: 1,
+        lastShownAt: 1,
+        favorite: false,
+        banned: false,
+        hasBlob: true,
+        avgColor: '#334455',
+      },
+      status: 'ready',
+      error: null,
+      busy: false,
+      canGoBack: true,
+    });
+
+    render(<App />);
+
+    fireEvent.click(screen.getByTitle('更多'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // 1st Escape: closes only the wallpaper overflow menu
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // 2nd Escape: exits Pure Wallpaper mode
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+  });
 });

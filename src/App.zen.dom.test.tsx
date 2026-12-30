@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WIDGET_SETTINGS,
   useLayoutStore,
 } from './store/layoutStore';
 import { useWallpaperRuntime } from './wallpaper/runtime';
+import {
+  ZEN_CHROME_IDLE_MS,
+  resetZenChromeVisibilityForTests,
+} from './hooks/useZenChromeVisibility';
 
 vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -111,6 +115,7 @@ function resetStores() {
 describe('App Zen mode UI branch', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetZenChromeVisibilityForTests();
     if (typeof window.matchMedia !== 'function') {
       Object.defineProperty(window, 'matchMedia', {
         writable: true,
@@ -138,10 +143,13 @@ describe('App Zen mode UI branch', () => {
 
   afterEach(() => {
     cleanup();
+    resetZenChromeVisibilityForTests();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('toggles zen-mode-trigger aria-pressed, keeps active pomodoro pill visible with focus label, mounts ZenHeroClock, and makes workspace-grid-layer inert', () => {
+  it('toggles zen-mode-trigger, hides pomodoro-toolbar-pill in Zen mode while keeping ZenHeroClock subtitle, wakes on pointer activity with 2.5s idle fade, and restores pill on exit', () => {
+    vi.useFakeTimers();
     render(<App />);
 
     // Initial non-Zen state
@@ -174,8 +182,10 @@ describe('App Zen mode UI branch', () => {
 
     const exitTrigger = screen.getByTestId('zen-mode-trigger');
     expect(exitTrigger.getAttribute('aria-pressed')).toBe('true');
-    expect(exitTrigger.getAttribute('title')).toBe('退出纯净壁纸');
-    expect(exitTrigger.className).toContain('opacity-0');
+    expect(exitTrigger.getAttribute('title')).toBe('退出纯净壁纸（按 Esc）');
+    expect(exitTrigger.getAttribute('aria-label')).toBe('退出纯净壁纸');
+    // Entry reveal keeps exit button visible initially
+    expect(exitTrigger.className).toContain('opacity-100');
     expect(exitTrigger.className).toContain('hover:opacity-100');
     expect(exitTrigger.className).toContain('focus-visible:opacity-100');
     expect(exitTrigger.className).not.toContain('pointer-events-none');
@@ -183,15 +193,34 @@ describe('App Zen mode UI branch', () => {
     expect(screen.queryByTestId('productivity-trigger')).toBeNull();
     expect(screen.queryByTestId('edit-layout-trigger')).toBeNull();
     expect(screen.queryByTestId('settings-trigger')).toBeNull();
-    // Active Pomodoro pill stays mounted in pure wallpaper mode
-    const zenPill = screen.getByTestId('pomodoro-toolbar-pill');
-    expect(zenPill).toBeTruthy();
-    expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('专注完成今日目标');
+    // Pomodoro toolbar pill is hidden during Pure Wallpaper mode; ZenHeroClock displays it instead
+    expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
     expect(screen.queryByTestId('focus-glance-bar')).toBeNull();
     expect(screen.getByTestId('zen-hero-clock')).toBeTruthy();
+    expect(screen.getByTestId('zen-hero-focus-subtitle').textContent).toContain('专注完成今日目标');
 
-    // Clicking the Pomodoro pill opens ProductivityDrawer without exiting pure wallpaper mode
-    fireEvent.click(zenPill);
+    // Fades to opacity-0 after 2.5s of pointer inactivity
+    act(() => {
+      vi.advanceTimersByTime(ZEN_CHROME_IDLE_MS);
+    });
+    expect(exitTrigger.className).toContain('opacity-0');
+
+    // Viewport pointer movement wakes the exit button
+    act(() => {
+      fireEvent.pointerMove(window);
+    });
+    expect(exitTrigger.className).toContain('opacity-100');
+
+    // Hovering pins the exit button past the idle timeout
+    fireEvent.pointerEnter(exitTrigger);
+    act(() => {
+      vi.advanceTimersByTime(ZEN_CHROME_IDLE_MS * 2);
+    });
+    expect(exitTrigger.className).toContain('opacity-100');
+    fireEvent.pointerLeave(exitTrigger);
+
+    // Alt+P still opens ProductivityDrawer without exiting pure wallpaper mode
+    fireEvent.keyDown(window, { key: 'p', altKey: true });
     expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 
@@ -200,7 +229,7 @@ describe('App Zen mode UI branch', () => {
     expect(gridLayer.className).toContain('opacity-0');
     expect(gridLayer.className).toContain('pointer-events-none');
 
-    // Exit pure wallpaper mode
+    // Exit pure wallpaper mode restores pomodoro-toolbar-pill
     fireEvent.click(exitTrigger);
 
     const restoredTrigger = screen.getByTestId('zen-mode-trigger');
@@ -219,7 +248,7 @@ describe('App Zen mode UI branch', () => {
     expect(gridLayer.className).not.toContain('opacity-0');
   });
 
-  it('keeps pomodoro-toolbar-pill hidden in pure wallpaper mode when pomodoro is idle and prefers explicit focusLabel', () => {
+  it('keeps pomodoro-toolbar-pill hidden in pure wallpaper mode for idle and paused timers, and restores explicit focusLabel on exit', () => {
     useLayoutStore.setState((state) => ({
       isZenMode: true,
       productivity: {
@@ -249,6 +278,15 @@ describe('App Zen mode UI branch', () => {
     }));
     rerender(<App />);
 
+    // Still hidden in Zen mode; ZenHeroClock shows paused timer + explicit focusLabel
+    expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
+    expect(screen.getByTestId('zen-hero-pomodoro-countdown').textContent).toContain('已暂停');
+    expect(screen.getByTestId('zen-hero-focus-label').textContent).toBe('深度代码评审');
+
+    // Exiting Zen mode restores paused pomodoro-toolbar-pill
+    act(() => {
+      useLayoutStore.getState().setZenMode(false);
+    });
     const pausedPill = screen.getByTestId('pomodoro-toolbar-pill');
     expect(pausedPill.getAttribute('data-status')).toBe('paused');
     expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('深度代码评审');

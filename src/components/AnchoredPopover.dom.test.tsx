@@ -114,6 +114,24 @@ describe('computeAnchoredPosition', () => {
     );
     expect(pos.top).toBe(720 - 6 - 180);
   });
+
+  it('centers horizontally for bottom-center and top-center placements and clamps near edges', () => {
+    const centeredBelow = computeAnchoredPosition(
+      { top: 24, bottom: 64, left: 440, right: 840, width: 400, height: 40 },
+      { width: 308, height: 340 },
+      viewport,
+      { placement: 'bottom-center', offset: 12, viewportPadding: 12 },
+    );
+    expect(centeredBelow).toEqual({ top: 76, left: 486 });
+
+    const centeredAboveClamped = computeAnchoredPosition(
+      { top: 720, bottom: 760, left: 10, right: 110, width: 100, height: 40 },
+      { width: 308, height: 340 },
+      viewport,
+      { placement: 'top-center', offset: 12, viewportPadding: 12 },
+    );
+    expect(centeredAboveClamped).toEqual({ top: 368, left: 12 });
+  });
 });
 
 describe('AnchoredPopover', () => {

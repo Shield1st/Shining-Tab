@@ -67,6 +67,7 @@ import {
 } from '../utils/localSearch';
 import { evaluateSafeMath } from '../utils/safeMath';
 import { useOverlayEscape } from '../utils/overlayGuard';
+import { normalizeShortcutUrl, openExternalUrl } from '../utils/safeUrl';
 
 interface CalculatorItem {
   kind: 'calculator';
@@ -439,10 +440,9 @@ export function CommandPalette() {
 
   const openUrl = useCallback(
     (url: string, forceNewTab: boolean) => {
-      const normalized = normalizeUrl(url);
+      const normalized = normalizeShortcutUrl(url);
       if (!normalized) return;
-      const target = forceNewTab || general.openInNewTab ? '_blank' : '_self';
-      window.open(normalized, target);
+      openExternalUrl(normalized, forceNewTab || general.openInNewTab);
     },
     [general.openInNewTab],
   );

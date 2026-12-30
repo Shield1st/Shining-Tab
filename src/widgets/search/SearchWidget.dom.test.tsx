@@ -93,6 +93,7 @@ describe('SearchWidget and EngineMenu', () => {
     expect(openSpy).toHaveBeenCalledWith(
       'https://duckduckgo.com/?q=%E5%A4%A9%E6%B0%94',
       '_blank',
+      'noopener,noreferrer',
     );
   });
 
@@ -139,6 +140,7 @@ describe('SearchWidget and EngineMenu', () => {
     expect(openSpy).toHaveBeenCalledWith(
       `https://duckduckgo.com/?q=${encodeURIComponent(SUGGESTIONS[2])}`,
       '_blank',
+      'noopener,noreferrer',
     );
   });
 
@@ -255,7 +257,11 @@ describe('SearchWidget and EngineMenu', () => {
     expect(bingBadge.className).toContain('backdrop-blur-md');
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(openSpy).toHaveBeenCalledWith('https://www.bing.com/search?q=hello%20world', '_blank');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://www.bing.com/search?q=hello%20world',
+      '_blank',
+      'noopener,noreferrer',
+    );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
 
     // Custom engine prefix gh shows GitHub badge and submits formatted template URL
@@ -264,7 +270,11 @@ describe('SearchWidget and EngineMenu', () => {
     expect(screen.getByTestId('search-prefix-badge').textContent).toContain('GitHub');
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(openSpy).toHaveBeenCalledWith('https://github.com/search?q=react', '_blank');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://github.com/search?q=react',
+      '_blank',
+      'noopener,noreferrer',
+    );
     expect(useLayoutStore.getState().general.searchEngine).toBe('google');
 
     // Prefix without query disables submit and does not open a URL

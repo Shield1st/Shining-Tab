@@ -11,6 +11,7 @@ import {
   preloadFirstValidShortcutIcon,
   resolveShortcutBg,
 } from '../utils/shortcutHelpers';
+import { sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 
 interface ShortcutIconProps {
   title?: string;
@@ -56,7 +57,8 @@ export function ShortcutIcon({
   showEmptyPlaceholder = false,
 }: ShortcutIconProps) {
   const displayTitle = title?.trim() || url?.trim() || '';
-  const lookupKey = `${iconMode}|${base64Icon ?? ''}|${iconUrl ?? ''}|${url ?? ''}`;
+  const safeBase64Icon = useMemo(() => sanitizeRasterIconDataUrl(base64Icon), [base64Icon]);
+  const lookupKey = `${iconMode}|${safeBase64Icon ?? ''}|${iconUrl ?? ''}|${url ?? ''}`;
   const [brokenStoredIconKey, setBrokenStoredIconKey] = useState<string | null>(null);
   const [resolvedRemoteIcon, setResolvedRemoteIcon] = useState<{ key: string; src: string | null }>({
     key: '',
@@ -78,7 +80,7 @@ export function ShortcutIcon({
     if (
       iconMode !== 'auto' ||
       !remoteCandidates.length ||
-      (Boolean(base64Icon) && !isStoredIconBroken)
+      (Boolean(safeBase64Icon) && !isStoredIconBroken)
     ) {
       return () => {
         cancelled = true;
@@ -94,7 +96,7 @@ export function ShortcutIcon({
     return () => {
       cancelled = true;
     };
-  }, [base64Icon, iconMode, isStoredIconBroken, lookupKey, remoteCandidates]);
+  }, [safeBase64Icon, iconMode, isStoredIconBroken, lookupKey, remoteCandidates]);
 
   if (iconMode === 'text') {
     const badgeText = getShortcutBadgeText(iconText, displayTitle || '?');
@@ -163,10 +165,10 @@ export function ShortcutIcon({
   }
 
   const shouldUseStoredIcon =
-    (iconMode === 'auto' || iconMode === 'manual') && Boolean(base64Icon) && !isStoredIconBroken;
+    (iconMode === 'auto' || iconMode === 'manual') && Boolean(safeBase64Icon) && !isStoredIconBroken;
   const remoteIcon =
     iconMode === 'auto' && resolvedRemoteIcon.key === lookupKey ? resolvedRemoteIcon.src : null;
-  const resolvedIcon = shouldUseStoredIcon ? base64Icon ?? null : remoteIcon;
+  const resolvedIcon = shouldUseStoredIcon ? safeBase64Icon : remoteIcon;
 
   if (showEmptyPlaceholder && !resolvedIcon && !displayTitle) {
     return (

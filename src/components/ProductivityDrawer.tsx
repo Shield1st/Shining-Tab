@@ -20,6 +20,7 @@ import {
   PRODUCTIVITY_TAB_KEY,
   type ProductivityTab,
 } from './productivityNavigation';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 const TABS: { id: ProductivityTab; name: string }[] = [
   { id: 'todo', name: '待办' },
@@ -473,14 +474,9 @@ export function ProductivityDrawer() {
     return () => window.removeEventListener(PRODUCTIVITY_TAB_EVENT, onTab);
   }, []);
 
-  useEffect(() => {
-    if (!isProductivityOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setProductivityOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isProductivityOpen, setProductivityOpen]);
+  useOverlayEscape('productivity-drawer', isProductivityOpen, () => {
+    setProductivityOpen(false);
+  });
 
   const selectTab = (next: ProductivityTab) => {
     setTab(next);

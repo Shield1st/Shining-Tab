@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutStore } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
+import { DeletePageDialog } from './DeletePageDialog';
+
+const initialLayoutState = useLayoutStore.getState();
+
+function resetStores() {
+  useToastStore.getState().toasts.forEach((item) => useToastStore.getState().remove(item.id));
+  useToastStore.setState({ toasts: [] });
+  useLayoutStore.setState(
+    {
+      ...initialLayoutState,
+      hasHydrated: true,
+      isDeletePageDialogOpen: false,
+      currentPage: 1,
+      pages: [
+        [{ i: 'clock-1', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true }],
+        [{ i: 'shortcut-p2', x: 1, y: 1, w: 1, h: 1, type: 'shortcut', data: { title: 'P2' } }],
+        [{ i: 'shortcut-p3', x: 2, y: 1, w: 1, h: 1, type: 'shortcut', data: { title: 'P3' } }],
+      ],
+    },
+    true,
+  );
+  localStorage.clear();
+}
+
+describe('DeletePageDialog', () => {
+  beforeEach(() => {
+    resetStores();
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetStores();
+    vi.restoreAllMocks();
+  });
+
+  it('renders nothing when closed', () => {
+    render(<DeletePageDialog />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('renders confirmation prompt, warnings, and action buttons when open', () => {
+    useLayoutStore.setState({ isDeletePageDialogOpen: true });
+
+    render(<DeletePageDialog />);
+
+    const dialog = screen.getByRole('dialog', { name: '删除页面' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(screen.getByText('删除此页面后，该页面上的所有组件都将被永久删除。')).toBeTruthy();
+    expect(screen.getByText('此操作无法撤销。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '删除' })).toBeTruthy();
+  });
+
+  it('closes without deleting the page when cancelled via 取消 button, header close button, or backdrop', () => {
+    useLayoutStore.setState({ isDeletePageDialogOpen: true, currentPage: 1 });
+
+    const { container, rerender } = render(<DeletePageDialog />);
+
+    // 1. Cancel button
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(useLayoutStore.getState().isDeletePageDialogOpen).toBe(false);
+    expect(useLayoutStore.getState().pages).toHaveLength(3);
+
+    // 2. Header close (X) button
+    useLayoutStore.setState({ isDeletePageDialogOpen: true });
+    rerender(<DeletePageDialog />);
+    const closeButton = container.querySelector('h3')?.parentElement?.querySelector('button');
+    expect(closeButton).not.toBeNull();
+    fireEvent.click(closeButton!);
+    expect(useLayoutStore.getState().isDeletePageDialogOpen).toBe(false);
+    expect(useLayoutStore.getState().pages).toHaveLength(3);
+
+    // 3. Backdrop click
+    useLayoutStore.setState({ isDeletePageDialogOpen: true });
+    rerender(<DeletePageDialog />);
+    const backdrop = container.firstElementChild as HTMLElement;
+    fireEvent.click(backdrop);
+    expect(useLayoutStore.getState().isDeletePageDialogOpen).toBe(false);
+    expect(useLayoutStore.getState().pages).toHaveLength(3);
+  });
+
+  it('deletes the active non-first page and closes the dialog on confirm', () => {
+    useLayoutStore.setState({ isDeletePageDialogOpen: true, currentPage: 1 });
+
+    render(<DeletePageDialog />);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    const state = useLayoutStore.getState();
+    expect(state.isDeletePageDialogOpen).toBe(false);
+    expect(state.pages).toHaveLength(2);
+    expect(state.pages[1][0].i).toBe('shortcut-p3');
+    expect(state.currentPage).toBe(1);
+  });
+
+  it('does not delete page 0 when confirm is clicked on the first page', () => {
+    useLayoutStore.setState({ isDeletePageDialogOpen: true, currentPage: 0 });
+
+    render(<DeletePageDialog />);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    const state = useLayoutStore.getState();
+    expect(state.pages).toHaveLength(3);
+    expect(state.pages[0][0].i).toBe('clock-1');
+    expect(state.currentPage).toBe(0);
+  });
+});

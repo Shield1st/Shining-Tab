@@ -20,6 +20,7 @@ import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
+import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
 
 const MERGE_ZONE_PADDING = 18
 const MERGE_ZONE_STICKY_PADDING = 30
@@ -270,6 +271,8 @@ export function GridWrapper() {
     const handleWheel = (event: WheelEvent) => {
       if (isEditMode) return
       if (isScrolling) return
+      if (hasBlockingOverlay()) return
+      if (isEventInsideScrollableAncestor(event.target)) return
 
       const delta = event.deltaY
       const threshold = 50

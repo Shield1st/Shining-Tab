@@ -2,9 +2,10 @@ import { X, Pin, LayoutTemplate } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
-import { forwardRef, useRef, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 interface WidgetContainerProps {
   id: string;
@@ -29,12 +30,32 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     const togglePinned = useLayoutStore((state) => state.togglePinned);
     const changeVariant = useLayoutStore((state) => state.changeVariant);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const appearanceRef = useRef<HTMLDivElement>(null);
     const currentVariant = useLayoutStore(
       (state) => state.pages.flat().find((item) => item.i === id)?.data?.variant ?? 'default',
     );
     const [appearanceOpen, setAppearanceOpen] = useState(false);
+    if (!isEditMode && appearanceOpen) {
+      setAppearanceOpen(false);
+    }
+    const isAppearanceMenuOpen = isEditMode && appearanceOpen;
     const variants = type ? WIDGET_VARIANTS[type as keyof typeof WIDGET_VARIANTS] : undefined;
     const compact = type === 'shortcut' || type === 'folder';
+
+    useOverlayEscape('widget-appearance-popover', isAppearanceMenuOpen, () => {
+      setAppearanceOpen(false);
+    });
+
+    useEffect(() => {
+      if (!isAppearanceMenuOpen) return;
+      const handleOutsideMouseDown = (event: MouseEvent) => {
+        if (appearanceRef.current && !appearanceRef.current.contains(event.target as Node)) {
+          setAppearanceOpen(false);
+        }
+      };
+      document.addEventListener('mousedown', handleOutsideMouseDown);
+      return () => document.removeEventListener('mousedown', handleOutsideMouseDown);
+    }, [isAppearanceMenuOpen]);
 
     const handlePointerDown = () => {
       if (isEditMode) return;
@@ -121,7 +142,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             >
               {/* Appearance Button (DESIGN §13.7): same list as the context menu */}
               {variants && (
-                <div className="relative">
+                <div ref={appearanceRef} className="relative">
                   <motion.button
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
@@ -137,7 +158,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                   >
                     <LayoutTemplate size={10} strokeWidth={2.5} />
                   </motion.button>
-                  {appearanceOpen && (
+                  {isAppearanceMenuOpen && (
                     <div
                       data-testid="widget-appearance-menu"
                       className="no-drag absolute right-0 top-full z-[70] mt-1 w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"

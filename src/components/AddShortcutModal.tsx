@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { X } from 'lucide-react';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedText } from '../utils/fetchResilience';
 import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
+import { useOverlayEscape } from '../utils/overlayGuard';
 import { ShortcutIcon } from './ShortcutIcon';
 
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
@@ -37,11 +38,11 @@ export function AddShortcutModal() {
   const fetchControllerRef = useRef<AbortController | null>(null);
   const fetchTokenRef = useRef(0);
 
-  const cancelActiveFetch = () => {
+  const cancelActiveFetch = useCallback(() => {
     fetchTokenRef.current += 1;
     fetchControllerRef.current?.abort();
     fetchControllerRef.current = null;
-  };
+  }, []);
 
   const startFetchRequest = () => {
     cancelActiveFetch();
@@ -55,13 +56,13 @@ export function AddShortcutModal() {
     if (!isAddShortcutOpen) {
       cancelActiveFetch();
     }
-  }, [isAddShortcutOpen]);
+  }, [isAddShortcutOpen, cancelActiveFetch]);
 
   useEffect(
     () => () => {
       cancelActiveFetch();
     },
-    [],
+    [cancelActiveFetch],
   );
 
   useEffect(() => {
@@ -120,16 +121,27 @@ export function AddShortcutModal() {
     };
   }, [editingFolderShortcut, editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     cancelActiveFetch();
-    toggleAddShortcut();
+    if (useLayoutStore.getState().isAddShortcutOpen) {
+      toggleAddShortcut();
+    }
     setEditingWidgetId(null);
     setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
     setPendingFetchUrl(null);
     setIsFetching(false);
-  };
+  }, [
+    cancelActiveFetch,
+    toggleAddShortcut,
+    setEditingWidgetId,
+    setEditingFolderShortcut,
+    setPendingAddPosition,
+    setPendingShortcutData,
+  ]);
+
+  useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);
 
   const normalizeUrl = (url: string) => {
     if (!url) return '';

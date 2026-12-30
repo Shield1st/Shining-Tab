@@ -12,6 +12,7 @@ import clsx from 'clsx'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
+import { markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
 
 function getOriginMotion(originElement: HTMLElement | null) {
   if (!originElement || typeof window === 'undefined') {
@@ -328,20 +329,9 @@ export function ShortcutFolderPanel() {
     }
   }, [folderItem, openFolderId, setOpenFolderId])
 
-  useEffect(() => {
-    if (!openFolderId) return
-    const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpenFolderId(null)
-      }
-    }
-
-    document.addEventListener('keydown', handleEscape)
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [openFolderId, setOpenFolderId])
+  useOverlayEscape('shortcut-folder-panel', Boolean(openFolderId), () => {
+    setOpenFolderId(null)
+  })
 
   useEffect(
     () => () => {
@@ -374,6 +364,14 @@ export function ShortcutFolderPanel() {
   }
 
   const handleTitleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229 ||
+      event.nativeEvent.keyCode === 229
+    ) {
+      return
+    }
+
     if (event.key === 'Enter') {
       event.preventDefault()
       commitTitle(event.currentTarget.value)
@@ -382,6 +380,8 @@ export function ShortcutFolderPanel() {
 
     if (event.key === 'Escape') {
       event.preventDefault()
+      event.stopPropagation()
+      markEscapeEventHandled(event.nativeEvent)
       skipNextTitleCommitRef.current = true
       event.currentTarget.value = folderItem?.data?.title ?? ''
       event.currentTarget.blur()

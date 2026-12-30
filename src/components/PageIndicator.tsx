@@ -195,8 +195,13 @@ export function PageIndicator() {
         {/* Subtle Page Counter - only show if more than 1 page */}
         {totalPages > 1 && (
           <div
+            data-testid="page-counter"
+            style={{
+              color: 'var(--fg-muted)',
+              textShadow: 'var(--text-halo)',
+            }}
             className={clsx(
-              'text-center text-xs font-medium text-zinc-500 dark:text-white/50',
+              'text-center text-xs font-medium',
               position === 'top' ? 'mt-1' : 'mt-1.5',
             )}
           >

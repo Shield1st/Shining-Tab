@@ -381,7 +381,7 @@ export function AddShortcutModal() {
       try {
         fallbackTitle = new URL(finalUrl).hostname.replace(/^www\./, '');
       } catch {
-        fallbackTitle = 'New Site';
+        fallbackTitle = '新快捷方式';
       }
     }
 
@@ -688,6 +688,7 @@ export function AddShortcutModal() {
           <button
             type="button"
             onClick={handleClose}
+            title="关闭"
             aria-label="关闭"
             className="rounded-full p-1 text-zinc-500 transition-colors hover:bg-black/5 dark:text-zinc-400 dark:hover:bg-white/10"
           >

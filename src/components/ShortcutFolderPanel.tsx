@@ -706,8 +706,9 @@ export function ShortcutFolderPanel() {
                 <button
                   type="button"
                   onClick={() => setOpenFolderId(null)}
-                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-200"
                   title="关闭文件夹"
+                  aria-label="关闭文件夹"
                 >
                   <X size={18} />
                 </button>

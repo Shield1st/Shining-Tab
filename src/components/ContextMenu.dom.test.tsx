@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { ContextMenu } from './ContextMenu';
 import { ContextMenuHost } from './ContextMenuHost';
@@ -29,6 +30,8 @@ function setViewport(width: number, height: number) {
 }
 
 function resetStores() {
+  useToastStore.getState().toasts.forEach((item) => useToastStore.getState().remove(item.id));
+  useToastStore.setState({ toasts: [] });
   useLayoutStore.setState(
     {
       ...initialLayoutState,
@@ -85,6 +88,8 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
 
   afterEach(() => {
     cleanup();
+    useToastStore.getState().toasts.forEach((item) => useToastStore.getState().remove(item.id));
+    useToastStore.setState({ toasts: [] });
     vi.restoreAllMocks();
   });
 
@@ -292,5 +297,91 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
       );
     });
     expect(screen.queryByTestId('context-menu')).toBeNull();
+  });
+
+  it('dismisses on outside click and clears contextMenuTarget and pendingAddPosition', () => {
+    const onClose = vi.fn();
+    useLayoutStore.setState({
+      contextMenuTarget: { type: 'layout-item', itemId: 'weather-1' },
+      pendingAddPosition: { x: 2, y: 2 },
+    });
+
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+
+    // Clicking inside the menu container itself does not trigger outside-click dismissal
+    fireEvent.click(screen.getByTestId('context-menu'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Clicking outside the menu dismisses it and clears target/pending state
+    fireEvent.click(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().contextMenuTarget).toBeNull();
+    expect(useLayoutStore.getState().pendingAddPosition).toBeNull();
+  });
+
+  it('renders shortcut and folder target menu items and invokes click callbacks', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'shortcut-1',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: 'Docs', url: 'https://docs.example.com' },
+          },
+          {
+            i: 'folder-1',
+            x: 2,
+            y: 0,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '工作',
+              items: [
+                { id: 'f-1', title: 'A', url: 'https://a.example.com' },
+                { id: 'f-2', title: 'B', url: 'https://b.example.com' },
+              ],
+            },
+          },
+        ],
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'shortcut-1' },
+    });
+
+    const onClose = vi.fn();
+    const { rerender } = render(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+
+    // Open shortcut
+    fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
+    expect(openSpy).toHaveBeenCalledWith('https://docs.example.com', '_blank');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Edit shortcut
+    useLayoutStore.setState({ contextMenuTarget: { type: 'layout-item', itemId: 'shortcut-1' } });
+    rerender(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑' }));
+    expect(useLayoutStore.getState().editingWidgetId).toBe('shortcut-1');
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    // Open folder
+    useLayoutStore.setState({ contextMenuTarget: { type: 'layout-item', itemId: 'folder-1' } });
+    rerender(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '打开文件夹' }));
+    expect(useLayoutStore.getState().openFolderId).toBe('folder-1');
+    expect(onClose).toHaveBeenCalledTimes(3);
+
+    // Delete shortcut triggers removal + undo toast
+    useLayoutStore.setState({ contextMenuTarget: { type: 'layout-item', itemId: 'shortcut-1' } });
+    rerender(<ContextMenu position={{ x: 160, y: 160 }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除' }));
+    expect(useLayoutStore.getState().pages[0].some((item) => item.i === 'shortcut-1')).toBe(false);
+    expect(useToastStore.getState().toasts.some((item) => item.actionLabel === '撤销')).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(4);
   });
 });

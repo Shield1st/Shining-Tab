@@ -870,6 +870,86 @@ describe('selective overwrite and rollback snapshot', () => {
     expect(restored.state.general.customSearchEngines).toEqual(customEngines);
   });
 
+  it('preserves pageMeta across full and selective layout restores and pads overflow pages in merge mode', async () => {
+    engineMocks.exportForBackup.mockResolvedValue({ local: [], favorites: [] });
+
+    const pageMeta = [
+      { name: '主页', icon: { type: 'lucide' as const, name: 'home' as const } },
+      { name: '工作', icon: { type: 'lucide' as const, name: 'briefcase' as const } },
+    ];
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [
+            [{ i: 'sc-1', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Home', url: 'https://home.test' } }],
+            [{ i: 'sc-2', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Work', url: 'https://work.test' } }],
+          ],
+          pageMeta,
+          appearance: { labelStyle: 'auto', showLabels: true, iconSize: 'md', pageSwitcherPosition: 'top' },
+        },
+        version: 5,
+      }),
+    );
+
+    const exported = await createBackup(() => ({ state: { pages: [[]] }, version: 5 }));
+    const parsed = parseBackup(JSON.stringify(exported));
+
+    // 1. Selective layout-only restore copies pageMeta without overwriting settings
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [[]],
+          pageMeta: [{ name: '旧主页' }],
+          appearance: { labelStyle: 'dark', showLabels: false, iconSize: 'sm', pageSwitcherPosition: 'bottom' },
+        },
+        version: 5,
+      }),
+    );
+    await restoreBackup(parsed, {
+      mode: 'overwrite',
+      scope: { layout: true, settings: false, wallpapers: false },
+      saveSnapshot: false,
+    });
+    const afterLayoutOnly = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(afterLayoutOnly.state.pageMeta).toEqual(pageMeta);
+    expect(afterLayoutOnly.state.appearance.labelStyle).toBe('dark');
+
+    // 2. Merge mode keeps existing pageMeta and pads overflow pages when current page is full
+    const fullPage: LayoutItem[] = [];
+    for (let y = 0; y < GRID_ROWS; y += 1) {
+      for (let x = 0; x < GRID_COLS; x += 1) {
+        fullPage.push({
+          i: `fill-${x}-${y}`,
+          x,
+          y,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: `F${x}${y}`, url: `https://fill-${x}-${y}.test` },
+        });
+      }
+    }
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [fullPage],
+          pageMeta: [{ name: '本地主屏', icon: { type: 'emoji', value: '🏠' } }],
+        },
+        version: 5,
+      }),
+    );
+    await restoreBackup(parsed, { mode: 'merge', saveSnapshot: false });
+    const afterMerge = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(afterMerge.state.pages).toHaveLength(2);
+    expect(afterMerge.state.pageMeta).toEqual([
+      { name: '本地主屏', icon: { type: 'emoji', value: '🏠' } },
+      { name: '' },
+    ]);
+  });
+
   it('preserves custom iconMode, iconText, iconBgColor, and iconEmoji across overwrite, selective, and merge restores', async () => {
     engineMocks.exportForBackup.mockResolvedValue({ local: [], favorites: [] });
 

@@ -1,8 +1,18 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { X, Upload, RefreshCw } from 'lucide-react';
+import { X, Upload, RefreshCw, Search, Plus, Check } from 'lucide-react';
 import clsx from 'clsx';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
+import {
+  CURATED_SITES,
+  CURATED_SITE_FILTER_OPTIONS,
+  collectExistingShortcutUrls,
+  filterCuratedSites,
+  getSiteHostname,
+  normalizeSiteUrlForDedup,
+  type CuratedSite,
+  type CuratedSiteFilterId,
+} from '../data/curatedSites';
 import { FetchAbortError, fetchWithTimeout, readBoundedText } from '../utils/fetchResilience';
 import {
   BADGE_COLOR_PRESETS,
@@ -24,6 +34,17 @@ import { ShortcutIcon } from './ShortcutIcon';
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
 export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
 const INVALID_URL_ERROR_MESSAGE = '请输入有效的 http:// 或 https:// 网址';
+
+type ModalModeTab = 'custom' | 'directory';
+
+const MODAL_MODE_TABS: readonly { id: ModalModeTab; label: string }[] = [
+  { id: 'custom', label: '自定义网址' },
+  { id: 'directory', label: '常用网站' },
+] as const;
+
+function createCuratedShortcutId(siteId: string): string {
+  return `shortcut-${siteId}-${Date.now()}`;
+}
 
 type IconEditorTab = 'auto' | 'text' | 'emoji' | 'manual';
 
@@ -54,6 +75,8 @@ export function AddShortcutModal() {
     setPendingAddPosition,
     pendingShortcutData,
     setPendingShortcutData,
+    pendingShortcutFolderId,
+    setPendingShortcutFolderId,
   } = useLayoutStore();
 
   const [urlInput, setUrlInput] = useState('');
@@ -64,6 +87,9 @@ export function AddShortcutModal() {
   const [iconBgColor, setIconBgColor] = useState('');
   const [iconEmoji, setIconEmoji] = useState('');
   const [destination, setDestination] = useState(() => `page:${currentPage}`);
+  const [modeTab, setModeTab] = useState<ModalModeTab>('custom');
+  const [directoryCategory, setDirectoryCategory] = useState<CuratedSiteFilterId>('all');
+  const [directoryQuery, setDirectoryQuery] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [iconError, setIconError] = useState<string | null>(null);
   const [isFetching, setIsFetching] = useState(false);
@@ -74,7 +100,16 @@ export function AddShortcutModal() {
   const fetchTokenRef = useRef(0);
 
   const isEditing = Boolean(editingWidgetId || editingFolderShortcut);
+  const showModeTabs = !isEditing && !pendingShortcutData;
+  const effectiveModeTab: ModalModeTab = showModeTabs ? modeTab : 'custom';
   const activeTab: IconEditorTab = iconMode === 'letter' ? 'text' : iconMode;
+
+  const existingShortcutUrls = useMemo(() => collectExistingShortcutUrls(pages), [pages]);
+
+  const filteredCuratedSites = useMemo(
+    () => filterCuratedSites(CURATED_SITES, directoryCategory, directoryQuery),
+    [directoryCategory, directoryQuery],
+  );
 
   const folderOptions = useMemo(() => {
     const folders: { id: string; title: string; pageIndex: number }[] = [];
@@ -183,6 +218,17 @@ export function AddShortcutModal() {
         return;
       }
 
+      const storePendingFolderId = useLayoutStore.getState().pendingShortcutFolderId;
+      const hasPendingFolder = Boolean(
+        storePendingFolderId &&
+          storePages.some((page) =>
+            page.some((item) => item.i === storePendingFolderId && item.type === 'folder'),
+          ),
+      );
+      const defaultDestination = hasPendingFolder
+        ? `folder:${storePendingFolderId}`
+        : `page:${storeCurrentPage}`;
+
       if (pendingShortcutData) {
         setUrlInput(pendingShortcutData.url || '');
         setTitleInput(pendingShortcutData.title || '');
@@ -191,7 +237,7 @@ export function AddShortcutModal() {
         setIconText('');
         setIconBgColor('');
         setIconEmoji('');
-        setDestination(`page:${storeCurrentPage}`);
+        setDestination(defaultDestination);
         setPendingFetchUrl(pendingShortcutData.url || null);
         return;
       }
@@ -203,14 +249,23 @@ export function AddShortcutModal() {
       setIconText('');
       setIconBgColor('');
       setIconEmoji('');
-      setDestination(`page:${storeCurrentPage}`);
+      setDestination(defaultDestination);
       setPendingFetchUrl(null);
+      setModeTab('custom');
+      setDirectoryCategory('all');
+      setDirectoryQuery('');
     }, 0);
 
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [editingFolderShortcut, editingWidgetId, isAddShortcutOpen, pendingShortcutData]);
+  }, [
+    editingFolderShortcut,
+    editingWidgetId,
+    isAddShortcutOpen,
+    pendingShortcutData,
+    pendingShortcutFolderId,
+  ]);
 
   const handleClose = useCallback(() => {
     cancelActiveFetch();
@@ -221,10 +276,14 @@ export function AddShortcutModal() {
     setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
+    setPendingShortcutFolderId(null);
     setPendingFetchUrl(null);
     setUrlError(null);
     setIconError(null);
     setIsFetching(false);
+    setModeTab('custom');
+    setDirectoryCategory('all');
+    setDirectoryQuery('');
   }, [
     cancelActiveFetch,
     toggleAddShortcut,
@@ -232,10 +291,50 @@ export function AddShortcutModal() {
     setEditingFolderShortcut,
     setPendingAddPosition,
     setPendingShortcutData,
+    setPendingShortcutFolderId,
   ]);
 
   useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);
 
+  const handleSelectModeTab = (tab: ModalModeTab) => {
+    if (tab === 'directory') {
+      cancelActiveFetch();
+      setIsFetching(false);
+    }
+    setModeTab(tab);
+  };
+
+  const handleAddCuratedSite = (site: CuratedSite) => {
+    const normalized = normalizeSiteUrlForDedup(site.url);
+    if (normalized && existingShortcutUrls.has(normalized)) {
+      return;
+    }
+
+    const size = DEFAULT_ITEM_SIZES.shortcut;
+    const position = pendingAddPosition ?? { x: 0, y: Infinity };
+    const added = addItem(
+      {
+        i: createCuratedShortcutId(site.id),
+        x: position.x,
+        y: position.y,
+        w: size.w,
+        h: size.h,
+        type: 'shortcut',
+        data: {
+          title: site.title,
+          url: site.url,
+          iconMode: 'auto',
+        },
+      },
+      currentPage,
+    );
+
+    if (!added) return;
+
+    if (pendingAddPosition) {
+      setPendingAddPosition(null);
+    }
+  };
   const handleSelectIconTab = (tab: IconEditorTab) => {
     setIconError(null);
     if (tab !== 'auto') {
@@ -571,7 +670,12 @@ export function AddShortcutModal() {
     <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
 
-      <div className="relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/20 bg-white p-5 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900">
+      <div
+        className={clsx(
+          'relative z-10 max-h-[calc(100vh-2rem)] w-full overflow-y-auto rounded-2xl border border-white/20 bg-white p-5 shadow-2xl animate-in zoom-in-95 duration-200 dark:border-zinc-800 dark:bg-zinc-900',
+          effectiveModeTab === 'directory' ? 'max-w-lg' : 'max-w-md',
+        )}
+      >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-base font-semibold text-zinc-800 dark:text-zinc-100">
             {isEditing ? '编辑快捷方式' : '添加网页快捷方式'}
@@ -586,6 +690,179 @@ export function AddShortcutModal() {
           </button>
         </div>
 
+        {showModeTabs && (
+          <div
+            role="tablist"
+            aria-label="添加方式"
+            className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800"
+          >
+            {MODAL_MODE_TABS.map((tab) => {
+              const selected = effectiveModeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onMouseDown={() => {
+                    skipNextUrlBlurFetchRef.current = true;
+                  }}
+                  onClick={() => handleSelectModeTab(tab.id)}
+                  className={clsx(
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition-all',
+                    selected
+                      ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-900 dark:text-[var(--accent)]'
+                      : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {effectiveModeTab === 'directory' ? (
+          <div className="space-y-3">
+            <div className="relative">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+              />
+              <input
+                type="search"
+                aria-label="搜索常用网站"
+                placeholder="搜索常用网站"
+                value={directoryQuery}
+                onChange={(event) => setDirectoryQuery(event.target.value)}
+                className="w-full rounded-xl border border-transparent bg-zinc-100 py-2 pl-9 pr-8 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white focus:ring-2 focus:ring-[var(--accent-soft)] dark:bg-zinc-800 dark:text-zinc-100 dark:focus:bg-zinc-900"
+              />
+              {directoryQuery && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => setDirectoryQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-600 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="网站分类">
+              {CURATED_SITE_FILTER_OPTIONS.map((option) => {
+                const active = directoryCategory === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDirectoryCategory(option.id)}
+                    className={clsx(
+                      'rounded-full px-3 py-1 text-xs font-medium transition-all',
+                      active
+                        ? 'bg-[var(--accent)] text-white shadow-sm'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-zinc-100',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="max-h-[320px] overflow-y-auto pr-0.5">
+              {filteredCuratedSites.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {filteredCuratedSites.map((site) => {
+                    const normalized = normalizeSiteUrlForDedup(site.url);
+                    const isAdded = Boolean(normalized && existingShortcutUrls.has(normalized));
+                    const hostname = getSiteHostname(site.url);
+
+                    return (
+                      <div
+                        key={site.id}
+                        data-curated-site-id={site.id}
+                        className="flex items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-2.5 py-2 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-800/40 dark:hover:border-zinc-700"
+                      >
+                        <ShortcutIcon
+                          title={site.title}
+                          url={site.url}
+                          iconMode="auto"
+                          className="h-8 w-8 border border-zinc-200/80 bg-white p-1 dark:border-zinc-700 dark:bg-zinc-900"
+                          imageClassName="h-full w-full rounded-lg object-contain"
+                          letterClassName="text-sm font-bold"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-100">
+                            {site.title}
+                          </div>
+                          <div className="truncate text-[11px] text-zinc-400 dark:text-zinc-500">
+                            {hostname}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isAdded}
+                          onClick={() => handleAddCuratedSite(site)}
+                          className={clsx(
+                            'inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors',
+                            isAdded
+                              ? 'cursor-not-allowed bg-zinc-200/80 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500'
+                              : 'bg-[var(--accent)] text-white hover:brightness-110',
+                          )}
+                        >
+                          {isAdded ? (
+                            <>
+                              <Check size={12} />
+                              <span>已添加</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus size={12} />
+                              <span>添加</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 py-8 text-center dark:border-zinc-800">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    未找到匹配的常用网站
+                  </p>
+                  {(directoryCategory !== 'all' || directoryQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDirectoryCategory('all');
+                        setDirectoryQuery('');
+                      }}
+                      className="mt-2 text-xs font-medium text-[var(--accent)] hover:underline"
+                    >
+                      重置筛选
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                点击“添加”可连续加入当前页
+              </span>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="rounded-xl bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleAddShortcut} className="space-y-3.5">
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -935,6 +1212,7 @@ export function AddShortcutModal() {
             {isEditing ? '保存修改' : '确认添加'}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

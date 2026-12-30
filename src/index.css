@@ -107,12 +107,20 @@ html[data-tone="light"] {
   --fg: #ffffff;
   --fg-muted: rgba(255, 255, 255, 0.78);
   --text-halo: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 6px rgba(0, 0, 0, 0.35), 0 0 14px rgba(0, 0, 0, 0.2);
+  --flip-card-bg: rgba(15, 18, 28, 0.52);
+  --flip-card-bg-lower: rgba(10, 12, 20, 0.6);
+  --flip-card-border: rgba(255, 255, 255, 0.16);
+  --flip-card-hinge: rgba(0, 0, 0, 0.48);
 }
 
 html[data-tone="dark"] {
   --fg: #18181b;
   --fg-muted: rgba(24, 24, 27, 0.7);
   --text-halo: 0 0 2px rgba(255, 255, 255, 0.9), 0 0 8px rgba(255, 255, 255, 0.7), 0 0 16px rgba(255, 255, 255, 0.4);
+  --flip-card-bg: rgba(255, 255, 255, 0.72);
+  --flip-card-bg-lower: rgba(244, 244, 248, 0.82);
+  --flip-card-border: rgba(24, 24, 27, 0.12);
+  --flip-card-hinge: rgba(24, 24, 27, 0.14);
 }
 
 .shining-label {
@@ -149,6 +157,113 @@ html[data-label-pill="true"] .shining-label {
 
 .wallpaper-fade-in {
   animation: wallpaper-fade-in 300ms ease-out both;
+}
+
+/* Split-flap flip clock cards (pure CSS 3D, tone-adaptive, reduced-motion safe) */
+.flip-card {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.flip-card-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  border-style: solid;
+  border-width: 1px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-card-half-upper {
+  top: 0;
+  border-bottom-width: 0;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.flip-card-half-lower {
+  bottom: 0;
+  border-top-width: 0;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+.flip-card-digit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 200%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  text-shadow: var(--text-halo);
+}
+
+.flip-card-digit-upper {
+  top: 0;
+}
+
+.flip-card-digit-lower {
+  bottom: 0;
+}
+
+.flip-card-flap-top {
+  z-index: 12;
+  transform-origin: center bottom;
+  animation: flip-card-top-fold 210ms ease-in forwards;
+}
+
+.flip-card-flap-bottom {
+  z-index: 13;
+  transform-origin: center top;
+  transform: rotateX(90deg);
+  animation: flip-card-bottom-unfold 210ms 210ms ease-out forwards;
+}
+
+.flip-card-flap-lower-hold {
+  z-index: 11;
+  animation: flip-card-hold-fade 420ms step-end forwards;
+}
+
+@keyframes flip-card-top-fold {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(-90deg);
+  }
+}
+
+@keyframes flip-card-bottom-unfold {
+  0% {
+    transform: rotateX(90deg);
+  }
+  100% {
+    transform: rotateX(0deg);
+  }
+}
+
+@keyframes flip-card-hold-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-flaps,
+  .flip-card-flap {
+    display: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 @keyframes fade-in-only {

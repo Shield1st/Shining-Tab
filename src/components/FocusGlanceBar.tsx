@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, PenLine } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
@@ -6,8 +6,8 @@ import { openProductivityTab } from './productivityNavigation';
 
 /**
  * Opt-in ambient Daily Focus & pending todo glance strip for the New Tab canvas.
- * Stays hidden when disabled, during edit mode, or when there is neither a daily focus
- * nor pending todos to display.
+ * Stays hidden when disabled, during edit mode, or during pure wallpaper mode.
+ * Renders a subtle empty-state prompt pill when enabled with no daily focus or pending todos.
  */
 export function FocusGlanceBar() {
   const {
@@ -35,7 +35,21 @@ export function FocusGlanceBar() {
   const trimmedFocus = dailyFocus.trim();
   const pendingTodoCount = todos.reduce((count, todo) => (todo.completed ? count : count + 1), 0);
 
-  if (trimmedFocus.length === 0 && pendingTodoCount === 0) return null;
+  if (trimmedFocus.length === 0 && pendingTodoCount === 0) {
+    return (
+      <button
+        type="button"
+        data-testid="focus-glance-bar"
+        data-empty="true"
+        onClick={() => openProductivityTab('todo')}
+        title="点击设置今日专注或添加待办"
+        className="flex max-w-[min(460px,55vw)] items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3 py-1.5 text-sm text-zinc-600 shadow-sm backdrop-blur-[length:var(--glass-blur)] transition-colors hover:brightness-105 hover:text-zinc-800 active:scale-95 dark:text-zinc-300 dark:hover:text-zinc-100"
+      >
+        <PenLine size={13} className="shrink-0 opacity-75" />
+        <span data-testid="focus-glance-empty-cta">写下今日焦点</span>
+      </button>
+    );
+  }
 
   return (
     <div
@@ -91,7 +105,7 @@ export function FocusGlanceBar() {
           data-testid="focus-glance-todo-chip"
           onClick={() => openProductivityTab('todo')}
           title={`还有 ${pendingTodoCount} 条未完成待办，点击查看`}
-          className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--accent)] transition-all hover:brightness-95"
+          className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--accent)] transition-[filter,background-color,color] hover:brightness-95 dark:brightness-110 dark:hover:brightness-125"
         >
           待办 {pendingTodoCount}
         </button>

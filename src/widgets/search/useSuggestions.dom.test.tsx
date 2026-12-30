@@ -266,4 +266,50 @@ describe('useSuggestions', () => {
     await advance(0);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('strips built-in inline prefixes and suppresses suggestions for custom engine prefixes', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('duckduckgo.com')) {
+        return textResponse('["privacy",["privacy tools","privacy policy"]]');
+      }
+      return textResponse('["react",["react","react router"]]');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      useLayoutStore.setState((state) => ({
+        general: {
+          ...state.general,
+          searchEngine: 'google',
+          customSearchEngines: [
+            {
+              id: 'gh',
+              name: 'GitHub',
+              keyword: 'gh',
+              template: 'https://github.com/search?q=%s',
+            },
+          ],
+        },
+      }));
+    });
+
+    const { result, rerender, unmount } = renderHook(
+      ({ query }) => useSuggestions(query, true),
+      { initialProps: { query: '!ddg privacy' } },
+    );
+
+    await advance(150);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('duckduckgo.com/ac/?q=privacy');
+    expect(result.current).toEqual(['privacy tools', 'privacy policy']);
+
+    // Custom engine prefix never sends suggestion requests
+    rerender({ query: 'gh react' });
+    await advance(300);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual([]);
+
+    unmount();
+  });
 });

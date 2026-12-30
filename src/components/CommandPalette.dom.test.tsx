@@ -31,6 +31,7 @@ function resetStores(overrides: Partial<ReturnType<typeof useLayoutStore.getStat
       general: {
         searchEngine: 'google',
         customSearchTemplate: '',
+        customSearchEngines: [],
         openInNewTab: false,
       },
       wallpaper: {
@@ -455,5 +456,54 @@ describe('CommandPalette', () => {
     fireEvent.change(screen.getByTestId('command-palette-input'), { target: { value: '收藏当前壁纸' } });
     fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
     expect(toggleFavoriteSpy).toHaveBeenCalledWith('bing-1', true);
+  });
+
+  it('routes inline prefix queries to built-in and custom engines with badge display without mutating general.searchEngine', () => {
+    resetStores({
+      general: {
+        searchEngine: 'google',
+        customSearchTemplate: '',
+        customSearchEngines: [
+          {
+            id: 'bili',
+            name: 'Bilibili',
+            keyword: 'bili',
+            template: 'https://search.bilibili.com/all?keyword=%s',
+          },
+        ],
+        openInNewTab: false,
+      },
+    });
+
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: 'bili 教程' } });
+
+    const fallbackItem = screen.getByTestId('palette-item-web-fallback');
+    expect(fallbackItem.textContent).toContain('使用 Bilibili 搜索「教程」');
+    expect(screen.getByTestId('palette-engine-badge').textContent).toBe('Bilibili');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://search.bilibili.com/all?keyword=%E6%95%99%E7%A8%8B',
+      '_self',
+    );
+    expect(useLayoutStore.getState().general.searchEngine).toBe('google');
+
+    // Built-in !ddg prefix
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input2 = screen.getByTestId('command-palette-input');
+    fireEvent.change(input2, { target: { value: '!ddg privacy' } });
+
+    expect(screen.getByTestId('palette-item-web-fallback').textContent).toContain(
+      '使用 DuckDuckGo 搜索「privacy」',
+    );
+    expect(screen.getByTestId('palette-engine-badge').textContent).toBe('DuckDuckGo');
+
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    expect(openSpy).toHaveBeenCalledWith('https://duckduckgo.com/?q=privacy', '_self');
+    expect(useLayoutStore.getState().general.searchEngine).toBe('google');
   });
 });

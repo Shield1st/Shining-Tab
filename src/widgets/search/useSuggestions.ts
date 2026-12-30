@@ -4,6 +4,7 @@ import {
   SUGGESTION_LIMIT,
   SUGGESTION_SOURCES,
   SUGGESTION_TIMEOUT_MS,
+  parseSearchPrefix,
   parseSuggestionPayload,
   suggestionProviders,
   type SuggestionSourceId,
@@ -51,16 +52,20 @@ async function requestSuggestions(
 
 /** DESIGN §10.5: 150 ms debounce, provider fallback chain, 1500 ms single-request timeout. */
 export function useSuggestions(query: string, enabled: boolean): string[] {
-  const engine = useLayoutStore((state) => state.general.searchEngine);
-  const [result, setResult] = useState<{ query: string; items: string[] }>({
-    query: '',
+  const defaultEngine = useLayoutStore((state) => state.general.searchEngine);
+  const customSearchEngines = useLayoutStore((state) => state.general.customSearchEngines);
+  const [result, setResult] = useState<{ key: string; items: string[] }>({
+    key: '',
     items: [],
   });
   const gateRef = useRef<SuggestionGate>(createSuggestionGate());
 
-  const trimmed = query.trim();
-  const providers = suggestionProviders[engine];
+  const prefixMatch = parseSearchPrefix(query, customSearchEngines);
+  const effectiveEngine = prefixMatch ? (prefixMatch.isCustom ? 'custom' : prefixMatch.engine) : defaultEngine;
+  const trimmed = prefixMatch ? prefixMatch.query : query.trim();
+  const providers = suggestionProviders[effectiveEngine];
   const active = enabled && trimmed.length > 0 && providers.length > 0;
+  const cacheKey = `${effectiveEngine}:${trimmed}`;
 
   useEffect(() => {
     if (!active) return;
@@ -74,13 +79,13 @@ export function useSuggestions(query: string, enabled: boolean): string[] {
         try {
           const list = await requestSuggestions(source, trimmed, controller.signal);
           if (controller.signal.aborted || !gate.isCurrent(requestId)) return;
-          setResult({ query: trimmed, items: list.slice(0, SUGGESTION_LIMIT) });
+          setResult({ key: cacheKey, items: list.slice(0, SUGGESTION_LIMIT) });
           return;
         } catch {
           if (controller.signal.aborted || !gate.isCurrent(requestId)) return;
         }
       }
-      if (gate.isCurrent(requestId)) setResult({ query: trimmed, items: [] });
+      if (gate.isCurrent(requestId)) setResult({ key: cacheKey, items: [] });
     };
 
     const timer = window.setTimeout(() => {
@@ -91,7 +96,7 @@ export function useSuggestions(query: string, enabled: boolean): string[] {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [active, trimmed, providers]);
+  }, [active, cacheKey, trimmed, providers]);
 
-  return active && result.query === trimmed ? result.items : [];
+  return active && result.key === cacheKey ? result.items : [];
 }

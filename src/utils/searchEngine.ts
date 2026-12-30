@@ -1,5 +1,12 @@
 export type SearchEngineId = 'google' | 'bing' | 'baidu' | 'duckduckgo' | 'custom';
 
+export interface CustomSearchEngine {
+  id: string;
+  name: string;
+  keyword: string;
+  template: string;
+}
+
 export interface SearchEngineOption {
   id: SearchEngineId;
   label: string;
@@ -9,12 +16,39 @@ export interface SearchEngineOption {
 export interface SearchConfigLike {
   searchEngine: SearchEngineId;
   customSearchTemplate?: string;
+  customSearchEngines?: readonly CustomSearchEngine[];
+}
+
+export interface BuiltinSearchPrefix {
+  keyword: string;
+  engine: Exclude<SearchEngineId, 'custom'>;
+  label: string;
+}
+
+export interface ResolvedSearchPrefix {
+  keyword: string;
+  rawPrefix: string;
+  query: string;
+  isCustom: boolean;
+  engine: SearchEngineId;
+  label: string;
+  template: string;
+  customEngineId?: string;
 }
 
 export const DEFAULT_CUSTOM_SEARCH_TEMPLATE = 'https://www.google.com/search?q=%s';
 /** DESIGN §10.5: at most this many suggestions, each request capped at 1500 ms. */
 export const SUGGESTION_LIMIT = 8;
 export const SUGGESTION_TIMEOUT_MS = 1500;
+
+export const CUSTOM_SEARCH_KEYWORD_PATTERN = /^[a-z0-9_-]{1,20}$/;
+
+export const BUILTIN_SEARCH_PREFIXES: readonly BuiltinSearchPrefix[] = [
+  { keyword: 'g', engine: 'google', label: 'Google' },
+  { keyword: 'b', engine: 'bing', label: 'Bing' },
+  { keyword: 'bd', engine: 'baidu', label: 'Baidu' },
+  { keyword: 'ddg', engine: 'duckduckgo', label: 'DuckDuckGo' },
+];
 
 export const SEARCH_ENGINE_OPTIONS: SearchEngineOption[] = [
   { id: 'google', label: 'Google', template: 'https://www.google.com/search?q=%s' },
@@ -35,6 +69,14 @@ export function isSearchEngineId(value: string): value is SearchEngineId {
   return SEARCH_ENGINE_OPTIONS.some((option) => option.id === value);
 }
 
+export function normalizeSearchKeyword(keyword: string): string {
+  return keyword.trim().toLowerCase();
+}
+
+export function isValidSearchKeyword(keyword: string): boolean {
+  return CUSTOM_SEARCH_KEYWORD_PATTERN.test(normalizeSearchKeyword(keyword));
+}
+
 export function isValidCustomSearchTemplate(template: string): boolean {
   const normalizedTemplate = template.trim();
   if (!normalizedTemplate.includes('%s')) {
@@ -53,6 +95,50 @@ export function getSearchEngineLabel(engine: SearchEngineId): string {
   return SEARCH_ENGINE_OPTIONS.find((option) => option.id === engine)?.label ?? 'Google';
 }
 
+export function parseSearchPrefix(
+  rawInput: string,
+  customEngines: readonly CustomSearchEngine[] = [],
+): ResolvedSearchPrefix | null {
+  const match = /^(\s*!?([^\s]+)\s+)(.*)$/s.exec(rawInput);
+  if (!match) return null;
+
+  const [, rawPrefix, rawToken, rest] = match;
+  const keyword = normalizeSearchKeyword(rawToken);
+  if (!keyword) return null;
+
+  for (const engine of customEngines) {
+    if (normalizeSearchKeyword(engine.keyword) !== keyword) continue;
+    const template = engine.template.trim();
+    if (!isValidCustomSearchTemplate(template)) continue;
+
+    return {
+      keyword,
+      rawPrefix,
+      query: rest.trim(),
+      isCustom: true,
+      engine: 'custom',
+      label: engine.name.trim() || keyword,
+      template,
+      customEngineId: engine.id,
+    };
+  }
+
+  const builtin = BUILTIN_SEARCH_PREFIXES.find((entry) => entry.keyword === keyword);
+  if (builtin) {
+    return {
+      keyword,
+      rawPrefix,
+      query: rest.trim(),
+      isCustom: false,
+      engine: builtin.engine,
+      label: builtin.label,
+      template: PRESET_TEMPLATE_MAP[builtin.engine],
+    };
+  }
+
+  return null;
+}
+
 /** DESIGN §10.5: a dotted domain or an explicit http(s) scheme counts as a URL; `localhost:3000` does not. */
 const DOMAIN_PATTERN = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/;
 
@@ -69,6 +155,12 @@ export function normalizeUrl(input: string): string {
 }
 
 export function buildSearchUrl(config: SearchConfigLike, query: string): string | null {
+  const prefixMatch = parseSearchPrefix(query, config.customSearchEngines);
+  if (prefixMatch) {
+    if (!prefixMatch.query) return null;
+    return prefixMatch.template.replaceAll('%s', encodeURIComponent(prefixMatch.query));
+  }
+
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return null;
 

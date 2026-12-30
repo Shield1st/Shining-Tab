@@ -11,6 +11,7 @@ import {
   PERSIST_VERSION,
   migrateLayoutState,
   type AppearanceSettings,
+  type CustomSearchEngine,
   type GeneralConfig,
   type PomodoroPhase,
   type PomodoroSettings,
@@ -50,6 +51,7 @@ export {
 };
 export type {
   AppearanceSettings,
+  CustomSearchEngine,
   GeneralConfig,
   PomodoroPhase,
   PomodoroSettings,

@@ -7,6 +7,7 @@ import {
   getSearchEngineLabel,
   isLikelyUrl,
   normalizeUrl,
+  parseSearchPrefix,
   type SearchEngineId,
 } from '../../utils/searchEngine';
 import { EngineMenu } from './EngineMenu';
@@ -46,10 +47,13 @@ export function SearchWidget() {
   const activeIndex =
     selectedIndex >= 0 && selectedIndex < suggestions.length ? selectedIndex : -1;
 
+  const activePrefix = parseSearchPrefix(query, general.customSearchEngines);
+  const basePrefix = parseSearchPrefix(baseQuery, general.customSearchEngines);
+
   const pillHeight = Math.round(metrics.S * 0.62);
   const inputFontSize = Math.max(12, Math.round(pillHeight * 0.34));
   const submitSize = Math.round(pillHeight * 0.74);
-  const canSubmit = query.trim().length > 0;
+  const canSubmit = activePrefix ? activePrefix.query.length > 0 : query.trim().length > 0;
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -66,13 +70,15 @@ export function SearchWidget() {
   };
 
   const submit = (raw: string) => {
+    const prefixMatch = parseSearchPrefix(raw, general.customSearchEngines);
     const value = raw.trim();
     if (!value) return;
+    if (prefixMatch && !prefixMatch.query) return;
 
-    if (isLikelyUrl(value)) {
+    if (!prefixMatch && isLikelyUrl(value)) {
       open(normalizeUrl(value));
     } else {
-      const url = buildSearchUrl(general, value);
+      const url = buildSearchUrl(general, raw);
       if (url) open(url);
     }
 
@@ -82,11 +88,14 @@ export function SearchWidget() {
     inputRef.current?.blur();
   };
 
+  const formatSuggestionValue = (suggestion: string) =>
+    basePrefix ? `${basePrefix.rawPrefix}${suggestion}` : suggestion;
+
   const submitFromButton = () => {
     // DESIGN §10.5 revised: the button is the mouse equivalent of Enter, including the
     // currently highlighted suggestion; empty input does nothing.
     if (!canSubmit) return;
-    const selected = activeIndex >= 0 ? suggestions[activeIndex] : undefined;
+    const selected = activeIndex >= 0 ? formatSuggestionValue(suggestions[activeIndex]) : undefined;
     submit(selected ?? query);
   };
 
@@ -112,13 +121,14 @@ export function SearchWidget() {
             ? suggestions.length - 1
             : activeIndex - 1;
       setSelectedIndex(next);
-      setQuery(suggestions[next]);
+      setQuery(formatSuggestionValue(suggestions[next]));
       return;
     }
 
     if (event.key === 'Enter') {
       event.preventDefault();
-      const selected = activeIndex >= 0 ? suggestions[activeIndex] : undefined;
+      const selected =
+        activeIndex >= 0 ? formatSuggestionValue(suggestions[activeIndex]) : undefined;
       submit(selected ?? query);
       return;
     }
@@ -137,8 +147,9 @@ export function SearchWidget() {
     }
   };
 
-  const prefixLength = baseQuery.trim().length;
-  const prefix = baseQuery.trim().toLowerCase();
+  const effectiveBaseQuery = basePrefix ? basePrefix.query : baseQuery.trim();
+  const prefixLength = effectiveBaseQuery.length;
+  const prefix = effectiveBaseQuery.toLowerCase();
 
   return (
     <div
@@ -202,6 +213,20 @@ export function SearchWidget() {
                 />
               )}
             </div>
+
+            {activePrefix && (
+              <span
+                data-testid="search-prefix-badge"
+                title={`临时使用 ${activePrefix.label} 搜索`}
+                className="ml-1 flex max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-xs font-medium text-indigo-700 backdrop-blur-md dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
+              >
+                <SearchEngineIcon
+                  engine={activePrefix.engine}
+                  size={Math.max(12, Math.round(pillHeight * 0.32))}
+                />
+                <span className="truncate">{activePrefix.label}</span>
+              </span>
+            )}
 
             <input
               ref={inputRef}
@@ -284,7 +309,7 @@ export function SearchWidget() {
                     tabIndex={-1}
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setSelectedIndex(index)}
-                    onClick={() => submit(suggestion)}
+                    onClick={() => submit(formatSuggestionValue(suggestion))}
                     className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
                       isActive
                         ? 'bg-black/[0.08] text-zinc-950 dark:bg-white/15 dark:text-white'

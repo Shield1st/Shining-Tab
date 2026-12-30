@@ -50,7 +50,10 @@ import {
   getSearchEngineLabel,
   isLikelyUrl,
   normalizeUrl,
+  parseSearchPrefix,
+  type SearchEngineId,
 } from '../utils/searchEngine';
+import { SearchEngineIcon } from '../widgets/search/engineIcons';
 import {
   parseQuickCapture,
   searchLocalItems,
@@ -79,6 +82,9 @@ interface WebFallbackItem {
   title: string;
   subtitle: string;
   url: string;
+  engineLabel?: string;
+  engineId?: SearchEngineId;
+  prefixKeyword?: string;
 }
 
 type PaletteEntry =
@@ -320,6 +326,25 @@ export function CommandPalette() {
   const webFallback = useMemo<WebFallbackItem | null>(() => {
     if (!trimmedQuery) return null;
 
+    const prefixMatch = parseSearchPrefix(query, general.customSearchEngines);
+    if (prefixMatch) {
+      if (!prefixMatch.query) return null;
+      const searchUrl = buildSearchUrl(general, query);
+      if (!searchUrl) return null;
+
+      return {
+        kind: 'web-fallback',
+        id: 'web-fallback',
+        mode: 'search',
+        title: `使用 ${prefixMatch.label} 搜索「${prefixMatch.query}」`,
+        subtitle: `快捷前缀 ${prefixMatch.keyword} · 临时切换搜索引擎`,
+        url: searchUrl,
+        engineLabel: prefixMatch.label,
+        engineId: prefixMatch.engine,
+        prefixKeyword: prefixMatch.keyword,
+      };
+    }
+
     if (isLikelyUrl(trimmedQuery)) {
       const targetUrl = normalizeUrl(trimmedQuery);
       return {
@@ -343,13 +368,23 @@ export function CommandPalette() {
       title: `使用 ${engineLabel} 搜索「${trimmedQuery}」`,
       subtitle: '网页搜索',
       url: searchUrl,
+      engineLabel,
+      engineId: general.searchEngine,
     };
-  }, [trimmedQuery, general]);
+  }, [query, trimmedQuery, general]);
 
   const groups = useMemo<PaletteGroup[]>(() => {
     const result: PaletteGroup[] = [];
+    const hasPrefixedSearch = Boolean(webFallback?.prefixKeyword);
     if (quickCapture) {
       result.push({ key: 'quick-capture', label: '快速记录', items: [quickCapture] });
+    }
+    if (hasPrefixedSearch && webFallback) {
+      result.push({
+        key: 'web-fallback',
+        label: '快捷搜索',
+        items: [webFallback],
+      });
     }
     if (calculatorEntry) {
       result.push({ key: 'calculator', label: '计算结果', items: [calculatorEntry] });
@@ -363,7 +398,7 @@ export function CommandPalette() {
     if (localResults.commands.length > 0) {
       result.push({ key: 'commands', label: '命令', items: localResults.commands });
     }
-    if (webFallback) {
+    if (webFallback && !hasPrefixedSearch) {
       result.push({
         key: 'web-fallback',
         label: webFallback.mode === 'url' ? '直接访问' : '网页搜索',
@@ -790,7 +825,13 @@ export function CommandPalette() {
                         {item.kind === 'web-fallback' && (
                           <>
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
-                              {item.mode === 'url' ? <Globe size={16} /> : <Search size={16} />}
+                              {item.mode === 'url' ? (
+                                <Globe size={16} />
+                              ) : item.prefixKeyword && item.engineId ? (
+                                <SearchEngineIcon engine={item.engineId} size={16} />
+                              ) : (
+                                <Search size={16} />
+                              )}
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-sm font-medium">{item.title}</div>
@@ -798,6 +839,14 @@ export function CommandPalette() {
                                 {item.subtitle}
                               </div>
                             </div>
+                            {item.prefixKeyword && item.engineLabel && (
+                              <span
+                                data-testid="palette-engine-badge"
+                                className="shrink-0 rounded-md border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
+                              >
+                                {item.engineLabel}
+                              </span>
+                            )}
                             <span className="shrink-0 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
                               Enter
                             </span>

@@ -12,6 +12,10 @@ import {
   createWallpaperEngine,
   KEEP_DOWNLOADED,
   LOCK_BUSY,
+  MAX_BACK,
+  MAX_BYTES,
+  MAX_LOCAL_BYTES,
+  MIN_BYTES,
   refillLockKeyOf,
   webLocks,
   type EngineDeps,
@@ -115,6 +119,7 @@ const createHarness = (
     lockBusy?: boolean;
     wallhaven?: FakeProvider;
     unsplash?: WallpaperProvider;
+    fetchBlob?: EngineDeps['fetchBlob'];
   } = {},
 ): Harness => {
   const db = openWallpaperDb(indexedDB, `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -137,7 +142,7 @@ const createHarness = (
       ...(options.unsplash ? { unsplash: options.unsplash } : {}),
     },
     analyze: vi.fn(async () => analysis()),
-    fetchBlob: vi.fn(async () => imageBlob()),
+    fetchBlob: options.fetchBlob ?? vi.fn(async () => imageBlob()),
     withLock,
     now: () => now.value,
     random: () => 0,
@@ -1157,5 +1162,189 @@ describe('wallpaper engine lock scoping and timeouts', () => {
         value: originalNavigator,
       });
     }
+  });
+});
+
+const sizedBlob = (size: number, type: string): Blob => {
+  const blob = new Blob([new Uint8Array(1)], { type });
+  Object.defineProperty(blob, 'size', { value: size });
+  return blob;
+};
+
+describe('wallpaper engine validation, favorites restore, backup export, and state recovery', () => {
+  it('enforces downloadCandidate MIME, MIN_BYTES, and MAX_BYTES guards during refill', async () => {
+    // Candidate metadata bytes > MAX_BYTES is rejected before calling fetchBlob.
+    const fetchMock = vi.fn(async () => imageBlob());
+    const oversizedMeta = createHarness({ fetchBlob: fetchMock });
+    oversizedMeta.provider.setCandidates([candidate('bing:too-big-meta', { bytes: MAX_BYTES + 1 })]);
+    await expect(oversizedMeta.engine.refill(config(), { manual: true })).resolves.toEqual({
+      status: 'failed',
+      added: [],
+      message: '图片过大',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Non-image MIME type is rejected.
+    const badMime = createHarness({
+      fetchBlob: async () => new Blob([new Uint8Array(MIN_BYTES + 1)], { type: 'text/html' }),
+    });
+    badMime.provider.setCandidates([candidate('bing:html')]);
+    await expect(badMime.engine.refill(config(), { manual: true })).resolves.toEqual({
+      status: 'failed',
+      added: [],
+      message: '下载内容不是图片',
+    });
+
+    // Blob smaller than MIN_BYTES is rejected.
+    const tooSmall = createHarness({
+      fetchBlob: async () => new Blob([new Uint8Array(MIN_BYTES - 1)], { type: 'image/jpeg' }),
+    });
+    tooSmall.provider.setCandidates([candidate('bing:tiny')]);
+    await expect(tooSmall.engine.refill(config(), { manual: true })).resolves.toEqual({
+      status: 'failed',
+      added: [],
+      message: '图片文件过小',
+    });
+
+    // Downloaded blob larger than MAX_BYTES is rejected.
+    const tooLarge = createHarness({
+      fetchBlob: async () => sizedBlob(MAX_BYTES + 1, 'image/jpeg'),
+    });
+    tooLarge.provider.setCandidates([candidate('bing:huge')]);
+    await expect(tooLarge.engine.refill(config(), { manual: true })).resolves.toEqual({
+      status: 'failed',
+      added: [],
+      message: '图片过大',
+    });
+  });
+
+  it('rejects non-image files and files over 40 MB in addLocalImages', async () => {
+    const h = createHarness();
+    const nonImage = new Blob(['plain text'], { type: 'text/plain' });
+    await expect(h.engine.addLocalImages([nonImage])).rejects.toThrow('只支持图片文件');
+
+    const oversized = sizedBlob(MAX_LOCAL_BYTES + 1, 'image/png');
+    await expect(h.engine.addLocalImages([oversized])).rejects.toThrow('图片不能超过 40MB');
+    expect(await h.engine.list({ origin: 'local' })).toEqual([]);
+  });
+
+  it('restores missing favorites via refill on favorites and reports failure when downloads fail', async () => {
+    const h = createHarness();
+    const missingFav: WallpaperMeta = {
+      id: 'bing:fav-missing',
+      origin: 'bing',
+      sourceKey: BING_KEY,
+      downloadUrl: 'https://example.test/fav-missing.jpg',
+      addedAt: 10,
+      lastShownAt: 0,
+      favorite: true,
+      banned: false,
+      hasBlob: false,
+    };
+    await h.db.run([STORE_META], 'readwrite', (tx) => tx.put(STORE_META, missingFav));
+
+    const result = await h.engine.refill(config({ source: 'favorites', query: '' }), { manual: true });
+    expect(result).toEqual({ status: 'ok', added: ['bing:fav-missing'] });
+    expect(await h.engine.getBlob('bing:fav-missing')).not.toBeNull();
+    expect(await h.engine.getThumb('bing:fav-missing')).not.toBeNull();
+    const restored = (await h.engine.list({ favorite: true })).find((item) => item.id === 'bing:fav-missing');
+    expect(restored).toMatchObject({
+      hasBlob: true,
+      mimeType: 'image/jpeg',
+      avgColor: '#123456',
+      lumaCenter: 0.42,
+    });
+
+    // When all missing favorites fail to download, refill returns status: 'failed'.
+    const failing = createHarness({
+      fetchBlob: async () => {
+        throw new Error('下载失败（HTTP 503）');
+      },
+    });
+    await failing.db.run([STORE_META], 'readwrite', (tx) => tx.put(STORE_META, missingFav));
+    await expect(
+      failing.engine.refill(config({ source: 'favorites', query: '' }), { manual: true }),
+    ).resolves.toEqual({
+      status: 'failed',
+      added: [],
+      message: '下载失败（HTTP 503）',
+    });
+  });
+
+  it('exportForBackup round-trips local images and non-local favorites', async () => {
+    const h = createHarness();
+    const localBytes = new Uint8Array([10, 20, 30, 40, 50]);
+    const localBlob = new Blob([localBytes], { type: 'image/png' });
+    await putImage(
+      h.db,
+      'local:fav-local',
+      { origin: 'local', sourceKey: 'local', title: 'Mine', favorite: true, mimeType: 'image/png' },
+      localBlob,
+    );
+    await putImage(h.db, 'bing:fav-remote', { favorite: true, publishedAt: '20261116' });
+    await putImage(h.db, 'bing:regular', { favorite: false });
+
+    const backup = await h.engine.exportForBackup();
+    expect(backup.local).toHaveLength(1);
+    expect(backup.local[0].meta.id).toBe('local:fav-local');
+    expect(backup.local[0].dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    // Local favorites live in `local`, not duplicated in `favorites`.
+    expect(backup.favorites.map((item) => item.id)).toEqual(['bing:fav-remote']);
+
+    // Round-trip into a fresh engine instance.
+    const target = createHarness();
+    await target.engine.importFromBackup(backup, { replace: true });
+    const restoredLocal = await target.engine.getBlob('local:fav-local');
+    expect(restoredLocal).not.toBeNull();
+    expect(new Uint8Array(await restoredLocal!.arrayBuffer())).toEqual(localBytes);
+    expect((await target.engine.list({ favorite: true })).map((item) => item.id).sort()).toEqual([
+      'bing:fav-remote',
+      'local:fav-local',
+    ]);
+  });
+
+  it('throws localized empty-pool messages on next() for local, favorites, and remote sources', async () => {
+    const h = createHarness();
+
+    await expect(h.engine.next(localConfig())).rejects.toThrow('本地图库为空');
+    await expect(h.engine.next(config({ source: 'favorites', query: '' }))).rejects.toThrow(
+      '还没有收藏的壁纸',
+    );
+
+    // When only the current image is in the local pool, next() reports no more wallpapers.
+    await putImage(h.db, 'local:only', { origin: 'local', sourceKey: 'local' });
+    await h.engine.show('local:only');
+    await expect(h.engine.next(localConfig())).rejects.toThrow('没有更多壁纸了');
+
+    // Remote source with zero candidates returns the refill message.
+    h.provider.setCandidates([]);
+    await expect(h.engine.next(config())).rejects.toThrow('暂时没有新的壁纸');
+
+    // Remote source with provider error surfaces that error message.
+    h.provider.setError(new Error('Bing 接口不可用'));
+    await expect(h.engine.next(config())).rejects.toThrow('Bing 接口不可用');
+  });
+
+  it('recovers cleanly from corrupted persisted state via normalizeState', async () => {
+    const h = createHarness();
+    const overlongBack = Array.from({ length: MAX_BACK + 10 }, (_, i) => `bing:b${i}`);
+    const corrupted = {
+      currentId: 12345,
+      back: overlongBack,
+      forward: 'not-an-array',
+      queues: null,
+      lastRotatedAt: 'yesterday',
+      failures: 'broken',
+    };
+    await h.db.run([STORE_STATE], 'readwrite', (tx) => tx.put(STORE_STATE, corrupted, STATE_KEY));
+
+    const recovered = await h.engine.getState();
+    expect(recovered.currentId).toBeNull();
+    expect(recovered.back).toHaveLength(MAX_BACK);
+    expect(recovered.back[0]).toBe('bing:b0');
+    expect(recovered.forward).toEqual([]);
+    expect(recovered.queues).toEqual({});
+    expect(recovered.lastRotatedAt).toBe(0);
+    expect(recovered.failures).toEqual({});
   });
 });

@@ -222,3 +222,94 @@ describe('wallhaven network failure copy', () => {
     }
   });
 });
+
+describe('wallhaven payload validation and edge cases', () => {
+  it('converts HTTP 200 HTML or malformed JSON bodies into Wallhaven 接口不可用', async () => {
+    const htmlProvider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: async () =>
+        new Response('<!doctype html><html><body>Cloudflare error</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    });
+    await expect(htmlProvider.listCandidates(context())).rejects.toThrow('Wallhaven 接口不可用');
+
+    const truncatedProvider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: async () =>
+        new Response('{"data": [{"id": "abc"', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    });
+    await expect(truncatedProvider.listCandidates(context())).rejects.toThrow('Wallhaven 接口不可用');
+  });
+
+  it('rejects non-record JSON payloads with Wallhaven 接口不可用', async () => {
+    for (const badPayload of [null, [], 'ok', 42, true]) {
+      const provider = createWallhavenProvider({
+        state: createMemoryProviderState(),
+        fetch: async () => jsonResponse(badPayload),
+      });
+      await expect(provider.listCandidates(context())).rejects.toThrow('Wallhaven 接口不可用');
+    }
+  });
+
+  it('returns an empty list when data is not an array', async () => {
+    const provider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: async () => jsonResponse({ data: 'not-an-array', meta: { last_page: 1 } }),
+    });
+
+    await expect(provider.listCandidates(context())).resolves.toEqual([]);
+  });
+
+  it('clamps invalid meta.last_page values to 1', async () => {
+    for (const meta of [undefined, null, 'bad', {}, { last_page: '3' }, { last_page: 0 }, { last_page: -5 }]) {
+      const state = createMemoryProviderState();
+      const fetchMock = vi.fn(async () => jsonResponse({ data: [item('only1')], meta }));
+      const provider = createWallhavenProvider({ state, fetch: fetchMock });
+
+      const candidates = await provider.listCandidates(context({ limit: 5 }));
+      expect(candidates.map((candidate) => candidate.id)).toEqual(['wh:only1']);
+      // Because lastPage is clamped to 1, it does not top up a second page and cursor wraps to 1.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await expect(state.get('wp_cursor:wallhaven:landscape|1m')).resolves.toEqual({
+        nextPage: 1,
+        totalPages: 1,
+      });
+    }
+  });
+
+  it('skips non-record items and items missing id or path', async () => {
+    const provider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: async () =>
+        pageResponse([
+          null,
+          'invalid',
+          item('', { id: '' }),
+          { id: 'no-path' },
+          { path: 'https://w.wallhaven.cc/full/no-id.jpg' },
+          { id: 123, path: 'https://w.wallhaven.cc/full/num-id.jpg' },
+          item('valid1'),
+        ]),
+    });
+
+    const candidates = await provider.listCandidates(context());
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['wh:valid1']);
+  });
+
+  it('returns an empty list without calling fetch when limit <= 0', async () => {
+    const fetchMock = vi.fn(async () => pageResponse([item('a1')]));
+    const provider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: fetchMock,
+    });
+
+    await expect(provider.listCandidates(context({ limit: 0 }))).resolves.toEqual([]);
+    await expect(provider.listCandidates(context({ limit: -3 }))).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

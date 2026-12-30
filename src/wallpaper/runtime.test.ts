@@ -1,44 +1,73 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNSPLASH_MISSING_KEY_MESSAGE } from './providers/unsplash';
+import type { Displayed, WallpaperMeta } from './types';
 
-const engineMock = vi.hoisted(() => ({
-  show: vi.fn(),
-  getState: vi.fn(),
-  stats: vi.fn(),
-  next: vi.fn(),
-  previous: vi.fn(),
-  getBlob: vi.fn(),
-  setFavorite: vi.fn(),
-  refill: vi.fn(),
-  ban: vi.fn(),
-  remove: vi.fn(),
-  showFromSource: vi.fn(),
-  resolveOnLoad: vi.fn(),
-  list: vi.fn(),
-  getThumb: vi.fn(),
-  addLocalImages: vi.fn(),
-  clearCache: vi.fn(),
-  exportForBackup: vi.fn(),
-  importFromBackup: vi.fn(),
-  migrateLegacyLocalWallpaper: vi.fn(),
+const { engineMock, reportUnsplashDownloadMock, isNewBrowserSessionMock } = vi.hoisted(() => ({
+  engineMock: {
+    show: vi.fn(),
+    getState: vi.fn(),
+    stats: vi.fn(),
+    next: vi.fn(),
+    previous: vi.fn(),
+    getBlob: vi.fn(),
+    setFavorite: vi.fn(),
+    refill: vi.fn(),
+    ban: vi.fn(),
+    remove: vi.fn(),
+    showFromSource: vi.fn(),
+    resolveOnLoad: vi.fn(),
+    list: vi.fn(),
+    getThumb: vi.fn(),
+    addLocalImages: vi.fn(),
+    clearCache: vi.fn(),
+    exportForBackup: vi.fn(),
+    importFromBackup: vi.fn(),
+    migrateLegacyLocalWallpaper: vi.fn(),
+  },
+  reportUnsplashDownloadMock: vi.fn(async () => undefined),
+  isNewBrowserSessionMock: vi.fn(async () => false),
+}));
+
+vi.mock('idb-keyval', () => ({
+  get: vi.fn(async () => undefined),
+  del: vi.fn(async () => undefined),
 }));
 
 vi.mock('./index', () => ({
   wallpaperEngine: engineMock,
-  engineConfigFrom: (settings: { source: string }) => ({
-    source: settings.source,
-    rotation: 'manual',
-    query: 'zh-CN',
-  }),
-  isNewBrowserSession: async () => false,
-  reportUnsplashDownload: async () => undefined,
+  engineConfigFrom: (settings: {
+    source: string;
+    paused?: boolean;
+    rotation?: string;
+    bingMarket?: string;
+    wallhavenTopic?: string;
+    wallhavenRange?: string;
+    unsplashTopic?: string;
+    unsplashOrder?: string;
+    unsplashKey?: string;
+  }) => {
+    const source = settings.source === 'color' ? 'bing' : settings.source;
+    const query =
+      source === 'bing'
+        ? (settings.bingMarket ?? 'zh-CN')
+        : source === 'wallhaven'
+          ? `${settings.wallhavenTopic ?? 'landscape'}|${settings.wallhavenRange ?? '1M'}`
+          : source === 'unsplash'
+            ? `topic:${settings.unsplashTopic ?? 'wallpapers'}|${settings.unsplashOrder ?? 'popular'}`
+            : '';
+    return {
+      source,
+      rotation: settings.paused ? 'manual' : (settings.rotation ?? 'manual'),
+      query,
+      apiKey: source === 'unsplash' ? settings.unsplashKey || undefined : undefined,
+    };
+  },
+  isNewBrowserSession: isNewBrowserSessionMock,
+  reportUnsplashDownload: reportUnsplashDownloadMock,
 }));
 
-import { useWallpaperRuntime } from './runtime';
-import { useToastStore } from '../store/toastStore';
-import type { Displayed, WallpaperMeta } from './types';
-
-const meta = (id: string): WallpaperMeta => ({
+const meta = (id: string, overrides: Partial<WallpaperMeta> = {}): WallpaperMeta => ({
   id,
   origin: 'wallhaven',
   sourceKey: 'wallhaven:landscape|1m',
@@ -48,43 +77,56 @@ const meta = (id: string): WallpaperMeta => ({
   banned: false,
   hasBlob: true,
   avgColor: '#334455',
+  ...overrides,
 });
 
-const flushMicrotasks = async (rounds = 6) => {
+const flushMicrotasks = async (rounds = 8) => {
   for (let index = 0; index < rounds; index += 1) await Promise.resolve();
 };
 
-describe('wallpaper runtime display ordering', () => {
+const loadModules = async () => {
+  vi.resetModules();
+  const [{ useWallpaperRuntime }, { useLayoutStore }, { useToastStore }] = await Promise.all([
+    import('./runtime'),
+    import('../store/layoutStore'),
+    import('../store/toastStore'),
+  ]);
+  useToastStore.setState({ toasts: [] });
+  return { useWallpaperRuntime, useLayoutStore, useToastStore };
+};
+
+describe('wallpaper runtime', () => {
+  let deferDecode: boolean;
   let decodeResolvers: Array<() => void>;
-  let engineResolvers: Array<PromiseWithResolvers<Displayed>>;
+  let createdUrls: number;
 
   beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    localStorage.setItem('shining_legacy_wallpaper_migrated', '1');
+
+    deferDecode = false;
     decodeResolvers = [];
-    engineResolvers = [];
+    createdUrls = 0;
 
     class FakeImage {
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       decode() {
+        if (!deferDecode) return Promise.resolve();
         const { promise, resolve } = Promise.withResolvers<void>();
         decodeResolvers.push(resolve);
         return promise;
       }
       set src(_value: string) {
-        // Preload settles through decode() so the test controls the timing.
+        // Preload settles through decode().
       }
     }
     vi.stubGlobal('Image', FakeImage);
 
-    let created = 0;
-    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${++created}`);
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${++createdUrls}`);
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 
-    engineMock.show.mockImplementation(() => {
-      const deferred = Promise.withResolvers<Displayed>();
-      engineResolvers.push(deferred);
-      return deferred.promise;
-    });
     engineMock.getState.mockResolvedValue({
       currentId: null,
       back: [],
@@ -93,10 +135,26 @@ describe('wallpaper runtime display ordering', () => {
       lastRotatedAt: 0,
       failures: {},
     });
+    engineMock.stats.mockResolvedValue({ count: 0, bytes: 0, failures: {} });
+    engineMock.refill.mockResolvedValue({ status: 'ok', added: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('B4 a slow decode never paints over a newer image and its objectURL is revoked', async () => {
-    const store = useWallpaperRuntime;
+    deferDecode = true;
+    const engineResolvers: Array<PromiseWithResolvers<Displayed>> = [];
+    engineMock.show.mockImplementation(() => {
+      const deferred = Promise.withResolvers<Displayed>();
+      engineResolvers.push(deferred);
+      return deferred.promise;
+    });
+
+    const { useWallpaperRuntime: store } = await loadModules();
 
     const first = store.getState().show('wh:first');
     await flushMicrotasks();
@@ -127,8 +185,7 @@ describe('wallpaper runtime display ordering', () => {
   });
 
   it('refillSource surfaces busy message when manual lock wait expires while keeping active wallpaper', async () => {
-    const store = useWallpaperRuntime;
-    useToastStore.setState({ toasts: [] });
+    const { useWallpaperRuntime: store, useToastStore } = await loadModules();
     const activeMeta = meta('wh:active');
     store.setState({ current: activeMeta, url: 'blob:active', status: 'ready', error: null });
     engineMock.refill.mockResolvedValueOnce({
@@ -142,5 +199,352 @@ describe('wallpaper runtime display ordering', () => {
     expect(store.getState().current?.id).toBe('wh:active');
     expect(store.getState().status).toBe('ready');
     expect(useToastStore.getState().toasts.at(-1)?.message).toBe('壁纸正在更新中，请稍后再试');
+  });
+
+  it('deduplicates concurrent init() calls and resolves color source cleanly', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });
+
+    const deferred = Promise.withResolvers<Displayed | null>();
+    engineMock.resolveOnLoad.mockImplementation(() => deferred.promise);
+
+    const p1 = store.getState().init();
+    const p2 = store.getState().init();
+
+    deferred.resolve({ meta: meta('bing:1', { origin: 'bing', sourceKey: 'bing:zh-cn' }), blob: new Blob(['a']) });
+    await Promise.all([p1, p2]);
+    // A subsequent init() call after completion is also deduplicated.
+    await store.getState().init();
+
+    expect(engineMock.resolveOnLoad).toHaveBeenCalledTimes(1);
+    expect(store.getState().current?.id).toBe('bing:1');
+    expect(store.getState().status).toBe('ready');
+
+    // Fresh module initialized in color mode clears active state and skips resolveOnLoad.
+    const colorMods = await loadModules();
+    colorMods.useLayoutStore.getState().setWallpaperSettings({ source: 'color' });
+    await colorMods.useWallpaperRuntime.getState().init();
+    expect(colorMods.useWallpaperRuntime.getState().status).toBe('ready');
+    expect(colorMods.useWallpaperRuntime.getState().current).toBeNull();
+    expect(engineMock.resolveOnLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('init() falls back through showFromSource and scheduleRefill(true) when library is empty', async () => {
+    vi.useFakeTimers();
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+
+    engineMock.resolveOnLoad.mockResolvedValueOnce(null);
+    engineMock.showFromSource
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        meta: meta('bing:refilled', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+        blob: new Blob(['img']),
+      });
+    engineMock.refill.mockResolvedValueOnce({ status: 'ok', added: ['bing:refilled'] });
+
+    await store.getState().init();
+    expect(store.getState().status).toBe('loading');
+    expect(engineMock.showFromSource).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await flushMicrotasks();
+
+    expect(engineMock.refill).toHaveBeenCalledTimes(1);
+    expect(engineMock.showFromSource).toHaveBeenCalledTimes(2);
+    expect(store.getState().current?.id).toBe('bing:refilled');
+    expect(store.getState().status).toBe('ready');
+  });
+
+  it('onSettingsChanged drops stale concurrent switch responses and cancels in-flight switches to color', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    const slowWallhaven = Promise.withResolvers<Displayed | null>();
+    const fastBing = Promise.withResolvers<Displayed | null>();
+
+    engineMock.showFromSource
+      .mockImplementationOnce(() => slowWallhaven.promise)
+      .mockImplementationOnce(() => fastBing.promise);
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'wallhaven', wallhavenTopic: 'landscape' });
+    const firstSwitch = store
+      .getState()
+      .onSettingsChanged({ source: 'bing', query: 'zh-CN' }, { source: 'wallhaven', query: 'landscape|1M' });
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+    const secondSwitch = store
+      .getState()
+      .onSettingsChanged({ source: 'wallhaven', query: 'landscape|1M' }, { source: 'bing', query: 'zh-CN' });
+
+    fastBing.resolve({ meta: meta('bing:fast', { origin: 'bing', sourceKey: 'bing:zh-cn' }), blob: new Blob(['b']) });
+    await secondSwitch;
+    expect(store.getState().current?.id).toBe('bing:fast');
+
+    // Stale Wallhaven response resolves later and must be ignored.
+    slowWallhaven.resolve({ meta: meta('wh:stale'), blob: new Blob(['w']) });
+    await firstSwitch;
+    expect(store.getState().current?.id).toBe('bing:fast');
+
+    // Switching to color cancels an in-flight remote switch and clears active wallpaper.
+    const slowRemote = Promise.withResolvers<Displayed | null>();
+    engineMock.showFromSource.mockImplementationOnce(() => slowRemote.promise);
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'wallhaven', wallhavenTopic: 'landscape' });
+    const remoteSwitch = store
+      .getState()
+      .onSettingsChanged({ source: 'bing', query: 'zh-CN' }, { source: 'wallhaven', query: 'landscape|1M' });
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'color' });
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'wallhaven', query: 'landscape|1M' }, { source: 'color', query: '' });
+
+    expect(store.getState().current).toBeNull();
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().busy).toBe(false);
+
+    slowRemote.resolve({ meta: meta('wh:ignored'), blob: new Blob(['x']) });
+    await remoteSwitch;
+    expect(store.getState().current).toBeNull();
+    expect(store.getState().status).toBe('ready');
+  });
+
+  it('notifyLibraryKept toasts remote switch failures with an active wallpaper and suppresses excluded cases', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore, useToastStore } = await loadModules();
+    const active = meta('bing:active', { origin: 'bing', sourceKey: 'bing:zh-cn' });
+    store.setState({ current: active, url: 'blob:active', status: 'ready', error: null });
+
+    // Remote failure with active wallpaper -> shows toast and keeps current.
+    useLayoutStore.getState().setWallpaperSettings({ source: 'wallhaven', wallhavenTopic: 'landscape' });
+    engineMock.showFromSource.mockRejectedValueOnce(new Error('Wallhaven 接口不可用'));
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'bing', query: 'zh-CN' }, { source: 'wallhaven', query: 'landscape|1M' });
+    expect(store.getState().current?.id).toBe('bing:active');
+    expect(store.getState().status).toBe('error');
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      message: '新壁纸下载失败：Wallhaven 接口不可用，已保留当前壁纸',
+      tone: 'error',
+    });
+
+    // Suppressed for local and favorites sources.
+    useToastStore.setState({ toasts: [] });
+    useLayoutStore.getState().setWallpaperSettings({ source: 'local' });
+    engineMock.showFromSource.mockResolvedValueOnce(null);
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'wallhaven', query: 'landscape|1M' }, { source: 'local', query: '' });
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'favorites' });
+    engineMock.showFromSource.mockResolvedValueOnce(null);
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'local', query: '' }, { source: 'favorites', query: '' });
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    // Suppressed for UNSPLASH_MISSING_KEY_MESSAGE.
+    useLayoutStore.getState().setWallpaperSettings({ source: 'unsplash', unsplashKey: '' });
+    engineMock.showFromSource.mockRejectedValueOnce(new Error(UNSPLASH_MISSING_KEY_MESSAGE));
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'favorites', query: '' }, { source: 'unsplash', query: 'topic:wallpapers|popular' });
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    // Suppressed when there is no active wallpaper.
+    store.setState({ current: null, url: null, status: 'idle', error: null });
+    useLayoutStore.getState().setWallpaperSettings({ source: 'wallhaven', wallhavenTopic: 'landscape' });
+    engineMock.showFromSource.mockRejectedValueOnce(new Error('Wallhaven 接口不可用'));
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'unsplash', query: 'topic:wallpapers|popular' }, { source: 'wallhaven', query: 'landscape|1M' });
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it('guards overlapping next() and previous() calls with busy and surfaces next() errors', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore, useToastStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });
+
+    const nextDeferred = Promise.withResolvers<Displayed | null>();
+    engineMock.next.mockImplementationOnce(() => nextDeferred.promise);
+
+    const firstNext = store.getState().next();
+    expect(store.getState().busy).toBe(true);
+
+    // Overlapping next() and previous() must be ignored while busy.
+    await store.getState().next();
+    await store.getState().previous();
+    expect(engineMock.next).toHaveBeenCalledTimes(1);
+    expect(engineMock.previous).not.toHaveBeenCalled();
+
+    nextDeferred.resolve({ meta: meta('bing:next', { origin: 'bing', sourceKey: 'bing:zh-cn' }), blob: new Blob(['n']) });
+    await firstNext;
+    expect(store.getState().busy).toBe(false);
+    expect(store.getState().current?.id).toBe('bing:next');
+
+    // next() failure shows error toast and resets busy.
+    engineMock.next.mockRejectedValueOnce(new Error('没有更多壁纸了'));
+    await store.getState().next();
+    expect(store.getState().busy).toBe(false);
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      message: '下一张壁纸获取失败：没有更多壁纸了',
+      tone: 'error',
+    });
+
+    // previous() also sets busy and blocks overlapping calls.
+    const prevDeferred = Promise.withResolvers<Displayed | null>();
+    engineMock.previous.mockImplementationOnce(() => prevDeferred.promise);
+
+    const firstPrev = store.getState().previous();
+    expect(store.getState().busy).toBe(true);
+    await store.getState().previous();
+    await store.getState().next();
+    expect(engineMock.previous).toHaveBeenCalledTimes(1);
+    expect(engineMock.next).toHaveBeenCalledTimes(2);
+
+    prevDeferred.resolve({ meta: meta('bing:prev', { origin: 'bing', sourceKey: 'bing:zh-cn' }), blob: new Blob(['p']) });
+    await firstPrev;
+    expect(store.getState().busy).toBe(false);
+    expect(store.getState().current?.id).toBe('bing:prev');
+  });
+
+  it('handles dislikeCurrent() for local, remote, and favorites sources', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore, useToastStore } = await loadModules();
+
+    // Local source delegates to removeImage with window.confirm.
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    useLayoutStore.getState().setWallpaperSettings({ source: 'local' });
+    store.setState({
+      current: meta('local:1', { origin: 'local', sourceKey: 'local' }),
+      url: 'blob:local1',
+      status: 'ready',
+    });
+    engineMock.remove.mockResolvedValueOnce({
+      meta: meta('local:2', { origin: 'local', sourceKey: 'local' }),
+      blob: new Blob(['l2']),
+    });
+
+    await store.getState().dislikeCurrent();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(engineMock.remove).toHaveBeenCalledWith('local:1', expect.objectContaining({ source: 'local' }));
+    expect(engineMock.ban).not.toHaveBeenCalled();
+    expect(store.getState().current?.id).toBe('local:2');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已从本地图库删除');
+
+    // Remote source with next image available bans current and advances.
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });
+    store.setState({
+      current: meta('bing:bad', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      url: 'blob:bad',
+      status: 'ready',
+    });
+    engineMock.ban.mockResolvedValueOnce(undefined);
+    engineMock.next.mockResolvedValueOnce({
+      meta: meta('bing:good', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['g']),
+    });
+
+    await store.getState().dislikeCurrent();
+    expect(engineMock.ban).toHaveBeenCalledWith('bing:bad');
+    expect(store.getState().current?.id).toBe('bing:good');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已隐藏这张壁纸');
+
+    // Remote source with empty pool clears active, toasts, and triggers manual refill.
+    engineMock.ban.mockResolvedValueOnce(undefined);
+    engineMock.next.mockRejectedValueOnce(new Error('没有更多壁纸了'));
+    await store.getState().dislikeCurrent();
+    expect(store.getState().current).toBeNull();
+    expect(store.getState().status).toBe('error');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('没有更多壁纸了，正在下载…');
+    expect(engineMock.refill).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'bing' }),
+      { manual: true },
+    );
+
+    // Favorites source with empty pool toasts favorites message without calling refill.
+    engineMock.refill.mockClear();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'favorites' });
+    store.setState({
+      current: meta('bing:fav1', { origin: 'bing', favorite: true }),
+      url: 'blob:fav1',
+      status: 'ready',
+    });
+    engineMock.ban.mockResolvedValueOnce(undefined);
+    engineMock.next.mockRejectedValueOnce(new Error('还没有收藏的壁纸'));
+    await store.getState().dislikeCurrent();
+    expect(store.getState().current).toBeNull();
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('还没有收藏的壁纸');
+    expect(engineMock.refill).not.toHaveBeenCalled();
+  });
+
+  it('downloadOriginal() maps MIME types, sanitizes filenames, handles missing blobs, and reports Unsplash downloads', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore, useToastStore } = await loadModules();
+
+    const downloads: string[] = [];
+    const origCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = origCreateElement(tagName);
+      if (tagName === 'a') {
+        vi.spyOn(element as HTMLAnchorElement, 'click').mockImplementation(() => {
+          downloads.push((element as HTMLAnchorElement).download);
+        });
+      }
+      return element;
+    });
+
+    // Missing blob shows error toast.
+    store.setState({ current: meta('wh:missing') });
+    engineMock.getBlob.mockResolvedValueOnce(null);
+    await store.getState().downloadOriginal();
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      message: '原图不可用',
+      tone: 'error',
+    });
+
+    // MIME mapping across png, webp, avif, gif, and fallback jpg.
+    const mimeCases: Array<[string, string]> = [
+      ['image/png', 'png'],
+      ['image/webp', 'webp'],
+      ['image/avif', 'avif'],
+      ['image/gif', 'gif'],
+      ['application/octet-stream', 'jpg'],
+    ];
+    for (const [mime, ext] of mimeCases) {
+      store.setState({ current: meta(`wh:${ext}`) });
+      engineMock.getBlob.mockResolvedValueOnce(new Blob(['data'], { type: mime }));
+      await store.getState().downloadOriginal();
+      expect(downloads.at(-1)).toBe(`shining-wh-${ext}.${ext}`);
+    }
+
+    // Local filename sanitization strips illegal path chars and falls back to shining-local.
+    store.setState({
+      current: meta('local:1', { origin: 'local', sourceKey: 'local', title: 'my:bad/file*name?"<>|' }),
+    });
+    engineMock.getBlob.mockResolvedValueOnce(new Blob(['data'], { type: 'image/png' }));
+    await store.getState().downloadOriginal();
+    expect(downloads.at(-1)).toBe('mybadfilename.png');
+
+    store.setState({
+      current: meta('local:2', { origin: 'local', sourceKey: 'local', title: ':::***' }),
+    });
+    engineMock.getBlob.mockResolvedValueOnce(new Blob(['data'], { type: 'image/jpeg' }));
+    await store.getState().downloadOriginal();
+    expect(downloads.at(-1)).toBe('shining-local.jpg');
+
+    // Unsplash download triggers reportUnsplashDownload with downloadLocation and key.
+    useLayoutStore.getState().setWallpaperSettings({ source: 'unsplash', unsplashKey: 'secret-key' });
+    store.setState({
+      current: meta('us:photo1', {
+        origin: 'unsplash',
+        sourceKey: 'unsplash:topic:wallpapers|popular',
+        downloadLocation: 'https://api.unsplash.com/photos/photo1/download',
+      }),
+    });
+    engineMock.getBlob.mockResolvedValueOnce(new Blob(['data'], { type: 'image/jpeg' }));
+    await store.getState().downloadOriginal();
+    expect(downloads.at(-1)).toBe('shining-us-photo1.jpg');
+    expect(reportUnsplashDownloadMock).toHaveBeenCalledWith(
+      'https://api.unsplash.com/photos/photo1/download',
+      'secret-key',
+    );
   });
 });

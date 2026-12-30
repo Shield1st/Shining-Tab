@@ -190,4 +190,61 @@ describe('bingProvider', () => {
       vi.useRealTimers();
     }
   });
+
+  it('reports Bing 接口不可用 when both windows return malformed JSON', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response('<html>502 Bad Gateway</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
+
+    await expect(providerFor(fetchMock).listCandidates(context())).rejects.toThrow('Bing 接口不可用');
+  });
+
+  it('reports Bing 接口不可用 when both windows return non-array images', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ images: { bad: true } }));
+
+    await expect(providerFor(fetchMock).listCandidates(context())).rejects.toThrow('Bing 接口不可用');
+  });
+
+  it('reports Bing 接口不可用 when one window fails with network error and the other fails with HTTP error', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const idx = new URL(input).searchParams.get('idx');
+      if (idx === '0') throw new TypeError('Failed to fetch');
+      return new Response('unavailable', { status: 503 });
+    });
+
+    await expect(providerFor(fetchMock).listCandidates(context())).rejects.toThrow('Bing 接口不可用');
+  });
+
+  it('skips entries missing startdate or urlbase and non-record items', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const idx = new URL(input).searchParams.get('idx');
+      if (idx === '7') return jsonResponse({ images: [] });
+      return jsonResponse({
+        images: [
+          null,
+          'bad',
+          { urlbase: '/th?id=missing-date' },
+          { startdate: '20261116' },
+          { startdate: '', urlbase: '/th?id=empty-date' },
+          { startdate: '20261115', urlbase: '' },
+          image('20261114'),
+        ],
+      });
+    });
+
+    const candidates = await providerFor(fetchMock).listCandidates(context());
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['bing:20261114']);
+  });
+
+  it('returns an empty list without calling fetch when limit <= 0', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ images: [image('20261116')] }));
+
+    await expect(providerFor(fetchMock).listCandidates(context({ limit: 0 }))).resolves.toEqual([]);
+    await expect(providerFor(fetchMock).listCandidates(context({ limit: -2 }))).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

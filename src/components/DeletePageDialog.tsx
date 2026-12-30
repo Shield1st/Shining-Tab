@@ -71,7 +71,10 @@ export function DeletePageDialog() {
                                     删除页面
                                 </h3>
                                 <button
+                                    type="button"
                                     onClick={toggleDeletePageDialog}
+                                    title="关闭"
+                                    aria-label="关闭"
                                     className="ml-auto p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                                 >
                                     <X size={18} className="text-zinc-500" />

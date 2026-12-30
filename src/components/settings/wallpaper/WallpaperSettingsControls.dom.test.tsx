@@ -7,8 +7,11 @@ import type { WallpaperMeta } from '../../../wallpaper/types';
 import { SettingsPanel } from '../../SettingsPanel';
 import { smallButtonClass } from '../ui/styles';
 import { CurrentWallpaperCard } from './CurrentWallpaperCard';
+import { LocalOptions } from './LocalOptions';
 import { SourceGrid } from './SourceGrid';
+import { SourceStatus } from './SourceStatus';
 import { StorageSection } from './StorageSection';
+import { UnsplashOptions } from './UnsplashOptions';
 
 vi.mock('../WallpaperThumb', () => ({
   WallpaperThumb: ({ alt }: { alt: string }) => <div data-testid="mock-thumb">{alt}</div>,
@@ -120,5 +123,73 @@ describe('Wallpaper settings dark hover styles and CurrentWallpaperCard popover 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
     expect(screen.queryByTestId('settings-drawer')).toBeNull();
+  });
+
+  it('replaces Unsplash sort SegmentedControl with HintText in custom keyword mode and restores it on preset topics', () => {
+    const setWallpaper = vi.fn();
+    const baseWallpaper = {
+      ...initialLayoutState.wallpaper,
+      source: 'unsplash' as const,
+      unsplashTopic: 'custom' as const,
+      unsplashCustom: 'mountain lake',
+      unsplashOrder: 'latest' as const,
+      unsplashKey: 'demo-key-1234',
+    };
+
+    const { rerender } = render(
+      <UnsplashOptions
+        wallpaper={baseWallpaper}
+        setWallpaper={setWallpaper}
+        prepared={3}
+        refilling={false}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('unsplash-order-popular')).toBeNull();
+    expect(screen.queryByTestId('unsplash-order-latest')).toBeNull();
+    expect(screen.getAllByText('按相关度与点赞数')).toHaveLength(1);
+
+    rerender(
+      <UnsplashOptions
+        wallpaper={{ ...baseWallpaper, unsplashTopic: 'wallpapers' }}
+        setWallpaper={setWallpaper}
+        prepared={3}
+        refilling={false}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('按相关度与点赞数')).toBeNull();
+    const latestButton = screen.getByTestId('unsplash-order-latest');
+    expect(latestButton.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('renders LocalOptions empty state with HintText outside local-grid', () => {
+    render(<LocalOptions locals={[]} addLocalFiles={vi.fn().mockResolvedValue(undefined)} />);
+
+    const grid = screen.getByTestId('local-grid');
+    const emptyHint = screen.getByText('添加几张你喜欢的图片，将按更换频率轮换');
+    expect(emptyHint.hasAttribute('data-settings-hint')).toBe(true);
+    expect(grid.contains(emptyHint)).toBe(false);
+  });
+
+  it('renders SourceStatus retry button without stray middot', () => {
+    const onRetry = vi.fn();
+    render(
+      <SourceStatus
+        prepared={0}
+        failure={{ message: '网络不可用', lastAt: Date.now() }}
+        refilling={false}
+        onRetry={onRetry}
+      />,
+    );
+
+    const retryButton = screen.getByRole('button', { name: '重试' });
+    expect(retryButton.textContent?.trim()).toBe('重试');
+    expect(retryButton.textContent).not.toContain('·');
+
+    fireEvent.click(retryButton);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

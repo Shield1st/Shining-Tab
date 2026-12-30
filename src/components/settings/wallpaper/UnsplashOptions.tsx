@@ -65,20 +65,21 @@ export function UnsplashOptions(props: SourceOptionsProps) {
           className={inputClass}
         />
       )}
-      <SettingsBlock
-        label="排序"
-        hint={wallpaper.unsplashTopic === 'custom' ? '按相关度与点赞数' : undefined}
-      >
-        <SegmentedControl
-          value={wallpaper.unsplashOrder}
-          options={[
-            { id: 'popular', name: '热门' },
-            { id: 'latest', name: '最新' },
-          ]}
-          onChange={(unsplashOrder) => setWallpaper({ unsplashOrder })}
-          testIdPrefix="unsplash-order"
-          ariaLabel="排序"
-        />
+      <SettingsBlock label="排序">
+        {wallpaper.unsplashTopic === 'custom' ? (
+          <HintText>按相关度与点赞数</HintText>
+        ) : (
+          <SegmentedControl
+            value={wallpaper.unsplashOrder}
+            options={[
+              { id: 'popular', name: '热门' },
+              { id: 'latest', name: '最新' },
+            ]}
+            onChange={(unsplashOrder) => setWallpaper({ unsplashOrder })}
+            testIdPrefix="unsplash-order"
+            ariaLabel="排序"
+          />
+        )}
       </SettingsBlock>
 
       {hasKey && !editingKey ? (

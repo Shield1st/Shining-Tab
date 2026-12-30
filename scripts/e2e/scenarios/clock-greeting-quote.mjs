@@ -42,7 +42,7 @@ export default async function clockGreetingQuote(t) {
   t.assert((await t.page.getByTestId('clock-wide-quote').count()) === 0, '默认状态不应显示大字横幅每日一言');
 
   // Open Settings -> 组件 -> 时钟 and enable greeting + nickname + daily quote
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-panel-widgets').waitFor({ state: 'visible' });
@@ -116,7 +116,7 @@ export default async function clockGreetingQuote(t) {
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('clock-custom-motto-input').fill('静水流深，步履不停');
@@ -156,7 +156,7 @@ export default async function clockGreetingQuote(t) {
   // Clear custom motto and verify daily quote restores immediately
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('clock-custom-motto-input').fill('');

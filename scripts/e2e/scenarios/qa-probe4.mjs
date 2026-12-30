@@ -90,7 +90,7 @@ export default async function qaProbe4(t) {
 
   // settings widgets scan
   await t.page.keyboard.press('Escape');
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.waitForTimeout(300);
   const drawerBox = await t.page.getByTestId('settings-drawer').boundingBox();

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Keyboard, X } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { SETTINGS_TAB_EVENT, SETTINGS_TAB_KEY, type SettingsTab } from './settings/navigation';
 import { SegmentedControl } from './settings/ui/SegmentedControl';
+import { StatusRow, statusActionClass } from './settings/ui/StatusRow';
 import { WallpaperTab } from './settings/WallpaperTab';
 import { AppearanceTab } from './settings/AppearanceTab';
 import { WidgetsTab } from './settings/WidgetsTab';
@@ -34,6 +35,7 @@ const readTab = (): SettingsTab => {
 export function SettingsPanel() {
   const isSettingsOpen = useLayoutStore((state) => state.isSettingsOpen);
   const toggleSettings = useLayoutStore((state) => state.toggleSettings);
+  const setShortcutHelpOpen = useLayoutStore((state) => state.setShortcutHelpOpen);
   const [tab, setTab] = useState<SettingsTab>(readTab);
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -80,6 +82,7 @@ export function SettingsPanel() {
         aria-labelledby="settings-drawer-title"
         tabIndex={-1}
         data-testid="settings-drawer"
+        data-overlay-surface
         className="flex h-full w-[440px] flex-col border-l border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)] focus:outline-none"
       >
         <div className="mb-5 flex items-center justify-between">
@@ -123,13 +126,30 @@ export function SettingsPanel() {
           {tab === 'data' && <DataTab />}
         </div>
 
-        <div className="mt-4 border-t border-zinc-200/70 pt-4 text-center dark:border-white/10">
-          <p className="text-xs text-zinc-400">
+        <div className="mt-4 border-t border-zinc-200/70 pt-4 dark:border-white/10">
+          <StatusRow
+            testId="settings-footer-row"
+            className="text-zinc-400"
+            action={
+              <button
+                type="button"
+                data-testid="settings-shortcut-help-trigger"
+                onClick={() => {
+                  toggleSettings();
+                  setShortcutHelpOpen(true);
+                }}
+                className={`${statusActionClass} bg-zinc-100 text-zinc-700 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700`}
+              >
+                <Keyboard size={12} aria-hidden="true" />
+                <span>快捷键指南</span>
+              </button>
+            }
+          >
             Shining Tab v
             {typeof chrome !== 'undefined' && chrome.runtime?.getManifest
               ? chrome.runtime.getManifest().version
               : 'dev'}
-          </p>
+          </StatusRow>
         </div>
       </div>
     </div>

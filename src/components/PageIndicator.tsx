@@ -4,6 +4,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
 import { Z_INDEX } from '../utils/overlayGuard';
+import {
+  getWorkspaceTabAriaLabel,
+  getWorkspaceTabTooltip,
+} from '../utils/shortcutRegistry';
 import { MAX_PAGES, useLayoutStore } from '../store/layoutStore';
 import { getPageDisplayName, hasCustomPageMeta } from '../utils/workspacePages';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -106,7 +110,8 @@ export function PageIndicator() {
               const meta = pageMeta[index];
               const label = getPageDisplayName(index, pageMeta);
               const isActive = currentPage === index;
-              const shortcutHint = `Alt+${index + 1}`;
+              const tabTooltip = getWorkspaceTabTooltip(label, index);
+              const tabAriaLabel = getWorkspaceTabAriaLabel(label, index);
 
               return (
                 <button
@@ -114,9 +119,9 @@ export function PageIndicator() {
                   type="button"
                   data-testid={`workspace-tab-${index}`}
                   data-workspace-tab={index}
-                  aria-label={`切换到 ${label} (${shortcutHint})`}
+                  aria-label={tabAriaLabel}
                   aria-current={isActive ? 'page' : undefined}
-                  title={`${label} (${shortcutHint})`}
+                  title={tabTooltip}
                   onClick={() => setCurrentPage(index)}
                   onDoubleClick={() => {
                     setCurrentPage(index);
@@ -206,8 +211,13 @@ export function PageIndicator() {
         {/* Subtle Page Counter - only show if more than 1 page */}
         {totalPages > 1 && (
           <div
+            data-testid="page-counter"
+            style={{
+              color: 'var(--fg-muted)',
+              textShadow: 'var(--text-halo)',
+            }}
             className={clsx(
-              'text-center text-xs font-medium text-zinc-500 dark:text-white/50',
+              'text-center text-xs font-medium',
               position === 'top'
                 ? 'pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap'
                 : 'mt-1.5',

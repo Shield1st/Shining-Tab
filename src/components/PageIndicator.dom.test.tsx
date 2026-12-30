@@ -162,7 +162,10 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
     });
 
     render(<PageIndicator />);
-    expect(screen.getByText('1 / 3')).toBeTruthy();
+    const counter = screen.getByTestId('page-counter');
+    expect(counter.textContent).toBe('1 / 3');
+    expect(counter.style.color).toBe('var(--fg-muted)');
+    expect(counter.style.textShadow).toBe('var(--text-halo)');
 
     fireEvent.click(screen.getByTestId('workspace-tab-2'));
     expect(useLayoutStore.getState().currentPage).toBe(2);

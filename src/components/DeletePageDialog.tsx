@@ -2,6 +2,7 @@ import { AlertTriangle, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 export function DeletePageDialog() {
     const {
@@ -17,6 +18,12 @@ export function DeletePageDialog() {
             currentPage: state.currentPage,
         })),
     );
+
+    useOverlayEscape('delete-page-dialog', isDeletePageDialogOpen, () => {
+        if (useLayoutStore.getState().isDeletePageDialogOpen) {
+            toggleDeletePageDialog();
+        }
+    });
 
     const handleConfirm = () => {
         removePage(currentPage);

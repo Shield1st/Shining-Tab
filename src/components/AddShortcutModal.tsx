@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { X } from 'lucide-react';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
+import { useOverlayEscape } from '../utils/overlayGuard';
 import { ShortcutIcon } from './ShortcutIcon';
 
 export function AddShortcutModal() {
@@ -87,14 +88,24 @@ export function AddShortcutModal() {
     };
   }, [editingFolderShortcut, editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
 
-  const handleClose = () => {
-    toggleAddShortcut();
+  const handleClose = useCallback(() => {
+    if (useLayoutStore.getState().isAddShortcutOpen) {
+      toggleAddShortcut();
+    }
     setEditingWidgetId(null);
     setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
     setIsFetching(false);
-  };
+  }, [
+    toggleAddShortcut,
+    setEditingWidgetId,
+    setEditingFolderShortcut,
+    setPendingAddPosition,
+    setPendingShortcutData,
+  ]);
+
+  useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);
 
   const normalizeUrl = (url: string) => {
     if (!url) return '';

@@ -40,6 +40,7 @@ import {
   type ShortcutSearchItem,
   type WorkspaceCommandId,
 } from '../utils/localSearch';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 interface WebFallbackItem {
   kind: 'web-fallback';
@@ -140,18 +141,11 @@ export function CommandPalette() {
     inputRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const onCaptureKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229 || composingRef.current) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        dismissPalette();
-      }
-    };
-    window.addEventListener('keydown', onCaptureKeyDown, true);
-    return () => window.removeEventListener('keydown', onCaptureKeyDown, true);
-  }, [dismissPalette]);
+  useOverlayEscape('command-palette', true, () => {
+    if (composingRef.current) return true;
+    dismissPalette();
+    return true;
+  });
 
   const trimmedQuery = query.trim();
 
@@ -330,12 +324,6 @@ export function CommandPalette() {
       event.preventDefault();
       executeEntry(activeItem, event.metaKey || event.ctrlKey);
       return;
-    }
-
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      dismissPalette();
     }
   };
 

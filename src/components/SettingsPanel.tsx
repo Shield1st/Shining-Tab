@@ -79,7 +79,7 @@ export function SettingsPanel() {
         aria-labelledby="settings-drawer-title"
         tabIndex={-1}
         data-testid="settings-drawer"
-        className="flex h-full w-[440px] flex-col border-l border-white/60 bg-white/85 p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-2xl focus:outline-none dark:border-white/10 dark:bg-zinc-900/80"
+        className="flex h-full w-[440px] flex-col border-l border-white/60 bg-white/85 p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)] focus:outline-none dark:border-white/10 dark:bg-zinc-900/80"
       >
         <div className="mb-5 flex items-center justify-between">
           <h2 id="settings-drawer-title" className="text-xl font-bold text-zinc-800 dark:text-white">
@@ -89,7 +89,7 @@ export function SettingsPanel() {
             type="button"
             aria-label="关闭设置"
             onClick={toggleSettings}
-            className="rounded-full p-2 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:hover:bg-zinc-800"
+            className="rounded-full p-2 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] dark:hover:bg-zinc-800"
           >
             <X size={20} className="text-zinc-500" />
           </button>

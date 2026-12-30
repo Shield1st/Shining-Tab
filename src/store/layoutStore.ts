@@ -13,6 +13,7 @@ import {
   normalizePageMeta,
   sanitizePageIcon,
   sanitizePageName,
+  type AccentColorId,
   type AppearanceSettings,
   type CustomSearchEngine,
   type GeneralConfig,
@@ -23,8 +24,10 @@ import {
   type PomodoroSettings,
   type PomodoroState,
   type ProductivityState,
+  type ThemePresetId,
   type TodoItem,
   type WallpaperSettings,
+  type WidgetRadiusId,
   type WidgetSettings,
   type WorkspaceIconId,
 } from './migrations';
@@ -57,6 +60,7 @@ export {
   DEFAULT_WIDGET_SETTINGS,
 };
 export type {
+  AccentColorId,
   AppearanceSettings,
   CustomSearchEngine,
   GeneralConfig,
@@ -67,8 +71,10 @@ export type {
   PomodoroSettings,
   PomodoroState,
   ProductivityState,
+  ThemePresetId,
   TodoItem,
   WallpaperSettings,
+  WidgetRadiusId,
   WidgetSettings,
   WorkspaceIconId,
 };

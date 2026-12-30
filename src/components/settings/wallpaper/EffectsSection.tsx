@@ -18,7 +18,7 @@ export function EffectsSection() {
           step={5}
           value={wallpaper.dim}
           onChange={(event) => setWallpaperSettings({ dim: Number(event.target.value) })}
-          className="w-full accent-indigo-600"
+          className="w-full accent-[var(--accent)]"
         />
       </SettingsBlock>
       <SettingsBlock label="模糊" htmlFor="blur-slider" labelRight={`${wallpaper.blur}px`}>
@@ -31,7 +31,7 @@ export function EffectsSection() {
           step={1}
           value={wallpaper.blur}
           onChange={(event) => setWallpaperSettings({ blur: Number(event.target.value) })}
-          className="w-full accent-indigo-600"
+          className="w-full accent-[var(--accent)]"
         />
       </SettingsBlock>
     </SettingsSection>

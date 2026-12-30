@@ -85,6 +85,9 @@ export interface WallpaperSettings {
 export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
 export type PageSwitcherPosition = 'bottom' | 'top';
+export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
+export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
+export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
 
 export const WORKSPACE_ICON_IDS = [
   'home',
@@ -121,6 +124,10 @@ export interface AppearanceSettings {
   showLabels: boolean;
   iconSize: IconSize;
   pageSwitcherPosition: PageSwitcherPosition;
+  themePreset: ThemePresetId;
+  glassBlur: number;
+  widgetRadius: WidgetRadiusId;
+  accentColor: AccentColorId;
 }
 
 export interface GeneralConfig {
@@ -252,6 +259,10 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   showLabels: true,
   iconSize: 'md',
   pageSwitcherPosition: 'bottom',
+  themePreset: 'aurora',
+  glassBlur: 24,
+  widgetRadius: 'pill',
+  accentColor: 'indigo',
 };
 
 export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
@@ -321,6 +332,9 @@ const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorite
 const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
 export const PAGE_SWITCHER_POSITIONS: readonly PageSwitcherPosition[] = ['bottom', 'top'];
+const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
+const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
+const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
 
 const clampNumber = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
@@ -468,6 +482,10 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
       PAGE_SWITCHER_POSITIONS,
       DEFAULT_APPEARANCE.pageSwitcherPosition,
     ),
+    themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
+    glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
+    widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
+    accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),
   };
 };
 

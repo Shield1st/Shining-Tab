@@ -96,8 +96,8 @@ function TodoTabView() {
               className={clsx(
                 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors disabled:opacity-40',
                 dailyFocusCompleted
-                  ? 'border-indigo-500 bg-indigo-500 text-white'
-                  : 'border-zinc-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-zinc-600 dark:bg-zinc-800',
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                  : 'border-zinc-300 bg-white/80 text-transparent hover:border-[var(--accent)] dark:border-zinc-600 dark:bg-zinc-800',
               )}
             >
               <Check size={13} strokeWidth={3} />
@@ -142,7 +142,7 @@ function TodoTabView() {
             type="submit"
             data-testid="todo-add-btn"
             disabled={draft.trim().length === 0}
-            className="flex h-10 shrink-0 items-center gap-1 rounded-[10px] bg-indigo-500 px-3.5 text-sm font-medium text-white transition-colors hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-10 shrink-0 items-center gap-1 rounded-[10px] bg-[var(--accent)] px-3.5 text-sm font-medium text-white transition-all hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus size={16} />
             <span>添加</span>
@@ -173,8 +173,8 @@ function TodoTabView() {
                     className={clsx(
                       'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
                       item.completed
-                        ? 'border-indigo-500 bg-indigo-500 text-white'
-                        : 'border-zinc-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-zinc-600 dark:bg-zinc-800',
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                        : 'border-zinc-300 bg-white/80 text-transparent hover:border-[var(--accent)] dark:border-zinc-600 dark:bg-zinc-800',
                     )}
                   >
                     <Check size={13} strokeWidth={3} />
@@ -251,7 +251,7 @@ function NotesTabView() {
                   className={clsx(
                     'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
                     item.checked
-                      ? 'border-indigo-500 bg-indigo-500 text-white'
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
                       : 'border-zinc-300 bg-white/80 text-transparent dark:border-zinc-600 dark:bg-zinc-800',
                   )}
                 >
@@ -393,7 +393,7 @@ function PomodoroTabView() {
               type="button"
               data-testid="pomodoro-toggle-btn"
               onClick={handleToggle}
-              className="flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] bg-indigo-500 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-600"
+              className="flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-sm font-medium text-white transition-all hover:brightness-95"
             >
               {pomodoro.status === 'running' ? (
                 <>
@@ -437,7 +437,7 @@ function PomodoroTabView() {
           control={
             <span
               data-testid="pomodoro-completed-count"
-              className="text-sm font-semibold tabular-nums text-indigo-600 dark:text-indigo-400"
+              className="text-sm font-semibold tabular-nums text-[var(--accent)]"
             >
               {pomodoro.completedToday} 次
             </span>
@@ -502,7 +502,7 @@ export function ProductivityDrawer() {
         aria-modal="true"
         aria-label="效率面板"
         data-testid="productivity-drawer"
-        className="flex h-full w-[440px] flex-col border-l border-white/60 bg-white/85 p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80"
+        className="flex h-full w-[440px] flex-col border-l border-white/60 bg-white/85 p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)] dark:border-white/10 dark:bg-zinc-900/80"
       >
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-xl font-bold text-zinc-800 dark:text-white">效率面板</h2>

@@ -29,7 +29,8 @@ export type WorkspaceCommandId =
   | 'wallpaper-previous'
   | 'wallpaper-toggle-pause'
   | 'wallpaper-toggle-favorite'
-  | 'add-shortcut';
+  | 'add-shortcut'
+  | 'open-shortcut-help';
 
 export interface ShortcutSearchItem {
   kind: 'shortcut';
@@ -377,6 +378,28 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       title: '添加快捷方式',
       subtitle: '向当前页面添加新的网站快捷方式',
       keywords: ['添加', '新建', '快捷方式', '书签', '网站', 'add', 'shortcut', 'new', 'bookmark'],
+    },
+    {
+      kind: 'command',
+      id: 'command:open-shortcut-help',
+      commandId: 'open-shortcut-help',
+      title: '查看快捷键指南',
+      subtitle: '查看全局快捷键、工作区导航与命令面板语法',
+      keywords: [
+        '快捷键',
+        '指南',
+        '帮助',
+        '热键',
+        '键盘',
+        '语法',
+        '前缀',
+        'shortcuts',
+        'hotkeys',
+        'help',
+        'keyboard',
+        'cheatsheet',
+        '?',
+      ],
     },
     {
       kind: 'command',

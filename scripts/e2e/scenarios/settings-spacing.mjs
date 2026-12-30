@@ -448,7 +448,7 @@ const photo = {
 
 export default async function settingsSpacing(t) {
   const openDrawer = async (tab) => {
-    await t.page.locator('button[title="设置"]').click();
+    await t.page.locator('[data-testid="settings-trigger"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId(`settings-tab-${tab}`).click();
     await t.page.getByTestId(`settings-panel-${tab}`).waitFor({ state: 'visible' });
@@ -460,7 +460,7 @@ export default async function settingsSpacing(t) {
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: state(wallpaper()), version: 5 }) });
   await t.reload();
   await t.page.setViewportSize({ width: 1280, height: 900 });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
 
   // 本地图片 + 收藏：上传 3 张 fixture，再把第一张加入收藏，供“我的收藏/本地图片”两栏截图。

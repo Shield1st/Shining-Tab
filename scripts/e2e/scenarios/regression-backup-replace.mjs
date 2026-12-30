@@ -132,7 +132,7 @@ const putMeta = (t, meta) =>
   }, meta);
 
 const openDataTab = async (t) => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
 };
@@ -150,7 +150,7 @@ export default async function regressionBackupReplace(t) {
   await t.reload();
 
   // --- pre-import library: local X + remote favorite F1 ---------------------
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('local-file-input').setInputFiles(X_FILE);
   await t.page.waitForFunction(
@@ -213,7 +213,7 @@ export default async function regressionBackupReplace(t) {
   const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
-  await t.page.waitForSelector('button[title="设置"]');
+  await t.page.waitForSelector('[data-testid="settings-trigger"]');
   await t.page.waitForTimeout(800);
 
   const after = await readLibrary(t);
@@ -243,7 +243,7 @@ export default async function regressionBackupReplace(t) {
   t.assert(Boolean(f2After) && f2After.favorite === true, `F2 应为收藏：${JSON.stringify(f2After)}`);
 
   // --- UI shows the restored local library ---------------------------------
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.waitForFunction(

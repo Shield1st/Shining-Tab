@@ -70,7 +70,7 @@ export default async function qaRotation(t) {
     await t.clearAll();
     await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: makeState(rotation), version: 5 }) });
     await t.reload();
-    await t.page.locator('button[title="设置"]').click();
+    await t.page.locator('[data-testid="settings-trigger"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('local-file-input').setInputFiles(FILES);
     await t.page.waitForFunction(() => document.querySelectorAll('[data-testid="local-tile"]').length === 2, undefined, { timeout: 30_000 });

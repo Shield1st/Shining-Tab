@@ -133,7 +133,7 @@ export default async function backupErrors(t) {
   });
   await t.reload();
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByTestId('settings-panel-data').waitFor({ state: 'visible' });

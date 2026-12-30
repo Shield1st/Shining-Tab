@@ -208,7 +208,7 @@ export default async function workspacePages(t) {
   await t.page.locator('[data-widget-id="sc-home"]').waitFor({ state: 'visible' });
 
   // 4. Switcher placement setting in AppearanceTab (top -> bottom)
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   const settingsDrawer = t.page.getByTestId('settings-drawer');
   await settingsDrawer.waitFor({ state: 'visible' });
   await settingsDrawer.getByRole('tab', { name: '外观' }).click();
@@ -270,7 +270,7 @@ export default async function workspacePages(t) {
   await t.page.locator('button[title="完成"]').click();
 
   // 7. Backup export & restore roundtrip preserves workspace names and icons
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await settingsDrawer.waitFor({ state: 'visible' });
   await settingsDrawer.getByRole('tab', { name: '数据' }).click();
   const downloadPromise = t.page.waitForEvent('download');
@@ -290,7 +290,7 @@ export default async function workspacePages(t) {
     [LAYOUT_KEY]: JSON.stringify({ state: makeState([page0]), version: 6 }),
   });
   await t.reload();
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await settingsDrawer.waitFor({ state: 'visible' });
   await settingsDrawer.getByRole('tab', { name: '数据' }).click();
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(backupPath);

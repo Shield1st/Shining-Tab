@@ -153,7 +153,7 @@ export default async function flipAndWorldClock(t) {
   await t.shot('01-flip-and-world-clock-desktop');
 
   // 5. Open Settings -> 组件 -> 世界时钟: search & add 旧金山, remove 伦敦
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-world-clock').waitFor({ state: 'visible' });

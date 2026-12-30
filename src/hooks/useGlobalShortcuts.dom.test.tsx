@@ -31,6 +31,7 @@ function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
+      isShortcutHelpOpen: false,
       openFolderId: null,
       contextMenuTarget: null,
       draggingFolderShortcut: null,
@@ -296,5 +297,50 @@ describe('useGlobalShortcuts', () => {
     // Next Escape exits Zen mode
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isZenMode).toBe(false);
+  });
+
+  it('toggles ShortcutHelpModal on ? while ignoring editable targets, IME, and other blocking overlays', () => {
+    const { getByTestId } = render(<Harness />);
+    const otherInput = getByTestId('other-input');
+
+    // Opens on idle canvas
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(true);
+
+    // Blocks Cmd/Ctrl+, while ShortcutHelpModal is open
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Pressing ? again toggles it closed when it is the active overlay
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+
+    // Ignored when input is focused
+    fireEvent.keyDown(otherInput, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+
+    // Ignored in contenteditable element
+    const editableDiv = document.createElement('div');
+    editableDiv.setAttribute('contenteditable', 'true');
+    document.body.appendChild(editableDiv);
+    fireEvent.keyDown(editableDiv, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+    editableDiv.remove();
+
+    // Ignored during IME composition
+    const composingQuestion = new KeyboardEvent('keydown', {
+      key: '?',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composingQuestion, 'isComposing', { value: true });
+    window.dispatchEvent(composingQuestion);
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+
+    // Ignored when another blocking overlay is open
+    useLayoutStore.setState({ isSettingsOpen: true });
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
   });
 });

@@ -43,6 +43,7 @@ import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { openExternalUrl } from '../utils/safeUrl';
+import { getPageDisplayName } from '../utils/workspacePages';
 
 type SubmenuId = 'appearance' | 'add-widget' | 'move';
 
@@ -71,6 +72,7 @@ export interface ContextMenuProps {
 export function ContextMenu({ position, onClose }: ContextMenuProps) {
   const {
     pages,
+    pageMeta,
     currentPage,
     addItem,
     removeItem,
@@ -90,6 +92,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
+      pageMeta: state.pageMeta,
       currentPage: state.currentPage,
       addItem: state.addItem,
       removeItem: state.removeItem,
@@ -639,39 +642,48 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
                         <span>移出到桌面</span>
                       </button>
                     )}
-                    {otherPageIndices.map((pageIndex) => (
-                      <button
-                        key={`move-page-${pageIndex}`}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleMoveToPage(pageIndex)}
-                        className={`${itemClass} group`}
-                      >
-                        <Layers size={15} className={iconClass} />
-                        <span>第 {pageIndex + 1} 页</span>
-                      </button>
-                    ))}
+                    {otherPageIndices.map((pageIndex) => {
+                      const pageLabel = getPageDisplayName(pageIndex, pageMeta);
+                      return (
+                        <button
+                          key={`move-page-${pageIndex}`}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleMoveToPage(pageIndex)}
+                          className={`${itemClass} group`}
+                        >
+                          <Layers size={15} className={`shrink-0 ${iconClass}`} />
+                          <span className="truncate">{pageLabel}</span>
+                        </button>
+                      );
+                    })}
                     {(Boolean(sourceFolderId) || otherPageIndices.length > 0) &&
                       targetFolders.length > 0 && (
                         <div role="separator" className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
                       )}
-                    {targetFolders.map((folder) => (
-                      <button
-                        key={`move-folder-${folder.id}`}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleMoveToFolder(folder.id)}
-                        className={`${itemClass} group justify-between gap-2`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <Folder size={15} className={`shrink-0 ${iconClass}`} />
-                          <span className="truncate">{folder.title}</span>
-                        </div>
-                        <span className="shrink-0 text-[11px] opacity-65">
-                          第 {folder.pageIndex + 1} 页
-                        </span>
-                      </button>
-                    ))}
+                    {targetFolders.map((folder) => {
+                      const pageLabel = getPageDisplayName(folder.pageIndex, pageMeta);
+                      return (
+                        <button
+                          key={`move-folder-${folder.id}`}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleMoveToFolder(folder.id)}
+                          className={`${itemClass} group justify-between gap-2`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <Folder size={15} className={`shrink-0 ${iconClass}`} />
+                            <span className="truncate">{folder.title}</span>
+                          </div>
+                          <span
+                            title={pageLabel}
+                            className="max-w-[76px] shrink-0 truncate text-[11px] opacity-65"
+                          >
+                            {pageLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

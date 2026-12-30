@@ -109,6 +109,7 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 24,
+      glassOpacity: 100,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
@@ -156,11 +157,12 @@ describe('migrateLayoutState', () => {
       basePreset: 'aurora',
     });
 
-    // Out-of-range blur is clamped and invalid enums fall back to defaults.
+    // Out-of-range blur and opacity are clamped and invalid enums fall back to defaults.
     expect(
       migrateAppearance({
         themePreset: 'unknown-preset',
         glassBlur: 120,
+        glassOpacity: 240,
         widgetRadius: 'roundest',
         accentColor: 'neon',
       }),
@@ -168,6 +170,7 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 32,
+      glassOpacity: 150,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
@@ -625,9 +628,15 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 24,
+      glassOpacity: 100,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
+
+    expect(migrateAppearance({ glassOpacity: 5 }).glassOpacity).toBe(20);
+    expect(migrateAppearance({ glassOpacity: 124.6 }).glassOpacity).toBe(125);
+    expect(migrateAppearance({ glassOpacity: 'opaque' }).glassOpacity).toBe(100);
+    expect(migrateAppearance({ glassOpacity: Number.NaN }).glassOpacity).toBe(100);
 
     const withMeta = migrateLayoutState(
       {
@@ -704,6 +713,8 @@ describe('migrateLayoutState', () => {
       greetingName: '',
       showQuote: false,
       customMotto: '',
+      fontStyle: 'sans',
+      fontWeight: 'thin',
     });
 
     const sanitized = migrateWidgets({
@@ -728,12 +739,25 @@ describe('migrateLayoutState', () => {
         greetingName: 123,
         showQuote: 1,
         customMotto: null,
+        fontStyle: 'comic-sans',
+        fontWeight: 'black',
       },
     });
     expect(invalidTypes.clock.showGreeting).toBe(false);
     expect(invalidTypes.clock.greetingName).toBe('');
     expect(invalidTypes.clock.showQuote).toBe(false);
     expect(invalidTypes.clock.customMotto).toBe('');
+    expect(invalidTypes.clock.fontStyle).toBe('sans');
+    expect(invalidTypes.clock.fontWeight).toBe('thin');
+
+    const validTypography = migrateWidgets({
+      clock: {
+        fontStyle: 'serif',
+        fontWeight: 'bold',
+      },
+    });
+    expect(validTypography.clock.fontStyle).toBe('serif');
+    expect(validTypography.clock.fontWeight).toBe('bold');
   });
 
   it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {

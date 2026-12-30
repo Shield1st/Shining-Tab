@@ -92,6 +92,8 @@ export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'cust
 export type CuratedThemePresetId = Exclude<ThemePresetId, 'custom'>;
 export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
 export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
+export type ClockFontStyle = 'sans' | 'serif' | 'mono' | 'rounded';
+export type ClockFontWeight = 'thin' | 'regular' | 'bold';
 
 export const WORKSPACE_ICON_IDS = [
   'home',
@@ -131,6 +133,7 @@ export interface AppearanceSettings {
   themePreset: ThemePresetId;
   basePreset: CuratedThemePresetId;
   glassBlur: number;
+  glassOpacity: number;
   widgetRadius: WidgetRadiusId;
   accentColor: AccentColorId;
 }
@@ -283,6 +286,8 @@ export interface WidgetSettings {
     greetingName: string;
     showQuote: boolean;
     customMotto: string;
+    fontStyle: ClockFontStyle;
+    fontWeight: ClockFontWeight;
   };
   worldClock: WorldClockSettings;
   /**
@@ -307,6 +312,8 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
     greetingName: '',
     showQuote: false,
     customMotto: '',
+    fontStyle: 'sans',
+    fontWeight: 'thin',
   },
   worldClock: {
     cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
@@ -360,6 +367,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   themePreset: 'aurora',
   basePreset: 'aurora',
   glassBlur: 24,
+  glassOpacity: 100,
   widgetRadius: 'pill',
   accentColor: 'indigo',
 };
@@ -499,6 +507,8 @@ const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper
 const CURATED_THEME_PRESETS: CuratedThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper'];
 const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
 const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
+const CLOCK_FONT_STYLES: readonly ClockFontStyle[] = ['sans', 'serif', 'mono', 'rounded'];
+const CLOCK_FONT_WEIGHTS: readonly ClockFontWeight[] = ['thin', 'regular', 'bold'];
 
 const clampNumber = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
@@ -700,6 +710,7 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
     themePreset,
     basePreset,
     glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
+    glassOpacity: clampNumber(appearance.glassOpacity, 20, 150, DEFAULT_APPEARANCE.glassOpacity),
     widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
     accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),
   };
@@ -828,6 +839,8 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       greetingName: sanitizeClockText(clock.greetingName, MAX_CLOCK_GREETING_NAME_LENGTH),
       showQuote: bool(clock.showQuote, DEFAULT_WIDGET_SETTINGS.clock.showQuote),
       customMotto: sanitizeClockText(clock.customMotto, MAX_CLOCK_CUSTOM_MOTTO_LENGTH),
+      fontStyle: pick(clock.fontStyle, CLOCK_FONT_STYLES, DEFAULT_WIDGET_SETTINGS.clock.fontStyle),
+      fontWeight: pick(clock.fontWeight, CLOCK_FONT_WEIGHTS, DEFAULT_WIDGET_SETTINGS.clock.fontWeight),
     },
     worldClock: {
       cities: migrateWorldClockCities(widgets.worldClock),

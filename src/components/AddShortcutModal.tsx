@@ -30,6 +30,7 @@ import {
   validateCustomIconFile,
 } from '../utils/safeUrl';
 import { ShortcutIcon } from './ShortcutIcon';
+import { getPageDisplayName } from '../utils/workspacePages';
 
 export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
 export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
@@ -58,6 +59,7 @@ const ICON_EDITOR_TABS: readonly { id: IconEditorTab; label: string }[] = [
 export function AddShortcutModal() {
   const {
     pages,
+    pageMeta,
     currentPage,
     isAddShortcutOpen,
     toggleAddShortcut,
@@ -955,7 +957,7 @@ export function AddShortcutModal() {
               <optgroup label="页面">
                 {pages.map((_, pageIndex) => (
                   <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
-                    第 {pageIndex + 1} 页
+                    {getPageDisplayName(pageIndex, pageMeta)}
                   </option>
                 ))}
               </optgroup>
@@ -963,7 +965,7 @@ export function AddShortcutModal() {
                 <optgroup label="文件夹">
                   {folderOptions.map((folder) => (
                     <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
-                      第 {folder.pageIndex + 1} 页 · {folder.title}
+                      {getPageDisplayName(folder.pageIndex, pageMeta)} · {folder.title}
                     </option>
                   ))}
                 </optgroup>

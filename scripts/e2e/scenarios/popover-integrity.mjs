@@ -118,7 +118,7 @@ export default async function popoverIntegrity(t) {
   await engineMenu.waitFor({ state: 'hidden' });
 
   // --- Check 2: widget-appearance-menu on earlier-DOM Clock next to later-DOM Calendar ---
-  await t.page.getByTestId('edit-layout-trigger').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   await t.page.waitForTimeout(250);
 

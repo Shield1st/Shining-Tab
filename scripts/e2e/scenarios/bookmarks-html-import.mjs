@@ -339,7 +339,7 @@ export default async function bookmarksHtmlImport(t) {
   const flatRollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-rollback-button').click();
   await flatRollbackLoad;
-  await t.page.waitForSelector('[data-testid="settings-trigger"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
 
   const afterFlatRollbackState = await readStoredState(t);
   const flatRolledBackIds = afterFlatRollbackState.pages[0].map((item) => item.i).sort();

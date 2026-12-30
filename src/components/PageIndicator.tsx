@@ -84,10 +84,11 @@ export function PageIndicator() {
         )}
 
         <motion.nav
+          data-testid="page-indicator"
           aria-label="工作区切换"
           initial={{ y: position === 'top' ? -12 : 16, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-2 py-1.5 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-black/40"
+          className="flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2 py-1.5 shadow-lg backdrop-blur-[length:var(--glass-blur)]"
         >
           <div className="flex items-center gap-1">
             {Array.from({ length: totalPages }, (_, index) => {
@@ -113,7 +114,7 @@ export function PageIndicator() {
                   className={clsx(
                     'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 active:scale-95',
                     isActive
-                      ? 'bg-white text-indigo-600 shadow-sm dark:bg-white/20 dark:text-white'
+                      ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-white/20 dark:text-white'
                       : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-white/70 dark:hover:bg-white/10 dark:hover:text-white',
                   )}
                 >
@@ -143,7 +144,7 @@ export function PageIndicator() {
                   className={clsx(
                     'rounded-full p-1.5 transition-all active:scale-90',
                     activeEditPageIndex === currentPage
-                      ? 'bg-indigo-500/15 text-indigo-600 dark:bg-indigo-400/25 dark:text-indigo-200'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white',
                   )}
                   title="重命名页面"
@@ -179,7 +180,7 @@ export function PageIndicator() {
                     'rounded-full p-1.5 transition-all',
                     !canAddPage
                       ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
-                      : 'text-indigo-500 hover:bg-indigo-100 active:scale-90 dark:hover:bg-indigo-500/20',
+                      : 'text-[var(--accent)] hover:bg-[var(--accent-soft)] active:scale-90',
                   )}
                   title="添加新页面"
                   aria-label="添加新页面"

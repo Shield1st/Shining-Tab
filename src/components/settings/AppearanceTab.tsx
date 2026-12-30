@@ -9,6 +9,7 @@ import {
   THEME_PRESETS,
   WIDGET_RADIUS_OPTIONS,
   getAccentSwatch,
+  getThemePreset,
   resolvePresetPatch,
   resolveTunedAppearance,
 } from '../../theme/themePresets';
@@ -47,6 +48,7 @@ export function AppearanceTab() {
   const appearance = useLayoutStore((state) => state.appearance);
   const setAppearance = useLayoutStore((state) => state.setAppearance);
   const activeSwatch = getAccentSwatch(appearance.accentColor);
+  const basePresetName = getThemePreset(appearance.basePreset)?.name;
 
   return (
     <div className="flex flex-col gap-6">
@@ -54,7 +56,9 @@ export function AppearanceTab() {
         <SettingsBlock
           hint={
             appearance.themePreset === 'custom'
-              ? '当前为自定义参数，点击预设可恢复对应默认风格'
+              ? basePresetName
+                ? `当前为自定义参数（基于「${basePresetName}」），点击预设可恢复默认风格`
+                : '当前为自定义参数，点击预设可恢复对应默认风格'
               : undefined
           }
         >

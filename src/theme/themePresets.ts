@@ -1,15 +1,18 @@
 import type {
   AccentColorId,
   AppearanceSettings,
+  CuratedThemePresetId,
   ThemePresetId,
   WidgetRadiusId,
 } from '../store/migrations';
 
-export type CuratedThemePresetId = Exclude<ThemePresetId, 'custom'>;
+export type { CuratedThemePresetId };
 
 export interface ResolvedThemeTokens {
   glassBg: string;
+  glassBgElevated: string;
   glassBlur: string;
+  glassBorder: string;
   widgetRadius: string;
   accent: string;
   accentSoft: string;
@@ -23,6 +26,14 @@ export interface ThemePresetDefinition {
   widgetRadius: WidgetRadiusId;
   accentColor: AccentColorId;
   glassBg: {
+    light: string;
+    dark: string;
+  };
+  glassBgElevated: {
+    light: string;
+    dark: string;
+  };
+  glassBorder: {
     light: string;
     dark: string;
   };
@@ -110,6 +121,14 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
       light: 'rgba(255, 255, 255, 0.62)',
       dark: 'rgba(12, 14, 24, 0.34)',
     },
+    glassBgElevated: {
+      light: 'rgba(255, 255, 255, 0.85)',
+      dark: 'rgba(20, 22, 34, 0.82)',
+    },
+    glassBorder: {
+      light: 'rgba(255, 255, 255, 0.52)',
+      dark: 'rgba(255, 255, 255, 0.14)',
+    },
     previewBackdrop: 'linear-gradient(135deg, #6366f1 0%, #38bdf8 55%, #a855f7 100%)',
   },
   {
@@ -122,6 +141,14 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
     glassBg: {
       light: 'rgba(255, 255, 255, 0.42)',
       dark: 'rgba(15, 23, 42, 0.24)',
+    },
+    glassBgElevated: {
+      light: 'rgba(248, 252, 255, 0.78)',
+      dark: 'rgba(15, 23, 42, 0.74)',
+    },
+    glassBorder: {
+      light: 'rgba(255, 255, 255, 0.62)',
+      dark: 'rgba(186, 230, 253, 0.20)',
     },
     previewBackdrop: 'linear-gradient(135deg, #0ea5e9 0%, #67e8f9 55%, #e0f2fe 100%)',
   },
@@ -136,6 +163,14 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
       light: 'rgba(236, 246, 242, 0.72)',
       dark: 'rgba(9, 20, 18, 0.56)',
     },
+    glassBgElevated: {
+      light: 'rgba(238, 248, 244, 0.90)',
+      dark: 'rgba(10, 24, 21, 0.86)',
+    },
+    glassBorder: {
+      light: 'rgba(167, 243, 208, 0.48)',
+      dark: 'rgba(52, 211, 153, 0.22)',
+    },
     previewBackdrop: 'linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #10b981 100%)',
   },
   {
@@ -148,6 +183,14 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
     glassBg: {
       light: 'rgba(252, 248, 240, 0.76)',
       dark: 'rgba(34, 28, 22, 0.54)',
+    },
+    glassBgElevated: {
+      light: 'rgba(253, 249, 241, 0.92)',
+      dark: 'rgba(38, 31, 24, 0.88)',
+    },
+    glassBorder: {
+      light: 'rgba(253, 230, 138, 0.52)',
+      dark: 'rgba(251, 191, 36, 0.20)',
     },
     previewBackdrop: 'linear-gradient(135deg, #f59e0b 0%, #fde68a 55%, #fed7aa 100%)',
   },
@@ -175,16 +218,23 @@ export function clampGlassBlur(value: number): number {
 }
 
 export function resolveThemeTokens(
-  appearance: Pick<AppearanceSettings, 'themePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'>,
+  appearance: Pick<AppearanceSettings, 'themePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'> & {
+    basePreset?: CuratedThemePresetId;
+  },
   isDark: boolean,
 ): ResolvedThemeTokens {
-  const preset = getThemePreset(appearance.themePreset) ?? DEFAULT_PRESET;
+  const preset =
+    (appearance.themePreset !== 'custom' ? getThemePreset(appearance.themePreset) : undefined) ??
+    (appearance.basePreset ? getThemePreset(appearance.basePreset) : undefined) ??
+    DEFAULT_PRESET;
   const accent = getAccentSwatch(appearance.accentColor);
   const blurPx = clampGlassBlur(appearance.glassBlur);
 
   return {
     glassBg: isDark ? preset.glassBg.dark : preset.glassBg.light,
+    glassBgElevated: isDark ? preset.glassBgElevated.dark : preset.glassBgElevated.light,
     glassBlur: `${blurPx}px`,
+    glassBorder: isDark ? preset.glassBorder.dark : preset.glassBorder.light,
     widgetRadius: getWidgetRadiusPx(appearance.widgetRadius),
     accent: accent.color,
     accentSoft: isDark ? accent.softDark : accent.softLight,
@@ -198,8 +248,14 @@ export function applyThemeTokens(
   if (typeof tokens.glassBg === 'string' && tokens.glassBg) {
     root.style.setProperty('--glass-bg', tokens.glassBg);
   }
+  if (typeof tokens.glassBgElevated === 'string' && tokens.glassBgElevated) {
+    root.style.setProperty('--glass-bg-elevated', tokens.glassBgElevated);
+  }
   if (typeof tokens.glassBlur === 'string' && tokens.glassBlur) {
     root.style.setProperty('--glass-blur', tokens.glassBlur);
+  }
+  if (typeof tokens.glassBorder === 'string' && tokens.glassBorder) {
+    root.style.setProperty('--glass-border', tokens.glassBorder);
   }
   if (typeof tokens.widgetRadius === 'string' && tokens.widgetRadius) {
     root.style.setProperty('--widget-radius', tokens.widgetRadius);
@@ -214,10 +270,11 @@ export function applyThemeTokens(
 
 export function resolvePresetPatch(
   presetId: CuratedThemePresetId,
-): Pick<AppearanceSettings, 'themePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'> {
+): Pick<AppearanceSettings, 'themePreset' | 'basePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'> {
   const preset = getThemePreset(presetId) ?? DEFAULT_PRESET;
   return {
     themePreset: preset.id,
+    basePreset: preset.id,
     glassBlur: preset.glassBlur,
     widgetRadius: preset.widgetRadius,
     accentColor: preset.accentColor,
@@ -226,7 +283,8 @@ export function resolvePresetPatch(
 
 /**
  * Computes an appearance patch after tuning glassBlur, widgetRadius, or accentColor.
- * Switches themePreset to `'custom'` whenever the resulting values diverge from the active preset.
+ * Switches themePreset to `'custom'` whenever the resulting values diverge from the base preset,
+ * while preserving `basePreset` so the preset's glass surface palette is never lost.
  */
 export function resolveTunedAppearance(
   current: AppearanceSettings,
@@ -237,16 +295,19 @@ export function resolveTunedAppearance(
   const nextRadius = patch.widgetRadius ?? current.widgetRadius;
   const nextAccent = patch.accentColor ?? current.accentColor;
 
-  const activePreset = getThemePreset(current.themePreset);
-  const matchesActivePreset =
-    activePreset !== undefined &&
-    activePreset.glassBlur === nextBlur &&
-    activePreset.widgetRadius === nextRadius &&
-    activePreset.accentColor === nextAccent;
+  const basePreset =
+    (current.themePreset !== 'custom' ? getThemePreset(current.themePreset) : undefined) ??
+    getThemePreset(current.basePreset) ??
+    DEFAULT_PRESET;
+  const matchesBasePreset =
+    basePreset.glassBlur === nextBlur &&
+    basePreset.widgetRadius === nextRadius &&
+    basePreset.accentColor === nextAccent;
 
   return {
     ...patch,
     ...(patch.glassBlur !== undefined ? { glassBlur: nextBlur } : {}),
-    themePreset: matchesActivePreset ? activePreset.id : 'custom',
+    basePreset: basePreset.id,
+    themePreset: matchesBasePreset ? basePreset.id : 'custom',
   };
 }

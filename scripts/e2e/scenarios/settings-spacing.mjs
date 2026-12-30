@@ -185,7 +185,7 @@ const CASES = [
     prepare: async (t) => {
       await t.page
         .getByTestId('appearance-section-presets')
-        .getByText('当前为自定义参数，点击预设可恢复对应默认风格')
+        .getByText('当前为自定义参数（基于「极光磨砂」），点击预设可恢复默认风格')
         .waitFor({ state: 'visible', timeout: 10_000 });
     },
   },

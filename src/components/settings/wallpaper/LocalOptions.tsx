@@ -33,7 +33,7 @@ export function LocalOptions({ locals, addLocalFiles }: LocalOptionsProps) {
           type="button"
           data-testid="local-add"
           onClick={() => fileInputRef.current?.click()}
-          className="flex aspect-video flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-zinc-300 text-xs text-zinc-500 transition-colors hover:border-indigo-400 hover:text-indigo-500 dark:border-white/20 dark:text-zinc-400"
+          className="flex aspect-video flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-zinc-300 text-xs text-zinc-500 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] dark:border-white/20 dark:text-zinc-400"
         >
           <Plus size={18} />
           添加图片
@@ -57,7 +57,7 @@ export function LocalOptions({ locals, addLocalFiles }: LocalOptionsProps) {
               title="删除"
               aria-label="删除本地图片"
               onClick={() => void removeImage(meta.id)}
-              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
             >
               <X size={12} />
             </button>

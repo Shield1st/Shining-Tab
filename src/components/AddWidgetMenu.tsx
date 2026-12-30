@@ -57,7 +57,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
       placement="bottom-end"
       offset={8}
       testId="add-widget-menu"
-      className="w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2"
+      className="w-64 bg-[var(--glass-bg-elevated)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] rounded-[min(var(--widget-radius),24px)] shadow-2xl p-2"
     >
       <div className="px-2 py-2 mb-1">
         <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>
@@ -66,7 +66,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
       <div className="space-y-1">
         <button 
           onClick={() => handleAddWidget('clock')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Clock size={18} className="text-blue-500 group-hover:text-white/80"/>
             <span className="text-sm">时钟</span>
@@ -74,7 +74,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
 
         <button 
           onClick={() => handleAddWidget('world-clock')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Globe2 size={18} className="text-cyan-500 group-hover:text-white/80"/>
             <span className="text-sm">世界时钟</span>
@@ -82,7 +82,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
 
         <button 
           onClick={() => handleAddWidget('search')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Search size={18} className="text-purple-500 group-hover:text-white/80"/>
             <span className="text-sm">搜索栏</span>
@@ -90,7 +90,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
 
         <button 
           onClick={() => handleAddWidget('weather')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Cloud size={18} className="text-orange-500 group-hover:text-white/80"/>
             <span className="text-sm">天气</span>
@@ -98,7 +98,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
 
         <button 
           onClick={() => handleAddWidget('calendar')}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Calendar size={18} className="text-rose-500 group-hover:text-white/80"/>
             <span className="text-sm">日历</span>
@@ -111,7 +111,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
               toggleAddShortcut();
               onClose();
           }}
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <Globe size={18} className="text-green-500 group-hover:text-white/80"/>
             <span className="text-sm">网页快捷方式</span>
@@ -121,7 +121,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
           type="button"
           onClick={handleAddFolder}
           data-testid="add-folder-button"
-          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
         >
             <FolderPlus size={18} className="text-amber-500 group-hover:text-white/80"/>
             <span className="text-sm">新建文件夹</span>

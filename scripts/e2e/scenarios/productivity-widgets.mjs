@@ -74,6 +74,14 @@ async function assertNoOverflow(t, testId) {
 }
 
 export default async function productivityWidgets(t) {
+  // 1. Seed a clean offline layout and verify default layout has no productivity cards.
+  // Unload the initial default-Bing page via clearAll() before attaching the request listener.
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1440, height: 900 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
+  });
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -82,12 +90,6 @@ export default async function productivityWidgets(t) {
     }
   });
 
-  // 1. Seed a clean offline layout and verify default layout has no productivity cards
-  await t.clearAll();
-  await t.page.setViewportSize({ width: 1440, height: 900 });
-  await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
-  });
   await t.reload();
   await t.page.waitForSelector('.layout', { state: 'visible' });
 

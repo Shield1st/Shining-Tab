@@ -8,6 +8,10 @@ import {
   type WorldClockCity,
 } from '../../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedJson } from '../../utils/fetchResilience';
+import {
+  CLOCK_FONT_STYLE_OPTIONS,
+  CLOCK_FONT_WEIGHT_OPTIONS,
+} from '../../widgets/clock/clockTypography';
 import { searchCuratedCities, type CuratedWorldCity } from '../../widgets/world-clock/cities';
 import {
   AMBIENT_SOUND_OPTIONS,
@@ -370,6 +374,24 @@ export function WidgetsTab() {
             />
           }
         />
+        <SettingsBlock label="时钟字体">
+          <SegmentedControl
+            value={clock.fontStyle}
+            options={CLOCK_FONT_STYLE_OPTIONS}
+            onChange={(fontStyle) => setWidgetSettings({ clock: { fontStyle } })}
+            testIdPrefix="clock-font-style"
+            ariaLabel="时钟字体"
+          />
+        </SettingsBlock>
+        <SettingsBlock label="时钟字重">
+          <SegmentedControl
+            value={clock.fontWeight}
+            options={CLOCK_FONT_WEIGHT_OPTIONS}
+            onChange={(fontWeight) => setWidgetSettings({ clock: { fontWeight } })}
+            testIdPrefix="clock-font-weight"
+            ariaLabel="时钟字重"
+          />
+        </SettingsBlock>
         {clock.showGreeting && (
           <SettingsBlock
             label="问候称呼（可选）"

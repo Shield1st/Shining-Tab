@@ -8,6 +8,7 @@ import { usePomodoroTicker } from '../hooks/usePomodoroTicker';
 import { useNow } from '../widgets/useNow';
 import { formatGreeting } from '../widgets/clock/clockGreeting';
 import { formatDate, formatTime, lunarText, weekdayShort } from '../widgets/clock/clockText';
+import { CLOCK_TIME_TYPOGRAPHY_STYLE, clockTypographyVars } from '../widgets/clock/clockTypography';
 import { formatQuoteCopyText, resolveClockQuote } from '../widgets/clock/dailyQuotes';
 import { formatPomodoroDisplay, getPhaseLabel } from '../widgets/pomodoro/pomodoroTimer';
 
@@ -90,6 +91,7 @@ function ZenHeroClockContent() {
       data-testid="zen-hero-clock"
       className="pointer-events-none flex select-none flex-col items-center justify-center px-6 text-center"
       style={{
+        ...clockTypographyVars(settings),
         color: 'var(--fg)',
         textShadow: 'var(--text-halo)',
         fontVariantNumeric: 'tabular-nums',
@@ -112,10 +114,11 @@ function ZenHeroClockContent() {
       )}
 
       <div
+        data-testid="zen-hero-time"
         className="flex items-baseline whitespace-nowrap tracking-tight"
         style={{
+          ...CLOCK_TIME_TYPOGRAPHY_STYLE,
           fontSize: 'clamp(4.5rem, 11vw, 8.5rem)',
-          fontWeight: 250,
           lineHeight: 1,
         }}
       >

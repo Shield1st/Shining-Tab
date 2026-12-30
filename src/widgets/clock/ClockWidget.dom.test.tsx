@@ -6,6 +6,7 @@ import { FlipClock } from './FlipClock';
 import { MinimalClock } from './MinimalClock';
 import { WideClock } from './WideClock';
 import { getDailyQuote } from './dailyQuotes';
+import { resolveClockTypography } from './clockTypography';
 import type { ClockSettings } from './types';
 
 const at = (hour: number, minute = 0, second = 0) =>
@@ -19,6 +20,8 @@ const makeSettings = (overrides: Partial<ClockSettings> = {}): ClockSettings => 
   greetingName: '',
   showQuote: false,
   customMotto: '',
+  fontStyle: 'sans',
+  fontWeight: 'thin',
   ...overrides,
 });
 
@@ -82,6 +85,36 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
 
       expect(getByTestId('clock-minimal').textContent).not.toContain('下午好');
       expect(queryByText('保持专注')).toBeNull();
+    });
+
+    it('applies --clock-font-family and --clock-font-weight while keeping tabular-nums', () => {
+      const { getByTestId, rerender } = render(
+        <MinimalClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ fontStyle: 'sans', fontWeight: 'thin' })}
+        />,
+      );
+
+      const root = getByTestId('clock-minimal');
+      const timeRow = getByTestId('clock-minimal-time');
+      expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+        resolveClockTypography({ fontStyle: 'sans', fontWeight: 'thin' }).fontFamily,
+      );
+      expect(root.style.getPropertyValue('--clock-font-weight')).toBe('250');
+      expect(timeRow.style.fontFamily).toBe('var(--clock-font-family)');
+      expect(timeRow.style.fontWeight).toBe('var(--clock-font-weight)');
+      expect(timeRow.style.fontVariantNumeric).toBe('tabular-nums');
+
+      rerender(
+        <MinimalClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ fontStyle: 'serif', fontWeight: 'bold' })}
+        />,
+      );
+      expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+        resolveClockTypography({ fontStyle: 'serif', fontWeight: 'bold' }).fontFamily,
+      );
+      expect(root.style.getPropertyValue('--clock-font-weight')).toBe('600');
     });
   });
 
@@ -171,6 +204,25 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       );
       expect(queryByTestId('clock-wide-greeting')?.textContent).toBe('下午好');
       expect(queryByTestId('clock-wide-quote')?.textContent).toBe('静水流深，步履不停');
+    });
+
+    it('applies --clock-font-family and --clock-font-weight while keeping tabular-nums', () => {
+      const { getByTestId } = render(
+        <WideClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ fontStyle: 'mono', fontWeight: 'regular' })}
+        />,
+      );
+
+      const root = getByTestId('clock-wide');
+      const timeRow = getByTestId('clock-wide-time');
+      expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+        resolveClockTypography({ fontStyle: 'mono', fontWeight: 'regular' }).fontFamily,
+      );
+      expect(root.style.getPropertyValue('--clock-font-weight')).toBe('400');
+      expect(timeRow.style.fontFamily).toBe('var(--clock-font-family)');
+      expect(timeRow.style.fontWeight).toBe('var(--clock-font-weight)');
+      expect(timeRow.style.fontVariantNumeric).toBe('tabular-nums');
     });
   });
 

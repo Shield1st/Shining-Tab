@@ -123,7 +123,7 @@ export default async function iconEditorAndMoves(t) {
   await dialog.waitFor({ state: 'visible' });
   await dialog.getByPlaceholder('例如: bilibili.com').fill('ci.internal.example');
   await dialog.getByPlaceholder('网站标题').fill('持续集成');
-  await dialog.getByLabel('添加到').selectOption('folder:folder-work');
+  await dialog.getByLabel('保存到').selectOption('folder:folder-work');
   await dialog.getByRole('tab', { name: '文字徽标' }).click();
   await dialog.getByPlaceholder('1-4 字，如 CI').fill('CI');
   await dialog.getByRole('radio', { name: '翠绿' }).click();

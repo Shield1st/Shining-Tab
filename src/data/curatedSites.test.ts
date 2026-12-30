@@ -4,6 +4,7 @@ import {
   CURATED_SITES,
   CURATED_SITE_CATEGORIES,
   CURATED_SITE_FILTER_OPTIONS,
+  collectDestinationShortcutUrls,
   collectExistingShortcutUrls,
   filterCuratedSites,
   getSiteHostname,
@@ -122,6 +123,85 @@ describe('collectExistingShortcutUrls', () => {
     expect(existing.has('chatgpt.com')).toBe(true);
     expect(existing.has('claude.ai')).toBe(false);
     expect(existing.size).toBe(3);
+  });
+});
+
+describe('collectDestinationShortcutUrls', () => {
+  const pages: LayoutItem[][] = [
+    [
+      { i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+      {
+        i: 'sc-1',
+        x: 0,
+        y: 2,
+        w: 1,
+        h: 1,
+        type: 'shortcut',
+        data: { title: 'GitHub', url: 'https://www.github.com/' },
+      },
+      {
+        i: 'folder-1',
+        x: 1,
+        y: 2,
+        w: 1,
+        h: 1,
+        type: 'folder',
+        data: {
+          title: '设计',
+          items: [
+            { id: 'f1', title: 'Figma', url: 'http://www.figma.com///' },
+            { id: 'f2', title: 'Broken', url: '' },
+          ],
+        },
+      },
+    ],
+    [
+      {
+        i: 'sc-2',
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+        type: 'shortcut',
+        data: { title: 'ChatGPT', url: 'https://chatgpt.com/' },
+      },
+      {
+        i: 'folder-2',
+        x: 1,
+        y: 0,
+        w: 1,
+        h: 1,
+        type: 'folder',
+        data: {
+          title: '研发',
+          items: [{ id: 'f3', title: 'Linear', url: 'https://linear.app/' }],
+        },
+      },
+    ],
+  ];
+
+  it('collects only top-level shortcuts for page destinations', () => {
+    const page0 = collectDestinationShortcutUrls(pages, 'page:0');
+    expect(Array.from(page0)).toEqual(['github.com']);
+
+    const page1 = collectDestinationShortcutUrls(pages, 'page:1');
+    expect(Array.from(page1)).toEqual(['chatgpt.com']);
+  });
+
+  it('collects only nested shortcuts for folder destinations across any page', () => {
+    const folder1 = collectDestinationShortcutUrls(pages, 'folder:folder-1');
+    expect(Array.from(folder1)).toEqual(['figma.com']);
+
+    const folder2 = collectDestinationShortcutUrls(pages, 'folder:folder-2');
+    expect(Array.from(folder2)).toEqual(['linear.app']);
+  });
+
+  it('returns an empty set for missing or invalid destinations', () => {
+    expect(collectDestinationShortcutUrls(pages, 'folder:missing').size).toBe(0);
+    expect(collectDestinationShortcutUrls(pages, 'folder:').size).toBe(0);
+    expect(collectDestinationShortcutUrls(pages, 'page:99').size).toBe(0);
+    expect(collectDestinationShortcutUrls(pages, 'page:-1').size).toBe(0);
+    expect(collectDestinationShortcutUrls(pages, 'invalid').size).toBe(0);
   });
 });
 

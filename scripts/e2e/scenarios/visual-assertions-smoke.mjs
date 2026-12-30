@@ -73,6 +73,9 @@ async function expectChineseRejection(fn, expectedSubstring, label) {
 }
 
 export default async function visualAssertionsSmoke(t) {
+  // 先卸载初始默认 Bing 壁纸启动页，再挂载外部请求监听，避免首屏后台预取干扰离线自检。
+  await t.clearAll();
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();

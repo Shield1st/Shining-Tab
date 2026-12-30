@@ -1,0 +1,208 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { useLayoutStore } from '../store/layoutStore';
+import { useGlobalShortcuts } from './useGlobalShortcuts';
+import { registerOverlay, resetOverlayStackForTests } from '../utils/overlayGuard';
+
+const initialLayoutState = useLayoutStore.getState();
+
+function Harness({ onCloseAddMenu }: { onCloseAddMenu?: () => void }) {
+  useGlobalShortcuts({ onCloseAddMenu });
+  return (
+    <div>
+      <input data-search-input type="text" aria-label="搜索" />
+      <input data-testid="other-input" type="text" />
+      <button type="button" data-testid="canvas-btn">
+        Canvas
+      </button>
+    </div>
+  );
+}
+
+function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState>> = {}) {
+  useLayoutStore.setState(
+    {
+      ...initialLayoutState,
+      hasHydrated: true,
+      isEditMode: false,
+      isSettingsOpen: false,
+      isProductivityOpen: false,
+      isAddShortcutOpen: false,
+      isDeletePageDialogOpen: false,
+      isCommandPaletteOpen: false,
+      openFolderId: null,
+      contextMenuTarget: null,
+      draggingFolderShortcut: null,
+      currentPage: 0,
+      pages: [[], [], []],
+      ...overrides,
+    },
+    true,
+  );
+}
+
+describe('useGlobalShortcuts', () => {
+  beforeEach(() => {
+    resetOverlayStackForTests();
+    resetStore();
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetOverlayStackForTests();
+    vi.restoreAllMocks();
+  });
+
+  it('switches pages with ArrowLeft and ArrowRight on multi-page layouts and respects guards', () => {
+    const { getByTestId } = render(<Harness />);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(useLayoutStore.getState().currentPage).toBe(2);
+
+    // Clamps at last page
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(useLayoutStore.getState().currentPage).toBe(2);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    // Ignored when input is focused
+    const otherInput = getByTestId('other-input');
+    fireEvent.keyDown(otherInput, { key: 'ArrowLeft' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    // Ignored in edit mode
+    useLayoutStore.setState({ isEditMode: true });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+
+    // Ignored when overlay is open
+    useLayoutStore.setState({ isEditMode: false, isSettingsOpen: true });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+  });
+
+  it('jumps directly to pages 0..4 with Alt+1..5 (key or Digit code) and respects bounds and guards', () => {
+    const { getByTestId } = render(<Harness />);
+
+    fireEvent.keyDown(window, { key: '3', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(2);
+
+    // macOS Option+1 produces '¡' with code 'Digit1'
+    fireEvent.keyDown(window, { key: '¡', code: 'Digit1', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+
+    // Out of bounds page index (only 3 pages exist) does nothing
+    fireEvent.keyDown(window, { key: '5', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+
+    // Blocked when input is focused
+    const otherInput = getByTestId('other-input');
+    fireEvent.keyDown(otherInput, { key: '2', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+
+    // Blocked in edit mode
+    useLayoutStore.setState({ isEditMode: true });
+    fireEvent.keyDown(window, { key: '2', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+
+    // Blocked when overlay is open
+    useLayoutStore.setState({ isEditMode: false, openFolderId: 'folder-1' });
+    fireEvent.keyDown(window, { key: '2', altKey: true });
+    expect(useLayoutStore.getState().currentPage).toBe(0);
+  });
+
+  it('toggles SettingsPanel on Cmd+, and Ctrl+, except when blocking modals or IME are active', () => {
+    render(<Harness />);
+
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Blocked by AddShortcutModal
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Blocked by DeletePageDialog
+    useLayoutStore.setState({ isAddShortcutOpen: false, isDeletePageDialogOpen: true });
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Blocked by IME composition
+    useLayoutStore.setState({ isDeletePageDialogOpen: false });
+    const composing = new KeyboardEvent('keydown', {
+      key: ',',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composing, 'isComposing', { value: true });
+    window.dispatchEvent(composing);
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+  });
+
+  it('focuses [data-search-input] on / only when idle, non-editable, non-composing, and no overlay is open', () => {
+    const { getByTestId } = render(<Harness />);
+    const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]')!;
+    const otherInput = getByTestId('other-input');
+
+    // Works on idle canvas
+    fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Does not steal focus from another input
+    otherInput.focus();
+    fireEvent.keyDown(otherInput, { key: '/' });
+    expect(document.activeElement).toBe(otherInput);
+    otherInput.blur();
+
+    // Blocked when overlay is open
+    useLayoutStore.setState({ isSettingsOpen: true });
+    fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Blocked in edit mode
+    useLayoutStore.setState({ isSettingsOpen: false, isEditMode: true });
+    fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Blocked during IME composition
+    useLayoutStore.setState({ isEditMode: false });
+    const composingSlash = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composingSlash, 'isComposing', { value: true });
+    window.dispatchEvent(composingSlash);
+    expect(document.activeElement).not.toBe(searchInput);
+  });
+
+  it('dismisses top-most overlay before exiting edit mode on Escape', () => {
+    useLayoutStore.setState({ isEditMode: true });
+    render(<Harness />);
+
+    const dismissed = vi.fn();
+    let unregister: () => void = () => {};
+    unregister = registerOverlay('add-widget-menu', () => {
+      dismissed();
+      unregister();
+    });
+
+    // First Escape closes overlay, keeping edit mode active
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().isEditMode).toBe(true);
+
+    // Second Escape exits edit mode
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLayoutStore.getState().isEditMode).toBe(false);
+  });
+});

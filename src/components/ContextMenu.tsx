@@ -31,6 +31,7 @@ import {
 } from '../utils/contextMenuPosition';
 import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 type SubmenuId = 'appearance' | 'add-widget';
 
@@ -186,6 +187,20 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     onClose();
   }, [clearCloseTimer, onClose, setContextMenuTarget, setPendingAddPosition]);
 
+  useOverlayEscape('context-menu', true, () => {
+    if (openSubmenu) {
+      const trigger =
+        openSubmenu === 'appearance'
+          ? appearanceTriggerRef.current
+          : addWidgetTriggerRef.current;
+      setActiveSubmenu(null);
+      trigger?.focus();
+      return true;
+    }
+    dismissMenu();
+    return true;
+  });
+
   useLayoutEffect(() => {
     const menuEl = menuRef.current;
     if (!menuEl) return;
@@ -277,22 +292,6 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (openSubmenu) {
-          const trigger =
-            openSubmenu === 'appearance'
-              ? appearanceTriggerRef.current
-              : addWidgetTriggerRef.current;
-          setActiveSubmenu(null);
-          trigger?.focus();
-        } else {
-          dismissMenu();
-        }
-        return;
-      }
-
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         const activeElement = document.activeElement as HTMLElement | null;

@@ -2,10 +2,13 @@ import { useRef, useEffect } from 'react';
 import { Globe, Clock, Search, Cloud } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
   const { addItem, toggleAddShortcut } = useLayoutStore();
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useOverlayEscape('add-widget-menu', true, onClose);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -32,7 +35,7 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div ref={menuRef} className="absolute top-16 right-20 z-50 w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200">
+    <div ref={menuRef} data-testid="add-widget-menu" className="absolute top-16 right-20 z-50 w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200">
       <div className="px-2 py-2 mb-1">
         <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>
       </div>

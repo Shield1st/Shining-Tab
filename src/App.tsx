@@ -15,6 +15,8 @@ import { Toaster } from './components/Toaster'
 import { useWallpaperRuntime } from './wallpaper/runtime'
 import { useTone } from './hooks/useTone'
 import { usePomodoroTicker } from './hooks/usePomodoroTicker'
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
+import { useOverlayEscape } from './utils/overlayGuard'
 import { openProductivityTab } from './components/productivityNavigation'
 import { formatPomodoroDisplay, getPhaseLabel } from './widgets/pomodoro/pomodoroTimer'
 import {
@@ -91,7 +93,6 @@ function App() {
     openFolderId,
     isDeletePageDialogOpen,
     isCommandPaletteOpen,
-    toggleCommandPalette,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
@@ -113,7 +114,6 @@ function App() {
       openFolderId: state.openFolderId,
       isDeletePageDialogOpen: state.isDeletePageDialogOpen,
       isCommandPaletteOpen: state.isCommandPaletteOpen,
-      toggleCommandPalette: state.toggleCommandPalette,
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
       extractShortcutFromFolder: state.extractShortcutFromFolder,
@@ -136,6 +136,9 @@ function App() {
   }
   if (isDeletePageDialogOpen && !hasOpenedDeleteDialog) {
     setHasOpenedDeleteDialog(true)
+  }
+  if (!isEditMode && isAddMenuOpen) {
+    setIsAddMenuOpen(false)
   }
   // null until the first post-hydration snapshot: the persisted settings are not a user change.
   const settingsRef = useRef<{ source: string; query: string } | null>(null)
@@ -180,71 +183,14 @@ function App() {
     if (hasHydrated) void initWallpaper()
   }, [hasHydrated, initWallpaper])
 
-  useEffect(() => {
-    const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229) return
+  useGlobalShortcuts({
+    onCloseAddMenu: () => setIsAddMenuOpen(false),
+  })
 
-      const isCommandK =
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'k'
-      const isCtrlSpace =
-        event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !event.shiftKey &&
-        (event.code === 'Space' || event.key === ' ')
-
-      if (isCommandK || isCtrlSpace) {
-        event.preventDefault()
-        setIsAddMenuOpen(false)
-        toggleCommandPalette()
-        return
-      }
-
-      const isAltP =
-        event.altKey &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'p'
-      if (isAltP) {
-        const target = event.target as HTMLElement | null
-        if (
-          !target ||
-          (target.tagName !== 'INPUT' &&
-            target.tagName !== 'TEXTAREA' &&
-            !target.isContentEditable)
-        ) {
-          event.preventDefault()
-          toggleProductivity()
-          return
-        }
-      }
-
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-      if (useLayoutStore.getState().isEditMode) return
-
-      const target = event.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
-        return
-      }
-
-      const input = document.querySelector<HTMLInputElement>('[data-search-input]')
-      if (!input) return
-      event.preventDefault()
-      input.focus()
-    }
-
-    window.addEventListener('keydown', handleGlobalKeyDown)
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [toggleCommandPalette, toggleProductivity])
+  useOverlayEscape('folder-drag', Boolean(draggingFolderShortcut), () => {
+    setFolderExtractPreview(null)
+    setDraggingFolderShortcut(null)
+  })
 
   useEffect(() => {
     // Hydration itself must not look like "the user switched library": init() owns the first
@@ -275,12 +221,6 @@ function App() {
         }, 0)
       }
 
-      const handleEscape = (event: globalThis.KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          clearFolderDragState()
-        }
-      }
-
       const handleVisibilityChange = () => {
         if (document.visibilityState !== 'visible') {
           clearFolderDragState()
@@ -290,7 +230,6 @@ function App() {
       document.addEventListener('dragend', handleGlobalDragEnd, true)
       document.addEventListener('drop', handlePointerRelease, true)
       document.addEventListener('mouseup', handlePointerRelease, true)
-      document.addEventListener('keydown', handleEscape, true)
       document.addEventListener('visibilitychange', handleVisibilityChange)
       window.addEventListener('blur', clearFolderDragState)
 
@@ -298,7 +237,6 @@ function App() {
         document.removeEventListener('dragend', handleGlobalDragEnd, true)
         document.removeEventListener('drop', handlePointerRelease, true)
         document.removeEventListener('mouseup', handlePointerRelease, true)
-        document.removeEventListener('keydown', handleEscape, true)
         document.removeEventListener('visibilitychange', handleVisibilityChange)
         window.removeEventListener('blur', clearFolderDragState)
       }

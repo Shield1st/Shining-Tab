@@ -8,6 +8,7 @@ import { AppearanceTab } from './settings/AppearanceTab';
 import { WidgetsTab } from './settings/WidgetsTab';
 import { SearchTab } from './settings/SearchTab';
 import { DataTab } from './settings/DataTab';
+import { useOverlayEscape } from '../utils/overlayGuard';
 
 const TABS: { id: SettingsTab; name: string }[] = [
   { id: 'wallpaper', name: '壁纸' },
@@ -43,14 +44,11 @@ export function SettingsPanel() {
     return () => window.removeEventListener(SETTINGS_TAB_EVENT, onTab);
   }, []);
 
-  useEffect(() => {
-    if (!isSettingsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') toggleSettings();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSettingsOpen, toggleSettings]);
+  useOverlayEscape('settings-panel', isSettingsOpen, () => {
+    if (useLayoutStore.getState().isSettingsOpen) {
+      toggleSettings();
+    }
+  });
 
   const selectTab = (next: SettingsTab) => {
     setTab(next);

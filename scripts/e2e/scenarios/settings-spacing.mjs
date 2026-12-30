@@ -145,7 +145,7 @@ const CASES = [
     title: '数据 · 导入状态提示',
     prepare: async (t) => {
       await t.page
-        .locator('[data-testid="settings-panel-data"] input[type="file"]')
+        .locator('[data-testid="settings-panel-data"] input[type="file"][accept*="json"]')
         .setInputFiles({
           name: 'invalid-backup.json',
           mimeType: 'application/json',

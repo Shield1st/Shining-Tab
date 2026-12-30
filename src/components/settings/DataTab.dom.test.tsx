@@ -29,6 +29,8 @@ const engineMocks = vi.hoisted(() => ({
 vi.mock('../../utils/storage', () => ({
   default: storageMock.storage,
   flushPending: vi.fn(async () => undefined),
+  hasPendingWrites: vi.fn(() => false),
+  subscribeStorageChange: vi.fn(() => () => undefined),
 }));
 
 vi.mock('../../utils/imageStorage', () => ({

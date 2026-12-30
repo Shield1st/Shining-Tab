@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, PenLine } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
@@ -6,8 +6,8 @@ import { openProductivityTab } from './productivityNavigation';
 
 /**
  * Opt-in ambient Daily Focus & pending todo glance strip for the New Tab canvas.
- * Stays hidden when disabled, during edit mode, or when there is neither a daily focus
- * nor pending todos to display.
+ * Stays hidden when disabled, during edit mode, or during pure wallpaper mode.
+ * Renders a subtle empty-state prompt pill when enabled with no daily focus or pending todos.
  */
 export function FocusGlanceBar() {
   const {
@@ -35,12 +35,26 @@ export function FocusGlanceBar() {
   const trimmedFocus = dailyFocus.trim();
   const pendingTodoCount = todos.reduce((count, todo) => (todo.completed ? count : count + 1), 0);
 
-  if (trimmedFocus.length === 0 && pendingTodoCount === 0) return null;
+  if (trimmedFocus.length === 0 && pendingTodoCount === 0) {
+    return (
+      <button
+        type="button"
+        data-testid="focus-glance-bar"
+        data-empty="true"
+        onClick={() => openProductivityTab('todo')}
+        title="点击设置今日专注或添加待办"
+        className="flex max-w-[min(460px,55vw)] items-center gap-1.5 rounded-full border border-white/30 bg-white/45 px-3 py-1.5 text-sm text-zinc-600 shadow-sm backdrop-blur-xl transition-colors hover:bg-white/70 hover:text-zinc-800 active:scale-95 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45 dark:hover:text-zinc-100"
+      >
+        <PenLine size={13} className="shrink-0 opacity-75" />
+        <span data-testid="focus-glance-empty-cta">写下今日焦点</span>
+      </button>
+    );
+  }
 
   return (
     <div
       data-testid="focus-glance-bar"
-      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-full border border-white/40 bg-white/60 px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+      className="flex max-w-[min(460px,55vw)] items-center gap-2 rounded-full border border-white/40 bg-white/60 px-3 py-1.5 text-sm text-zinc-700 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-colors dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
     >
       {trimmedFocus.length > 0 && (
         <>
@@ -53,8 +67,8 @@ export function FocusGlanceBar() {
             className={clsx(
               'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
               dailyFocusCompleted
-                ? 'border-indigo-500 bg-indigo-500 text-white'
-                : 'border-zinc-400/70 bg-white/75 text-transparent hover:border-indigo-400 dark:border-zinc-500 dark:bg-zinc-800/80',
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                : 'border-zinc-400/70 bg-white/75 text-transparent hover:border-[var(--accent)] dark:border-zinc-500 dark:bg-zinc-800/80',
             )}
           >
             <Check size={11} strokeWidth={3} />
@@ -91,7 +105,7 @@ export function FocusGlanceBar() {
           data-testid="focus-glance-todo-chip"
           onClick={() => openProductivityTab('todo')}
           title={`还有 ${pendingTodoCount} 条未完成待办，点击查看`}
-          className="shrink-0 rounded-full bg-indigo-500/12 px-2 py-0.5 text-xs font-medium tabular-nums text-indigo-600 transition-colors hover:bg-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:hover:bg-indigo-400/25"
+          className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--accent)] transition-[filter,background-color,color] hover:brightness-95 dark:brightness-110 dark:hover:brightness-125"
         >
           待办 {pendingTodoCount}
         </button>

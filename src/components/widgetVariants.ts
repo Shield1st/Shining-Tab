@@ -4,6 +4,11 @@ export const WIDGET_VARIANTS = {
     { id: 'default', name: '极简 (2×2)', w: 2, h: 2 },
     { id: 'analog', name: '表盘 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '大字横幅 (4×2)', w: 4, h: 2 },
+    { id: 'flip', name: '翻页 (4×2)', w: 4, h: 2 },
+  ],
+  'world-clock': [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
   ],
   weather: [
     { id: 'banner', name: '紧凑 (2×1)', w: 2, h: 1 },

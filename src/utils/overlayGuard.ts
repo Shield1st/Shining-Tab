@@ -6,6 +6,7 @@ export type OverlayLayer =
   | 'command-palette'
   | 'context-menu'
   | 'add-widget-menu'
+  | 'workspace-meta-popover'
   | 'widget-appearance-popover'
   | 'delete-page-dialog'
   | 'add-shortcut-modal'
@@ -19,6 +20,7 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'command-palette': 90,
   'context-menu': 80,
   'add-widget-menu': 70,
+  'workspace-meta-popover': 65,
   'widget-appearance-popover': 60,
   'delete-page-dialog': 50,
   'add-shortcut-modal': 40,
@@ -38,6 +40,7 @@ interface OverlayEntry {
 const DOM_OVERLAY_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',
   '[role="menu"]',
+  '[data-testid="workspace-meta-popover"]',
   '[data-testid="widget-appearance-menu"]',
   '[data-testid="add-widget-menu"]',
   '[data-testid="settings-drawer"]',

@@ -7,7 +7,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X } from 'lucide-react'
+import { Edit2, Plus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
@@ -128,6 +128,9 @@ function FolderShortcutButton({
 }) {
   const setEditMode = useLayoutStore((state) => state.setEditMode)
   const removeShortcutFromFolder = useLayoutStore((state) => state.removeShortcutFromFolder)
+  const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId)
+  const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut)
+  const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const didTriggerLongPressRef = useRef(false)
 
@@ -192,6 +195,17 @@ function FolderShortcutButton({
     event.stopPropagation()
     clearLongPressTimer()
     removeShortcutFromFolder(folderId, item.id)
+  }
+
+  const handleEdit = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    clearLongPressTimer()
+    setEditingWidgetId(null)
+    setEditingFolderShortcut({ folderId, shortcutId: item.id })
+    if (!useLayoutStore.getState().isAddShortcutOpen) {
+      toggleAddShortcut()
+    }
   }
 
   return (
@@ -278,6 +292,29 @@ function FolderShortcutButton({
       <AnimatePresence>
         {isEditMode && !isDragging && (
           <motion.button
+            key="folder-shortcut-edit"
+            type="button"
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            onClick={handleEdit}
+            onMouseDown={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+            className="absolute left-1/2 top-0 z-20 flex h-6 w-6 -translate-x-9 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-zinc-600 shadow-lg transition-colors hover:bg-[var(--accent)] hover:text-white dark:border-zinc-900 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white"
+            title="编辑快捷方式"
+            aria-label="编辑快捷方式"
+            data-testid="folder-shortcut-edit"
+          >
+            <Edit2 size={10} strokeWidth={2.5} />
+          </motion.button>
+        )}
+        {isEditMode && !isDragging && (
+          <motion.button
+            key="folder-shortcut-delete"
             type="button"
             initial={{ scale: 0, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -289,7 +326,7 @@ function FolderShortcutButton({
               event.preventDefault()
               event.stopPropagation()
             }}
-            className="absolute -right-1 top-0 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-lg transition-colors hover:bg-red-600 dark:border-zinc-900"
+            className="absolute left-1/2 top-0 z-20 flex h-6 w-6 translate-x-3 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-lg transition-colors hover:bg-red-600 dark:border-zinc-900"
             title="删除快捷方式"
           >
             <X size={11} strokeWidth={3} />
@@ -304,6 +341,14 @@ export function ShortcutFolderPanel() {
   const {
     openFolderId,
     setOpenFolderId,
+    pendingFolderRenameId,
+    setPendingFolderRenameId,
+    setPendingShortcutFolderId,
+    setPendingAddPosition,
+    setPendingShortcutData,
+    setEditingWidgetId,
+    setEditingFolderShortcut,
+    toggleAddShortcut,
     getVisibleLayout,
     editItem,
     isEditMode,
@@ -312,9 +357,11 @@ export function ShortcutFolderPanel() {
     setDraggingFolderShortcut,
   } = useLayoutStore()
   const panelRef = useRef<HTMLDivElement>(null)
+  const titleInputRef = useRef<HTMLInputElement>(null)
   const skipNextTitleCommitRef = useRef(false)
   const dragPreviewRef = useRef<HTMLDivElement | null>(null)
   const [reorderTarget, setReorderTarget] = useState<FolderReorderTarget | null>(null)
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
   const visibleLayout = getVisibleLayout()
   const folderItem = openFolderId
     ? visibleLayout.find((item) => item.i === openFolderId && item.type === 'folder')
@@ -325,6 +372,10 @@ export function ShortcutFolderPanel() {
   const draggedShortcutId = activeFolderDrag?.shortcutId ?? null
   const activeReorderTarget = activeFolderDrag ? reorderTarget : null
   const folderTitle = folderItem?.data?.title?.trim() || '文件夹'
+  const isRenamingTitle = Boolean(
+    folderItem && (renamingFolderId === folderItem.i || pendingFolderRenameId === folderItem.i),
+  )
+  const showTitleInput = Boolean(folderItem && (isEditMode || isRenamingTitle))
   const originElement = folderItem
     ? document.querySelector<HTMLElement>(`[data-folder-origin-id="${folderItem.i}"]`)
     : null
@@ -356,6 +407,21 @@ export function ShortcutFolderPanel() {
     }
   }, [draggingFolderShortcut])
 
+  useEffect(() => {
+    if (!isRenamingTitle) return
+    const input = titleInputRef.current
+    if (!input) return
+    input.focus()
+    input.select()
+  }, [isRenamingTitle, folderItem?.i])
+
+  const finishRenaming = () => {
+    setRenamingFolderId(null)
+    if (pendingFolderRenameId) {
+      setPendingFolderRenameId(null)
+    }
+  }
+
   const commitTitle = (nextTitle: string) => {
     if (!folderItem) return
     const normalizedTitle = nextTitle.trim() || '文件夹'
@@ -365,10 +431,12 @@ export function ShortcutFolderPanel() {
   const handleTitleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
     if (skipNextTitleCommitRef.current) {
       skipNextTitleCommitRef.current = false
+      finishRenaming()
       return
     }
 
     commitTitle(event.currentTarget.value)
+    finishRenaming()
   }
 
   const handleTitleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -383,6 +451,7 @@ export function ShortcutFolderPanel() {
     if (event.key === 'Enter') {
       event.preventDefault()
       commitTitle(event.currentTarget.value)
+      finishRenaming()
       event.currentTarget.blur()
     }
 
@@ -392,7 +461,20 @@ export function ShortcutFolderPanel() {
       markEscapeEventHandled(event.nativeEvent)
       skipNextTitleCommitRef.current = true
       event.currentTarget.value = folderItem?.data?.title ?? ''
+      finishRenaming()
       event.currentTarget.blur()
+    }
+  }
+
+  const handleAddShortcutToFolder = () => {
+    if (!folderItem) return
+    setEditingWidgetId(null)
+    setEditingFolderShortcut(null)
+    setPendingAddPosition(null)
+    setPendingShortcutData(null)
+    setPendingShortcutFolderId(folderItem.i)
+    if (!useLayoutStore.getState().isAddShortcutOpen) {
+      toggleAddShortcut()
     }
   }
 
@@ -629,18 +711,33 @@ export function ShortcutFolderPanel() {
 
                 <div className="relative px-6 pb-7 pt-7 sm:px-8">
                   <div className="flex justify-center text-center">
-                    {isEditMode ? (
+                    {showTitleInput ? (
                       <input
+                        ref={titleInputRef}
                         key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
                         defaultValue={folderItem.data?.title ?? ''}
                         onBlur={handleTitleBlur}
                         onKeyDown={handleTitleKeyDown}
                         className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
                         placeholder="文件夹"
+                        aria-label="文件夹名称"
+                        data-testid="folder-title-input"
                       />
                     ) : (
                       <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
-                        {folderTitle}
+                        <button
+                          type="button"
+                          onClick={() => setRenamingFolderId(folderItem.i)}
+                          title="点击重命名"
+                          data-testid="folder-title-button"
+                          className="group/title inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors hover:bg-white/35 focus:bg-white/45 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/15"
+                        >
+                          <span className="truncate">{folderTitle}</span>
+                          <Edit2
+                            size={14}
+                            className="shrink-0 opacity-0 transition-opacity group-hover/title:opacity-65 group-focus/title:opacity-65"
+                          />
+                        </button>
                       </h3>
                     )}
                   </div>
@@ -678,6 +775,23 @@ export function ShortcutFolderPanel() {
                             />
                           )
                         })}
+
+                        <button
+                          type="button"
+                          onClick={handleAddShortcutToFolder}
+                          data-testid="folder-add-shortcut"
+                          className={clsx(
+                            'group flex min-h-[6.2rem] w-full flex-col items-center justify-start gap-2 px-1 py-1 pt-2.5 transition-transform duration-200 hover:-translate-y-1',
+                            draggingFolderShortcut && 'opacity-40',
+                          )}
+                        >
+                          <div className="flex h-12 w-12 items-center justify-center rounded-[1rem] border border-dashed border-zinc-400/60 bg-white/35 text-zinc-600 shadow-sm backdrop-blur-md transition-colors group-hover:border-indigo-500 group-hover:bg-white/60 group-hover:text-indigo-600 dark:border-white/25 dark:bg-white/[0.06] dark:text-zinc-300 dark:group-hover:border-indigo-400 dark:group-hover:bg-white/12 dark:group-hover:text-indigo-300">
+                            <Plus size={20} strokeWidth={2.2} />
+                          </div>
+                          <span className="max-w-[84px] truncate rounded-full bg-white/55 px-2 py-0.5 text-[11px] font-medium text-zinc-700 shadow-sm backdrop-blur-md dark:bg-black/28 dark:text-zinc-200">
+                            添加快捷方式
+                          </span>
+                        </button>
                       </div>
                     </div>
                   </div>

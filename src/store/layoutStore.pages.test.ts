@@ -348,4 +348,65 @@ describe('layoutStore setWallpaperSettings GALLERY_KEYS pause reset', () => {
       paused: true,
     });
   });
+
+  describe('pageMeta sync and updatePageMeta', () => {
+    it('keeps pageMeta synchronized across addPage and removePage', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('p0', 0, 0)]],
+        pageMeta: [{ name: '主页', icon: { type: 'lucide', name: 'home' } }],
+        currentPage: 0,
+      });
+
+      useLayoutStore.getState().addPage();
+      expect(useLayoutStore.getState().pages).toHaveLength(2);
+      expect(useLayoutStore.getState().pageMeta).toEqual([
+        { name: '主页', icon: { type: 'lucide', name: 'home' } },
+        { name: '' },
+      ]);
+
+      useLayoutStore.getState().updatePageMeta(1, {
+        name: '工作',
+        icon: { type: 'lucide', name: 'briefcase' },
+      });
+      useLayoutStore.getState().addPage();
+      useLayoutStore.getState().updatePageMeta(2, {
+        name: '开发',
+        icon: { type: 'emoji', value: '💻' },
+      });
+
+      useLayoutStore.getState().removePage(1);
+      expect(useLayoutStore.getState().pages).toHaveLength(2);
+      expect(useLayoutStore.getState().pageMeta).toEqual([
+        { name: '主页', icon: { type: 'lucide', name: 'home' } },
+        { name: '开发', icon: { type: 'emoji', value: '💻' } },
+      ]);
+    });
+
+    it('trims names, enforces 16-char cap, validates icons, clears icon with null, and ignores out-of-range indices', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('p0', 0, 0)], [makeItem('p1', 1, 0)]],
+        pageMeta: [{ name: '' }, { name: '' }],
+      });
+
+      useLayoutStore.getState().updatePageMeta(1, {
+        name: '  这是一个超过十六个字符的工作区名称测试  ',
+        icon: { type: 'lucide', name: 'code' },
+      });
+      expect(useLayoutStore.getState().pageMeta[1]).toEqual({
+        name: '这是一个超过十六个字符的工作区名',
+        icon: { type: 'lucide', name: 'code' },
+      });
+
+      // Clear icon while preserving name
+      useLayoutStore.getState().updatePageMeta(1, { icon: null });
+      expect(useLayoutStore.getState().pageMeta[1]).toEqual({
+        name: '这是一个超过十六个字符的工作区名',
+      });
+
+      // Out-of-bounds index is a no-op
+      useLayoutStore.getState().updatePageMeta(-1, { name: '无效' });
+      useLayoutStore.getState().updatePageMeta(5, { name: '无效' });
+      expect(useLayoutStore.getState().pageMeta).toHaveLength(2);
+    });
+  });
 });

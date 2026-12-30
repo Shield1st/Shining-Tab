@@ -42,7 +42,7 @@ const makeBaseState = (pages, generalOverrides = {}) => ({
 });
 
 const openDataTab = async (t) => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByTestId('settings-panel-data').waitFor({ state: 'visible' });
@@ -100,7 +100,7 @@ export default async function backupSafeFlow(t) {
   await t.reload();
 
   // Upload one local wallpaper so we can verify merge/copy/rollback preserve local images.
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('wallpaper-source-local').click();
   await t.page.getByTestId('local-file-input').setInputFiles(LOCAL_WALLPAPER_FILE);
@@ -203,7 +203,7 @@ export default async function backupSafeFlow(t) {
   const mergeLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await mergeLoad;
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
   await t.page.waitForTimeout(500);
 
   const afterMergeState = await readStoredState(t);
@@ -253,7 +253,7 @@ export default async function backupSafeFlow(t) {
   const overwriteLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await overwriteLoad;
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
   await t.page.waitForTimeout(500);
 
   const afterOverwriteState = await readStoredState(t);
@@ -267,7 +267,7 @@ export default async function backupSafeFlow(t) {
   const rollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-rollback-button').click();
   await rollbackLoad;
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
   await t.page.waitForTimeout(500);
 
   const afterRollbackState = await readStoredState(t);

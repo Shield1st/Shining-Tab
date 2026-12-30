@@ -98,5 +98,54 @@ describe('CalendarWidget components', () => {
       expect(view.getByTestId('calendar-weekday-row').textContent).toBe('日一二三四五六');
       expect(view.queryByTestId('calendar-badge-2026-02-15')).toBeNull();
     });
+
+    it('stacks day+badge on top and full-width lunar label below in 4×2 compact mode with legible dark out-of-month contrast', () => {
+      const now = new Date(2026, 0, 10, 10, 0, 0); // 2026年1月 (includes 元旦 on Jan 1 with 休 badge and out-of-month dates)
+      const view = render(
+        <MonthCalendar
+          now={now}
+          settings={makeSettings({ showLunar: true, showHolidays: true })}
+          density="compact"
+        />,
+      );
+
+      const jan1Cell = view.container.querySelector('[data-calendar-date="2026-01-01"]') as HTMLElement;
+      expect(jan1Cell).toBeTruthy();
+      expect(jan1Cell.className).toContain('flex-col');
+      expect(jan1Cell.className).toContain('items-center');
+      expect(jan1Cell.className).toContain('justify-center');
+      expect(jan1Cell.className).not.toContain('flex-row');
+
+      // Top line contains day number + 休 badge; second line is full-width sub-label
+      const topRow = jan1Cell.firstElementChild as HTMLElement;
+      expect(topRow.textContent).toContain('1');
+      expect(topRow.querySelector('[data-testid="calendar-badge-2026-01-01"]')?.textContent).toBe('休');
+
+      const subLabel = jan1Cell.querySelector('[data-calendar-sublabel="true"]') as HTMLElement;
+      expect(subLabel).toBeTruthy();
+      expect(subLabel.textContent).toBe('元旦');
+      expect(subLabel.className).toContain('w-full');
+
+      // Out-of-month cell (e.g. 2025-12-29) uses raised dark contrast tokens
+      const outOfMonthCell = view.container.querySelector('[data-calendar-date="2025-12-29"]') as HTMLElement;
+      expect(outOfMonthCell).toBeTruthy();
+      expect(outOfMonthCell.className).toContain('dark:text-zinc-400/75');
+      expect(outOfMonthCell.className).not.toContain('dark:text-zinc-500/50');
+      const outSubLabel = outOfMonthCell.querySelector('[data-calendar-sublabel="true"]') as HTMLElement;
+      expect(outSubLabel.className).toContain('dark:text-zinc-400/65');
+      expect(outSubLabel.className).not.toContain('dark:text-zinc-500/40');
+
+      // Disabling showLunar removes sub-label cleanly without leaving empty rows
+      view.rerender(
+        <MonthCalendar
+          now={now}
+          settings={makeSettings({ showLunar: false, showHolidays: true })}
+          density="compact"
+        />,
+      );
+      const jan1WithoutLunar = view.container.querySelector('[data-calendar-date="2026-01-01"]') as HTMLElement;
+      expect(jan1WithoutLunar.querySelector('[data-calendar-sublabel="true"]')).toBeNull();
+      expect(jan1WithoutLunar.children).toHaveLength(1);
+    });
   });
 });

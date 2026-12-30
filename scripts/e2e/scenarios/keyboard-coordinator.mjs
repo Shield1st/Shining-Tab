@@ -121,8 +121,8 @@ export default async function keyboardCoordinator(t) {
   await settingsDrawer.waitFor({ state: 'hidden' });
 
   // 3. Edit mode: WidgetContainer appearance popover outside-click & Escape, AddWidgetMenu Escape, Escape exits edit mode
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   const clockWidget = t.page.locator('[data-widget-id="clock-1"]');
   await clockWidget.getByTestId('widget-appearance').click();
@@ -139,7 +139,7 @@ export default async function keyboardCoordinator(t) {
   await appearanceMenu.waitFor({ state: 'visible' });
   await t.page.keyboard.press('Escape');
   await appearanceMenu.waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   // AddWidgetMenu closes on Escape without leaving edit mode
   await t.page.getByRole('button', { name: '添加', exact: true }).click();
@@ -147,7 +147,7 @@ export default async function keyboardCoordinator(t) {
   await addMenu.waitFor({ state: 'visible' });
   await t.page.keyboard.press('Escape');
   await addMenu.waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   // 4. ShortcutFolderPanel rename Escape reverts/blurs without closing folder; 2nd Escape closes folder; 3rd exits edit mode
   await t.page.locator('[data-widget-id="folder-1"]').click();
@@ -173,11 +173,11 @@ export default async function keyboardCoordinator(t) {
   // 2nd Escape closes folder panel, keeping edit mode active
   await t.page.keyboard.press('Escape');
   await folderPanel.waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   // 3rd Escape exits edit mode
   await t.page.keyboard.press('Escape');
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
 
   t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
 }

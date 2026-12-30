@@ -103,8 +103,8 @@ export default async function undoDeleteToast(t) {
   await t.reload();
 
   // 1. Edit mode: verify delete button has title="删除", delete multi-shortcut folder, then undo
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   const folderWidget = t.page.locator('[data-widget-id="folder-work"]');
   await folderWidget.waitFor({ state: 'visible' });
@@ -140,8 +140,8 @@ export default async function undoDeleteToast(t) {
   );
 
   // 2. Exit edit mode, delete pinned clock via context menu, then undo and verify pinned state persists across pages
-  await t.page.locator('button[title="Done"]').click();
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').click();
+  await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
 
   const clockPin = t.page.locator('[data-widget-id="clock-pin"]');
   await clockPin.click({ button: 'right' });

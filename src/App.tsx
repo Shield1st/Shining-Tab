@@ -580,7 +580,7 @@ function App() {
               title="退出纯净壁纸"
               aria-label="退出纯净壁纸"
               aria-pressed={true}
-              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-20 shadow-md backdrop-blur-xl transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-0 shadow-md backdrop-blur-xl transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
             >
               <Minimize2 size={15} />
               <span>退出纯净壁纸</span>
@@ -616,6 +616,8 @@ function App() {
               </button>
 
               <button
+                type="button"
+                data-testid="edit-layout-trigger"
                 onClick={toggleEditMode}
                 className={clsx(
                   'rounded-full p-2.5 transition-all active:scale-95',
@@ -623,15 +625,19 @@ function App() {
                     ? 'bg-white text-indigo-600 shadow-sm'
                     : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
                 )}
-                title={isEditMode ? 'Done' : 'Edit Layout'}
+                title={isEditMode ? '完成' : '编辑布局'}
+                aria-label={isEditMode ? '完成' : '编辑布局'}
               >
                 {isEditMode ? <Check size={18} strokeWidth={3} /> : <Edit2 size={18} />}
               </button>
 
               <button
+                type="button"
+                data-testid="settings-trigger"
                 onClick={toggleSettings}
                 className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
-                title="Settings"
+                title="设置"
+                aria-label="设置"
               >
                 <Settings size={18} />
               </button>

@@ -96,7 +96,7 @@ export default async function flipAndWorldClock(t) {
   );
 
   // 2. Switch local clock widget to 翻页 (4×2) via appearance popover
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(200);
 
   const clockBox = t.page.locator('[data-widget-type="clock"]').first();
@@ -144,7 +144,7 @@ export default async function flipAndWorldClock(t) {
   await wcMenu.getByText('宽幅 (4×2)', { exact: true }).click();
 
   await t.page.getByTestId('world-clock-wide').waitFor({ state: 'visible' });
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(250);
   await assertNoOverflow(t, 'world-clock-wide');
 
@@ -153,7 +153,7 @@ export default async function flipAndWorldClock(t) {
   await t.shot('01-flip-and-world-clock-desktop');
 
   // 5. Open Settings -> 组件 -> 世界时钟: search & add 旧金山, remove 伦敦
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-world-clock').waitFor({ state: 'visible' });
@@ -194,11 +194,11 @@ export default async function flipAndWorldClock(t) {
   await t.page.getByTestId('world-clock-item-america-los-angeles').waitFor({ state: 'visible' });
 
   // 7. Delete world-clock and re-add via desktop ContextMenu
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(200);
   await t.page.locator('[data-widget-type="world-clock"] button[title="删除"]').first().click();
   await t.page.getByTestId('toaster').getByText('已删除「世界时钟」', { exact: false }).waitFor({ state: 'visible' });
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(200);
 
   await t.page.mouse.click(40, 400, { button: 'right' });

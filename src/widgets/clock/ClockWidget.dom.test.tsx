@@ -117,16 +117,16 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
   });
 
   describe('AnalogClock', () => {
-    const getHandTransitions = (now: Date) => {
-      const view = render(<AnalogClock now={now} />);
+    const getHandTransitions = (now: Date, settings = makeSettings({ showSeconds: true })) => {
+      const view = render(<AnalogClock now={now} settings={settings} />);
       const root = view.getByTestId('clock-analog');
       const hour = root.querySelector('[data-hand="hour"]') as HTMLElement;
       const minute = root.querySelector('[data-hand="minute"]') as HTMLElement;
-      const second = root.querySelector('[data-hand="second"]') as HTMLElement;
+      const second = root.querySelector('[data-hand="second"]') as HTMLElement | null;
       const transitions = {
         hour: hour.style.transition,
         minute: minute.style.transition,
-        second: second.style.transition,
+        second: second?.style.transition ?? null,
       };
       view.unmount();
       return transitions;
@@ -160,6 +160,53 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(midMinute.hour).toContain('transform');
       expect(midMinute.minute).toContain('transform');
       expect(midMinute.second).toContain('transform');
+    });
+
+    it('hides the second hand when settings.showSeconds is false and shows it when true', () => {
+      const view = render(
+        <AnalogClock now={at(14, 30, 15)} settings={makeSettings({ showSeconds: false })} />,
+      );
+      expect(view.getByTestId('clock-analog').querySelector('[data-hand="second"]')).toBeNull();
+
+      view.rerender(
+        <AnalogClock now={at(14, 30, 15)} settings={makeSettings({ showSeconds: true })} />,
+      );
+      expect(view.getByTestId('clock-analog').querySelector('[data-hand="second"]')).toBeTruthy();
+    });
+  });
+
+  describe('Accessible labels (role="img" and Chinese aria-label)', () => {
+    it('exposes role="img" and localized Chinese time/date aria-label on Minimal, Wide, and Analog views', () => {
+      const now = at(14, 35, 9);
+      const settings = makeSettings({ hour24: true, showSeconds: true, showLunar: true });
+
+      for (const element of [
+        <MinimalClock key="minimal" now={now} settings={settings} />,
+        <WideClock key="wide" now={now} settings={settings} />,
+        <AnalogClock key="analog" now={now} settings={settings} />,
+      ]) {
+        const view = render(element);
+        const img = view.getByRole('img');
+        const label = img.getAttribute('aria-label') ?? '';
+        expect(label).toContain('当前时间 14:35:09');
+        expect(label).toContain('11月16日');
+        expect(label).toContain('星期一');
+        expect(label).toContain('农历');
+        view.unmount();
+      }
+    });
+
+    it('omits seconds and lunar from aria-label when disabled and uses 12-hour meridiem when hour24 is false', () => {
+      const { getByRole } = render(
+        <AnalogClock
+          now={at(14, 35, 9)}
+          settings={makeSettings({ hour24: false, showSeconds: false, showLunar: false })}
+        />,
+      );
+      const label = getByRole('img').getAttribute('aria-label') ?? '';
+      expect(label).toContain('当前时间 下午2:35');
+      expect(label).not.toContain(':09');
+      expect(label).not.toContain('农历');
     });
   });
 

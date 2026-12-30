@@ -14,13 +14,25 @@ import {
   parseViewport,
 } from './lib/env.mjs';
 
-const USAGE = `用法: node scripts/e2e/run.mjs <scenario|all> [--out <dir>] [--network] [--viewport 2560x1440] [--dpr 1]
+const USAGE = `用法: node scripts/e2e/run.mjs <scenario|all> [--out <dir>] [--network] [--viewport 2560x1440] [--dpr 1] [--shard i/n]
 
   <scenario>    scripts/e2e/scenarios/<scenario>.mjs，或 all 依次运行全部场景
   --out <dir>   产物目录。单个场景默认 .e2e-out/<scenario>/；all 默认 .e2e-out/<scenario>/
   --network     放行外部网络请求（默认只允许 chrome-extension://、data:、blob:）
   --viewport    视口，默认 2560x1440
-  --dpr         设备像素比，默认 1`;
+  --dpr         设备像素比，默认 1
+  --shard i/n   仅运行第 i/n 分片（1-indexed，配合 all 并行加速）`;
+
+function parseShard(value) {
+  const match = /^(\d+)\/(\d+)$/.exec(value);
+  if (!match) throw new Error(`--shard 格式应为 i/n（如 1/3），收到: ${value}`);
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (total < 1 || index < 1 || index > total) {
+    throw new Error(`--shard 范围非法: ${value}`);
+  }
+  return { index, total };
+}
 
 function parseArgs(argv) {
   const options = {
@@ -29,6 +41,7 @@ function parseArgs(argv) {
     network: false,
     viewport: parseViewport('2560x1440'),
     dpr: 1,
+    shard: null,
   };
 
   const valueOf = (flag, index) => {
@@ -54,6 +67,9 @@ function parseArgs(argv) {
       options.dpr = Number(valueOf(arg, index));
       index += 1;
       if (!Number.isFinite(options.dpr) || options.dpr <= 0) throw new Error('--dpr 必须是正数');
+    } else if (arg === '--shard') {
+      options.shard = parseShard(valueOf(arg, index));
+      index += 1;
     } else if (arg.startsWith('-')) {
       throw new Error(`未知参数: ${arg}`);
     } else if (!options.scenario) {
@@ -366,6 +382,11 @@ async function main() {
     if (names.length === 0) {
       console.error('没有找到任何场景');
       process.exit(2);
+    }
+    if (options.shard) {
+      const { index, total } = options.shard;
+      names = names.filter((_, i) => i % total === index - 1);
+      console.log(`Shard ${index}/${total}: running ${names.length} scenarios`);
     }
   } else {
     names = [options.scenario];

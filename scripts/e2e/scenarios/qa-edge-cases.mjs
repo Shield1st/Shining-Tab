@@ -34,7 +34,7 @@ const baseState = (wallpaper = {}, pages = [[]]) => ({
 });
 
 const openSettings = async (t, tab = 'wallpaper') => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };
@@ -48,7 +48,7 @@ const seed = async (t, state) => {
   await t.clearAll();
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state, version: 5 }) });
   await t.reload();
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
 };
 
 export default async function qaEdgeCases(t) {

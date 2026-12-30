@@ -176,7 +176,7 @@ describe('useNow', () => {
     advance(750);
     expect(view.getByTestId('clock-minimal').textContent).toContain('12:0031');
 
-    // Disable showSeconds and switch to analog: keeps 1s ticks (second hand advances 31s -> 32s)
+    // Switch to analog with showSeconds: true -> keeps 1s ticks (second hand advances 31s -> 32s)
     act(() => {
       useLayoutStore.setState((state) => ({
         pages: [
@@ -194,7 +194,7 @@ describe('useNow', () => {
         ],
         widgets: {
           ...state.widgets,
-          clock: { ...state.widgets.clock, showSeconds: false },
+          clock: { ...state.widgets.clock, showSeconds: true },
         },
       }));
     });
@@ -204,8 +204,20 @@ describe('useNow', () => {
     advance(1000);
     expect(analog.innerHTML).toContain('rotate(192deg)');
 
-    // Switch to wide with showSeconds: false -> back to minute alignment (28_000 ms to 12:01:00)
+    // Disable showSeconds on analog -> hides second hand and switches to minute alignment (28_000 ms to 12:01:00)
     setTimeoutSpy.mockClear();
+    act(() => {
+      useLayoutStore.setState((state) => ({
+        widgets: {
+          ...state.widgets,
+          clock: { ...state.widgets.clock, showSeconds: false },
+        },
+      }));
+    });
+    expect(analog.querySelector('[data-hand="second"]')).toBeNull();
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 28_000);
+
+    // Switch to wide with showSeconds: false -> keeps the existing minute-aligned timer (28_000 ms to 12:01:00)
     act(() => {
       useLayoutStore.setState({
         pages: [
@@ -224,7 +236,6 @@ describe('useNow', () => {
       });
     });
     expect(view.getByTestId('clock-wide').textContent).toContain('12:00');
-    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 28_000);
 
     advance(27_999);
     expect(view.getByTestId('clock-wide').textContent).toContain('12:00');

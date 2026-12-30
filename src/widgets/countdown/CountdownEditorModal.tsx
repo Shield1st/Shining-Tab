@@ -8,7 +8,7 @@ import {
   type CountdownEvent,
   type CountdownEventMode,
 } from '../../store/migrations';
-import { useOverlayEscape } from '../../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../../utils/overlayGuard';
 import {
   COUNTDOWN_ACCENT_LIST,
   COUNTDOWN_EMOJI_PRESETS,
@@ -199,7 +199,8 @@ export function CountdownEditorModal() {
     <div
       data-testid="countdown-editor-backdrop"
       onClick={handleClose}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+      style={{ zIndex: Z_INDEX.modal }}
+      className="fixed inset-0 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
     >
       <div
         role="dialog"

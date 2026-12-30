@@ -105,7 +105,7 @@ export default async function countdownWidget(t) {
   );
 
   // 2. Add 倒数日 from AddWidgetMenu in edit mode
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.getByRole('button', { name: '添加', exact: true }).click();
   const addMenu = t.page.getByTestId('add-widget-menu');
   await addMenu.waitFor({ state: 'visible' });
@@ -116,7 +116,7 @@ export default async function countdownWidget(t) {
   await t.page.getByTestId('countdown-empty').waitFor({ state: 'visible' });
 
   // Exit edit mode and click empty card to open CountdownEditorModal
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await t.page.waitForTimeout(200);
   await t.page.getByTestId('countdown-empty').click();
 

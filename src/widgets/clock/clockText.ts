@@ -1,3 +1,5 @@
+import type { ClockSettings } from './types';
+
 /** Pure text helpers for the clock widget (DESIGN §10.3). */
 
 export interface ClockText {
@@ -299,3 +301,15 @@ export const isHourHandWrapping = (date: Date): boolean => hourAngle(date) === 0
 export const isMinuteHandWrapping = (date: Date): boolean => minuteAngle(date) === 0;
 
 export const isSecondHandWrapping = (date: Date): boolean => date.getSeconds() === 0;
+
+/** Accessible Simplified Chinese time and date summary for clock widget views. */
+export function formatClockAriaLabel(date: Date, settings: ClockSettings): string {
+  const time = formatTime(date, settings.hour24);
+  const timeText = `${time.meridiem}${time.main}${settings.showSeconds ? `:${time.seconds}` : ''}`;
+  const parts = [`当前时间 ${timeText}`, `${formatDate(date)} ${weekdayLong(date)}`];
+  if (settings.showLunar) {
+    const lunar = lunarText(date);
+    if (lunar) parts.push(`农历${lunar}`);
+  }
+  return parts.join('，');
+}

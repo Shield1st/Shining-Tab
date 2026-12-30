@@ -75,7 +75,7 @@ export default async function qaProbe4(t) {
   }
 
   // edit mode right-click on widget
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   const box = await clock.boundingBox();
   await t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
@@ -90,7 +90,7 @@ export default async function qaProbe4(t) {
 
   // settings widgets scan
   await t.page.keyboard.press('Escape');
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.waitForTimeout(300);
   const drawerBox = await t.page.getByTestId('settings-drawer').boundingBox();

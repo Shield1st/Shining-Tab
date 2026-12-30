@@ -1,4 +1,5 @@
 import {
+  formatClockAriaLabel,
   hourAngle,
   isHourHandWrapping,
   isMinuteHandWrapping,
@@ -7,20 +8,28 @@ import {
   secondAngle,
   weekdayShort,
 } from './clockText';
+import type { ClockSettings } from './types';
+
+interface AnalogClockProps {
+  now: Date;
+  settings: ClockSettings;
+}
 
 const TICKS = Array.from({ length: 60 }, (_, index) => index);
 const HAND_TRANSITION = 'transform .3s cubic-bezier(.4,2.08,.55,.44)';
 
 /**
- * DESIGN §10.3 表盘 2×2. The seconds hand always runs (clock convention);
+ * DESIGN §10.3 表盘 2×2. Honors `settings.showSeconds` for the seconds hand;
  * wrapping any hand back to 0° disables its transition so it does not spin backwards.
  */
-export function AnalogClock({ now }: { now: Date }) {
+export function AnalogClock({ now, settings }: AnalogClockProps) {
   const day = now.getDate();
 
   return (
     <div
       data-testid="clock-analog"
+      role="img"
+      aria-label={formatClockAriaLabel(now, settings)}
       className="flex h-full w-full select-none items-center justify-center"
       style={{ containerType: 'size', color: 'var(--fg)' }}
     >
@@ -87,22 +96,24 @@ export function AnalogClock({ now }: { now: Date }) {
             transition: isMinuteHandWrapping(now) ? 'none' : HAND_TRANSITION,
           }}
         />
-        <div
-          data-hand="second"
-          style={{
-            position: 'absolute',
-            left: '50%',
-            bottom: '41%',
-            height: '49%',
-            width: '1%',
-            marginLeft: '-0.5%',
-            borderRadius: 9999,
-            background: '#f97316',
-            transformOrigin: '50% 81.63%',
-            transform: `rotate(${secondAngle(now)}deg)`,
-            transition: isSecondHandWrapping(now) ? 'none' : HAND_TRANSITION,
-          }}
-        />
+        {settings.showSeconds && (
+          <div
+            data-hand="second"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: '41%',
+              height: '49%',
+              width: '1%',
+              marginLeft: '-0.5%',
+              borderRadius: 9999,
+              background: '#f97316',
+              transformOrigin: '50% 81.63%',
+              transform: `rotate(${secondAngle(now)}deg)`,
+              transition: isSecondHandWrapping(now) ? 'none' : HAND_TRANSITION,
+            }}
+          />
+        )}
 
         <div
           className="absolute select-none text-center"

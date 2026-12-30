@@ -1,24 +1,16 @@
-import { useRef, useEffect } from 'react';
+import { type RefObject } from 'react';
 import { Globe, Globe2, Clock, Search, Cloud, Calendar, CalendarClock, FolderPlus } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { AnchoredPopover } from './AnchoredPopover';
 
-export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
+interface AddWidgetMenuProps {
+  onClose: () => void;
+  anchorRef?: RefObject<HTMLElement | null>;
+}
+
+export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
   const { addItem, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } = useLayoutStore();
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useOverlayEscape('add-widget-menu', true, onClose);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
 
   const handleAddWidget = (type: string) => {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
@@ -57,7 +49,16 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div ref={menuRef} data-testid="add-widget-menu" className="absolute top-16 right-20 z-50 w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200">
+    <AnchoredPopover
+      open
+      anchorRef={anchorRef}
+      onClose={onClose}
+      layer="add-widget-menu"
+      placement="bottom-end"
+      offset={8}
+      testId="add-widget-menu"
+      className="w-64 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200"
+    >
       <div className="px-2 py-2 mb-1">
         <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>
       </div>
@@ -134,6 +135,6 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
             <span className="text-sm">新建文件夹</span>
         </button>
       </div>
-    </div>
+    </AnchoredPopover>
   );
 }

@@ -61,7 +61,7 @@ export function WallpaperControls() {
         isZenMode &&
           clsx(
             'transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none',
-            menuOpen ? 'opacity-100' : 'opacity-15',
+            menuOpen ? 'opacity-100' : 'opacity-0',
           ),
       )}
     >

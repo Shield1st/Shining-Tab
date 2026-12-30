@@ -1,6 +1,6 @@
 export default async function commandPalette(t) {
   await t.reload();
-  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
 
   // Seed shortcuts across multiple pages and a folder so cross-page search is verified end-to-end.
   await t.page.evaluate(async () => {
@@ -63,7 +63,7 @@ export default async function commandPalette(t) {
   });
 
   await t.reload();
-  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
   await t.page.waitForTimeout(300);
 
   // Open via Ctrl+K

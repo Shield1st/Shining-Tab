@@ -133,4 +133,27 @@ describe('TimeProgressWidget', () => {
     const wide = render(<TimeProgressWidget id="tp-wide" />);
     expect(wide.getByTestId('time-progress-wide').style.containerType).toBe('size');
   });
+
+  it('uses an --accent-anchored color-mix tonal ramp with zero indigo-* classes in compact and wide layouts', () => {
+    for (const widgetId of ['tp-compact', 'tp-wide']) {
+      cleanup();
+      const { container, getAllByRole } = render(<TimeProgressWidget id={widgetId} />);
+
+      expect(container.innerHTML).not.toMatch(/\bindigo-/);
+
+      const bars = getAllByRole('progressbar');
+      expect(bars).toHaveLength(4);
+
+      const fillClasses = bars.map((bar) => {
+        const fill = bar.firstElementChild as HTMLElement | null;
+        expect(fill).not.toBeNull();
+        expect(fill!.className).toContain('var(--accent)');
+        expect(fill!.className).toContain('color-mix(');
+        expect(fill!.className).not.toMatch(/\bindigo-/);
+        return fill!.className;
+      });
+
+      expect(new Set(fillClasses).size).toBe(4);
+    }
+  });
 });

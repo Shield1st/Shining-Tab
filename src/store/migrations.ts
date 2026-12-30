@@ -176,6 +176,11 @@ export interface TodoItem {
   createdAt: number;
 }
 
+export interface PomodoroHistoryEntry {
+  count: number;
+  minutes: number;
+}
+
 export interface PomodoroState {
   phase: PomodoroPhase;
   status: PomodoroStatus;
@@ -185,6 +190,7 @@ export interface PomodoroState {
   completedToday: number;
   completedDate: string;
   cycleCount: number;
+  history: Record<string, PomodoroHistoryEntry>;
 }
 
 export interface HabitItem {
@@ -195,12 +201,37 @@ export interface HabitItem {
   createdAt: number;
 }
 
+export type NoteTint = 'default' | 'amber' | 'mint' | 'sky' | 'rose';
+
+export const NOTE_TINTS: readonly NoteTint[] = ['default', 'amber', 'mint', 'sky', 'rose'];
+export const DEFAULT_NOTE_ID = 'default';
+export const DEFAULT_NOTE_TITLE = '快速便签';
+export const MAX_NOTE_TITLE_LENGTH = 40;
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  tint: NoteTint;
+  updatedAt: number;
+}
+
+export const createDefaultNoteItem = (content = '', updatedAt = 0): NoteItem => ({
+  id: DEFAULT_NOTE_ID,
+  title: DEFAULT_NOTE_TITLE,
+  content,
+  tint: 'default',
+  updatedAt,
+});
+
 export interface ProductivityState {
   dailyFocus: string;
   dailyFocusCompleted: boolean;
   todos: TodoItem[];
   habits: HabitItem[];
   notes: string;
+  noteItems: NoteItem[];
+  activeNoteId: string;
   pomodoro: PomodoroState;
 }
 
@@ -220,6 +251,8 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
   todos: [],
   habits: [],
   notes: '',
+  noteItems: [createDefaultNoteItem('')],
+  activeNoteId: DEFAULT_NOTE_ID,
   pomodoro: {
     phase: 'focus',
     status: 'idle',
@@ -229,6 +262,7 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
     completedToday: 0,
     completedDate: '',
     cycleCount: 0,
+    history: {},
   },
 };
 
@@ -505,6 +539,15 @@ const sanitizeItemData = (type: string, rawData: unknown): Rec | undefined => {
         if (sanitizedChild) items.push(sanitizedChild);
       }
       sanitized.items = items;
+    }
+    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+  }
+
+  if (type === 'note') {
+    const sanitized: Rec = {};
+    if (typeof rawData.variant === 'string') sanitized.variant = rawData.variant;
+    if (typeof rawData.noteId === 'string' && rawData.noteId.trim().length > 0) {
+      sanitized.noteId = rawData.noteId.trim();
     }
     return Object.keys(sanitized).length > 0 ? sanitized : undefined;
   }
@@ -914,6 +957,59 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
 const POMODORO_AMBIENT_SOUNDS: readonly PomodoroAmbientSound[] = ['off', 'white', 'rain', 'warm'];
 const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
 const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
+export const MAX_POMODORO_HISTORY_DAYS = 7;
+
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const isValidDateKey = (key: string): boolean => {
+  const match = DATE_KEY_RE.exec(key);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
+export const sanitizePomodoroHistory = (
+  raw: unknown,
+): Record<string, PomodoroHistoryEntry> => {
+  if (!isRecord(raw)) return {};
+  const entries: [string, PomodoroHistoryEntry][] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isValidDateKey(key) || !isRecord(value)) continue;
+    const { count, minutes } = value;
+    if (
+      typeof count !== 'number' ||
+      !Number.isFinite(count) ||
+      count < 0 ||
+      typeof minutes !== 'number' ||
+      !Number.isFinite(minutes) ||
+      minutes < 0
+    ) {
+      continue;
+    }
+    entries.push([
+      key,
+      {
+        count: Math.floor(count),
+        minutes: Math.floor(minutes),
+      },
+    ]);
+  }
+  entries.sort((a, b) => b[0].localeCompare(a[0]));
+  const bounded = entries.slice(0, MAX_POMODORO_HISTORY_DAYS).reverse();
+  const result: Record<string, PomodoroHistoryEntry> = {};
+  for (const [key, entry] of bounded) {
+    result[key] = entry;
+  }
+  return result;
+};
 
 const phaseMinutes = (phase: PomodoroPhase, settings: PomodoroSettings): number => {
   switch (phase) {
@@ -996,12 +1092,45 @@ export const migrateProductivity = (
       ? Math.round(rawPomodoro.remainingMs)
       : defaultRemainingMs;
 
+  const legacyNotes = typeof data.notes === 'string' ? data.notes : '';
+  const rawNoteItems = Array.isArray(data.noteItems) ? data.noteItems : [];
+  const noteItems: NoteItem[] = [];
+  const seenNoteIds = new Set<string>();
+
+  for (const entry of rawNoteItems) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' && entry.id.trim().length > 0 ? entry.id.trim() : '';
+    if (!id || seenNoteIds.has(id)) continue;
+    seenNoteIds.add(id);
+    const rawTitle = typeof entry.title === 'string' ? entry.title.trim().slice(0, MAX_NOTE_TITLE_LENGTH) : '';
+    const title = rawTitle.length > 0 ? rawTitle : id === DEFAULT_NOTE_ID ? DEFAULT_NOTE_TITLE : '未命名便签';
+    const content = typeof entry.content === 'string' ? entry.content : '';
+    const tint = pick(entry.tint, NOTE_TINTS, 'default');
+    const updatedAt =
+      typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) && entry.updatedAt >= 0
+        ? entry.updatedAt
+        : 0;
+    noteItems.push({ id, title, content, tint, updatedAt });
+  }
+
+  if (noteItems.length === 0) {
+    noteItems.push(createDefaultNoteItem(legacyNotes, 0));
+  }
+
+  const primaryNote = noteItems.find((item) => item.id === DEFAULT_NOTE_ID) ?? noteItems[0];
+  const rawActiveNoteId = typeof data.activeNoteId === 'string' ? data.activeNoteId.trim() : '';
+  const activeNoteId = noteItems.some((item) => item.id === rawActiveNoteId)
+    ? rawActiveNoteId
+    : primaryNote.id;
+
   return {
     dailyFocus: typeof data.dailyFocus === 'string' ? data.dailyFocus : '',
     dailyFocusCompleted: bool(data.dailyFocusCompleted, false),
     todos,
     habits,
-    notes: typeof data.notes === 'string' ? data.notes : '',
+    notes: primaryNote.content,
+    noteItems,
+    activeNoteId,
     pomodoro: {
       phase,
       status,
@@ -1017,6 +1146,7 @@ export const migrateProductivity = (
       completedDate:
         typeof rawPomodoro.completedDate === 'string' ? rawPomodoro.completedDate : '',
       cycleCount: clampNumber(rawPomodoro.cycleCount, 0, 3, 0),
+      history: sanitizePomodoroHistory(rawPomodoro.history),
     },
   };
 };

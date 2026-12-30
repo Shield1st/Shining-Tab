@@ -73,6 +73,14 @@ async function assertNoOverflow(t, testId) {
 }
 
 export default async function flipAndWorldClock(t) {
+  // 1. Seed a clean offline layout without world-clock and verify default stays uncluttered.
+  // Unload the initial default-Bing page via clearAll() before attaching the request listener.
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1440, height: 900 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
+  });
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -81,12 +89,6 @@ export default async function flipAndWorldClock(t) {
     }
   });
 
-  // 1. Seed a clean offline layout without world-clock and verify default stays uncluttered
-  await t.clearAll();
-  await t.page.setViewportSize({ width: 1440, height: 900 });
-  await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
-  });
   await t.reload();
   await t.page.waitForSelector('.layout', { state: 'visible' });
 

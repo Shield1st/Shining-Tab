@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLayoutStore } from '../store/layoutStore';
 import {
+  canTriggerGlobalShortcut,
   dismissTopOverlay,
   getActiveOverlayLayers,
   hasBlockingOverlay,
@@ -22,11 +23,14 @@ function resetStore() {
       ...initialLayoutState,
       hasHydrated: true,
       isEditMode: false,
+      isZenMode: false,
       isSettingsOpen: false,
       isProductivityOpen: false,
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
+      isShortcutHelpOpen: false,
+      editingCountdownTarget: null,
       openFolderId: null,
       contextMenuTarget: null,
       draggingFolderShortcut: null,
@@ -237,5 +241,114 @@ describe('overlayGuard', () => {
     expect(isImeComposingEvent({ isComposing: true, keyCode: 65 })).toBe(true);
     expect(isImeComposingEvent({ isComposing: false, keyCode: 229 })).toBe(true);
     expect(isImeComposingEvent({ isComposing: false, keyCode: 27 })).toBe(false);
+  });
+
+  it('ignores allowed layers in hasBlockingOverlay() only when no non-allowed overlay is active', () => {
+    // Store flag + registered stack + multi-selector DOM element for settings-panel
+    useLayoutStore.setState({ isSettingsOpen: true });
+    const unregSettings = registerOverlay('settings-panel', () => {});
+    const settingsEl = document.createElement('div');
+    settingsEl.setAttribute('role', 'dialog');
+    settingsEl.setAttribute('aria-modal', 'true');
+    settingsEl.setAttribute('data-testid', 'settings-drawer');
+    settingsEl.setAttribute('data-overlay-surface', '');
+    document.body.appendChild(settingsEl);
+
+    expect(hasBlockingOverlay()).toBe(true);
+    expect(hasBlockingOverlay({ allowLayers: ['settings-panel'] })).toBe(false);
+    expect(hasBlockingOverlay({ allowLayers: ['productivity-drawer', 'settings-panel'] })).toBe(false);
+    expect(hasBlockingOverlay({ allowLayers: ['command-palette'] })).toBe(true);
+
+    // A nested non-allowed menu inside settings-panel must still block
+    const nestedMenu = document.createElement('div');
+    nestedMenu.setAttribute('role', 'menu');
+    nestedMenu.setAttribute('data-overlay-layer', 'current-wallpaper-menu');
+    settingsEl.appendChild(nestedMenu);
+    expect(hasBlockingOverlay({ allowLayers: ['settings-panel', 'productivity-drawer'] })).toBe(true);
+    nestedMenu.remove();
+    expect(hasBlockingOverlay({ allowLayers: ['settings-panel', 'productivity-drawer'] })).toBe(false);
+
+    // Adding a non-allowed store flag (e.g. openFolderId) blocks even when settings-panel is allowed
+    useLayoutStore.setState({ openFolderId: 'folder-1' });
+    expect(hasBlockingOverlay({ allowLayers: ['settings-panel', 'productivity-drawer'] })).toBe(true);
+    useLayoutStore.setState({ openFolderId: null });
+
+    // Unknown generic DOM overlay always blocks even when allowLayers is provided
+    const unknownModal = document.createElement('div');
+    unknownModal.setAttribute('role', 'dialog');
+    unknownModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(unknownModal);
+    expect(hasBlockingOverlay({ allowLayers: ['settings-panel', 'command-palette'] })).toBe(true);
+    unknownModal.remove();
+
+    settingsEl.remove();
+    unregSettings();
+  });
+
+  it('gates global shortcuts consistently in canTriggerGlobalShortcut()', () => {
+    const button = document.createElement('button');
+    const input = document.createElement('input');
+    document.body.append(button, input);
+
+    const makeEvent = (
+      target: EventTarget | null,
+      overrides: Partial<Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode'>> = {},
+    ) => ({
+      target,
+      defaultPrevented: false,
+      isComposing: false,
+      keyCode: 65,
+      ...overrides,
+    });
+
+    // Idle canvas allows non-editable target
+    expect(canTriggerGlobalShortcut(makeEvent(button))).toBe(true);
+
+    // IME composition always blocks
+    expect(
+      canTriggerGlobalShortcut(makeEvent(button, { isComposing: true }), {
+        allowEditableTarget: true,
+        allowZenMode: true,
+        allowEditMode: true,
+      }),
+    ).toBe(false);
+
+    // defaultPrevented respected when configured
+    expect(canTriggerGlobalShortcut(makeEvent(button, { defaultPrevented: true }))).toBe(true);
+    expect(
+      canTriggerGlobalShortcut(makeEvent(button, { defaultPrevented: true }), {
+        respectDefaultPrevented: true,
+      }),
+    ).toBe(false);
+
+    // Editable target blocked by default, allowed when allowEditableTarget is true
+    expect(canTriggerGlobalShortcut(makeEvent(input))).toBe(false);
+    expect(canTriggerGlobalShortcut(makeEvent(input), { allowEditableTarget: true })).toBe(true);
+
+    // Zen mode blocked by default, allowed when allowZenMode is true
+    useLayoutStore.setState({ isZenMode: true });
+    expect(canTriggerGlobalShortcut(makeEvent(button))).toBe(false);
+    expect(canTriggerGlobalShortcut(makeEvent(button), { allowZenMode: true })).toBe(true);
+    useLayoutStore.setState({ isZenMode: false });
+
+    // Edit mode blocked by default, allowed when allowEditMode is true
+    useLayoutStore.setState({ isEditMode: true });
+    expect(canTriggerGlobalShortcut(makeEvent(button))).toBe(false);
+    expect(canTriggerGlobalShortcut(makeEvent(button), { allowEditMode: true })).toBe(true);
+    useLayoutStore.setState({ isEditMode: false });
+
+    // allowLayers permits matching overlay while blocking others
+    useLayoutStore.setState({ isCommandPaletteOpen: true });
+    expect(
+      canTriggerGlobalShortcut(makeEvent(input), {
+        allowLayers: ['command-palette'],
+        allowEditableTarget: true,
+      }),
+    ).toBe(true);
+    expect(
+      canTriggerGlobalShortcut(makeEvent(button), {
+        allowLayers: ['productivity-drawer', 'settings-panel'],
+      }),
+    ).toBe(false);
   });
 });

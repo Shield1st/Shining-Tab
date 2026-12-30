@@ -120,4 +120,99 @@ describe('NoteWidget', () => {
     expect(view.getByTestId('note-widget-checklist')).toBeTruthy();
     expect(view.queryByTestId('note-widget-mode-toggle')).toBeNull();
   });
+
+  it('binds separate cards by noteId with independent title, tint, content, checkboxes, and drawer deep-link', () => {
+    const workId = useLayoutStore.getState().createNote({
+      title: '工作会议',
+      content: '- [ ] 准备演示文稿',
+      tint: 'amber',
+    });
+    const studyId = useLayoutStore.getState().createNote({
+      title: '学习清单',
+      content: '- [ ] 复习算法题',
+      tint: 'mint',
+    });
+
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'card-work',
+            x: 0,
+            y: 0,
+            w: 2,
+            h: 2,
+            type: 'note',
+            data: { variant: 'default', noteId: workId },
+          },
+          {
+            i: 'card-study',
+            x: 2,
+            y: 0,
+            w: 4,
+            h: 2,
+            type: 'note',
+            data: { variant: 'wide', noteId: studyId },
+          },
+        ],
+      ],
+    });
+
+    const parentMouseDown = vi.fn();
+    const view = render(
+      <div onMouseDown={parentMouseDown}>
+        <NoteWidget id="card-work" />
+        <NoteWidget id="card-study" />
+      </div>,
+    );
+
+    const workCard = view.getByTestId('note-widget-compact');
+    const studyCard = view.getByTestId('note-widget-wide');
+    expect(workCard.getAttribute('data-note-id')).toBe(workId);
+    expect(workCard.getAttribute('data-note-tint')).toBe('amber');
+    expect(studyCard.getAttribute('data-note-id')).toBe(studyId);
+    expect(studyCard.getAttribute('data-note-tint')).toBe('mint');
+
+    // Inline title editing on card 1 does not affect card 2 and stops pointer bubbling
+    const titles = view.getAllByTestId('note-widget-title') as HTMLInputElement[];
+    expect(titles[0].value).toBe('工作会议');
+    expect(titles[1].value).toBe('学习清单');
+    expect(titles[0].className).toContain('no-drag');
+    fireEvent.mouseDown(titles[0]);
+    expect(parentMouseDown).not.toHaveBeenCalled();
+
+    fireEvent.change(titles[0], { target: { value: '产品周会' } });
+    expect(titles[0].value).toBe('产品周会');
+    expect(titles[1].value).toBe('学习清单');
+
+    // Tint picker opens with 5 swatches, all with no-drag and stopPointer
+    const tintTriggers = view.getAllByTestId('note-widget-tint-trigger');
+    expect(tintTriggers[0].className).toContain('no-drag');
+    fireEvent.mouseDown(tintTriggers[0]);
+    expect(parentMouseDown).not.toHaveBeenCalled();
+    fireEvent.click(tintTriggers[0]);
+
+    expect(view.getByTestId('note-widget-tint-picker')).toBeTruthy();
+    const roseBtn = view.getByTestId('note-widget-tint-rose');
+    expect(roseBtn.className).toContain('no-drag');
+    fireEvent.mouseDown(roseBtn);
+    expect(parentMouseDown).not.toHaveBeenCalled();
+    fireEvent.click(roseBtn);
+
+    expect(workCard.getAttribute('data-note-tint')).toBe('rose');
+    expect(studyCard.getAttribute('data-note-tint')).toBe('mint');
+
+    // Toggling checkbox in card 1 leaves card 2 untouched
+    const checkboxes = view.getAllByTestId('note-widget-checkbox-0');
+    fireEvent.click(checkboxes[0]);
+    const items = useLayoutStore.getState().productivity.noteItems;
+    expect(items.find((n) => n.id === workId)?.content).toBe('- [x] 准备演示文稿');
+    expect(items.find((n) => n.id === studyId)?.content).toBe('- [ ] 复习算法题');
+
+    // Deep-linking from card 1 selects workId as activeNoteId and opens drawer
+    const openBtns = view.getAllByTestId('note-widget-open-drawer');
+    fireEvent.click(openBtns[0]);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+  });
 });

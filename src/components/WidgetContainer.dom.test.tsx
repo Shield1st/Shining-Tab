@@ -196,6 +196,11 @@ describe('WidgetContainer', () => {
     fireEvent.click(screen.getByTestId('widget-appearance'));
     const menu = screen.getByTestId('widget-appearance-menu');
     expect(menu).toBeTruthy();
+    expect(menu.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(menu.className).toContain('border-[var(--glass-border)]');
+    expect(menu.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(menu.className).not.toContain('bg-white/95');
+    expect(menu.className).not.toContain('dark:bg-zinc-900/95');
 
     fireEvent.click(screen.getByText('大字横幅 (4×2)'));
 

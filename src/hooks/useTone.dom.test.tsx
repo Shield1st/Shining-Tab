@@ -278,6 +278,24 @@ describe('useTone', () => {
       accent: '#f43f5e',
       accentSoft: 'rgba(244, 63, 94, 0.16)',
     });
+
+    act(() => {
+      useLayoutStore.setState({
+        appearance: {
+          ...initialLayoutState.appearance,
+          themePreset: 'custom',
+          basePreset: 'aurora',
+          glassOpacity: 150,
+        },
+      });
+    });
+
+    expect(root.style.getPropertyValue('--glass-bg')).toBe('rgba(255, 255, 255, 0.93)');
+    expect(root.style.getPropertyValue('--glass-bg-elevated')).toBe('rgba(255, 255, 255, 0.98)');
+    expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}').tokens).toMatchObject({
+      glassBg: 'rgba(255, 255, 255, 0.93)',
+      glassBgElevated: 'rgba(255, 255, 255, 0.98)',
+    });
   });
 
   it('does not re-render or write localStorage when wallpaper.blur changes', () => {

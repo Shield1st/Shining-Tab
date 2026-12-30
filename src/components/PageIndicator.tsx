@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { Z_INDEX } from '../utils/overlayGuard';
 import {
   getWorkspaceTabAriaLabel,
@@ -14,6 +14,32 @@ import type { WorkspaceTemplateId } from '../data/workspaceTemplates';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { WorkspaceMetaPopover } from './WorkspaceMetaPopover';
 import { WorkspaceTemplatePopover } from './WorkspaceTemplatePopover';
+
+const OVERFLOW_EPSILON = 2;
+
+function getScrollBehavior(): ScrollBehavior {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return 'auto';
+  }
+  return 'smooth';
+}
+
+function getTabStripFadeMask(canScrollLeft: boolean, canScrollRight: boolean): string | undefined {
+  if (canScrollLeft && canScrollRight) {
+    return 'linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%)';
+  }
+  if (canScrollLeft) {
+    return 'linear-gradient(to right, transparent 0%, #000 24px, #000 100%)';
+  }
+  if (canScrollRight) {
+    return 'linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%)';
+  }
+  return undefined;
+}
 
 export function PageIndicator() {
   const {
@@ -47,8 +73,17 @@ export function PageIndicator() {
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
   const [metaPopoverSession, setMetaPopoverSession] = useState(0);
   const [isTemplatePopoverOpen, setIsTemplatePopoverOpen] = useState(false);
+  const [overflowState, setOverflowState] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
   const switcherNavRef = useRef<HTMLElement>(null);
+  const tabStripRef = useRef<HTMLDivElement>(null);
   const addPageButtonRef = useRef<HTMLButtonElement>(null);
+  const { shouldRender: showEditControls, isVisible: editControlsVisible } = useAnimatedPresence(
+    isEditMode,
+    180,
+  );
 
   const canAddPage = totalPages < MAX_PAGES;
   const canRemovePage = totalPages > 1 && currentPage !== 0;
@@ -63,6 +98,101 @@ export function PageIndicator() {
       : null;
   const templatePopoverOpen =
     isEditMode && !isZenMode && canAddPage && isTemplatePopoverOpen;
+  const isHidden =
+    isZenMode ||
+    (totalPages === 1 && !singlePageCustomized && !isEditMode && activeEditPageIndex === null);
+
+  const updateOverflowState = useCallback(() => {
+    const strip = tabStripRef.current;
+    if (!strip) {
+      setOverflowState((prev) =>
+        prev.canScrollLeft || prev.canScrollRight
+          ? { canScrollLeft: false, canScrollRight: false }
+          : prev,
+      );
+      return;
+    }
+
+    const maxScrollLeft = strip.scrollWidth - strip.clientWidth;
+    const hasOverflow = maxScrollLeft > OVERFLOW_EPSILON;
+    const nextLeft = hasOverflow && strip.scrollLeft > OVERFLOW_EPSILON;
+    const nextRight = hasOverflow && strip.scrollLeft < maxScrollLeft - OVERFLOW_EPSILON;
+
+    setOverflowState((prev) =>
+      prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
+        ? prev
+        : { canScrollLeft: nextLeft, canScrollRight: nextRight },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (isHidden) {
+      return;
+    }
+    const strip = tabStripRef.current;
+    if (!strip) {
+      return;
+    }
+
+    updateOverflowState();
+    const rafId =
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(updateOverflowState)
+        : null;
+
+    const handleScroll = () => updateOverflowState();
+    strip.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', updateOverflowState);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => updateOverflowState());
+      resizeObserver.observe(strip);
+      if (switcherNavRef.current) {
+        resizeObserver.observe(switcherNavRef.current);
+      }
+    }
+
+    return () => {
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+      strip.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', updateOverflowState);
+      resizeObserver?.disconnect();
+    };
+  }, [isHidden, totalPages, pageMeta, isEditMode, position, updateOverflowState]);
+
+  useEffect(() => {
+    if (isHidden) {
+      return;
+    }
+    const strip = tabStripRef.current;
+    if (!strip) {
+      return;
+    }
+    const activeTab = strip.querySelector<HTMLElement>(`[data-workspace-tab="${currentPage}"]`);
+    if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+      activeTab.scrollIntoView({
+        behavior: getScrollBehavior(),
+        block: 'nearest',
+        inline: 'nearest',
+      });
+    }
+  }, [isHidden, currentPage, totalPages, position]);
+
+  const handleScrollTabs = (direction: -1 | 1) => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+    const step = Math.max(120, Math.min(200, Math.round(strip.clientWidth * 0.7) || 140));
+    const delta = direction * step;
+    if (typeof strip.scrollBy === 'function') {
+      strip.scrollBy({ left: delta, behavior: getScrollBehavior() });
+    } else {
+      strip.scrollLeft += delta;
+    }
+    updateOverflowState();
+  };
 
   const openMetaPopover = (pageIndex: number) => {
     setIsTemplatePopoverOpen(false);
@@ -96,12 +226,13 @@ export function PageIndicator() {
 
   // Preserve calm single-page defaults: hide in Zen mode, or on an unnamed single page outside edit mode
   // unless the user is actively editing workspace metadata.
-  if (
-    isZenMode ||
-    (totalPages === 1 && !singlePageCustomized && !isEditMode && activeEditPageIndex === null)
-  ) {
+  if (isHidden) {
     return null;
   }
+
+  const { canScrollLeft, canScrollRight } = overflowState;
+  const hasHorizontalOverflow = canScrollLeft || canScrollRight;
+  const fadeMask = getTabStripFadeMask(canScrollLeft, canScrollRight);
 
   return (
     <div
@@ -135,16 +266,40 @@ export function PageIndicator() {
           />
         )}
 
-        <motion.nav
+        <nav
           ref={switcherNavRef}
           data-testid="page-indicator"
           aria-label="工作区切换"
-          initial={{ y: position === 'top' ? -12 : 16, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2 py-1.5 shadow-lg backdrop-blur-[length:var(--glass-blur)]"
+          className={clsx(
+            position === 'top' ? 'page-indicator-enter-top' : 'page-indicator-enter-bottom',
+            'flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2 py-1.5 shadow-lg backdrop-blur-[length:var(--glass-blur)]',
+          )}
         >
+          {hasHorizontalOverflow && (
+            <button
+              type="button"
+              data-testid="workspace-tab-scroll-left"
+              aria-label="向左滚动工作区"
+              title="向左滚动工作区"
+              disabled={!canScrollLeft}
+              onClick={() => handleScrollTabs(-1)}
+              className={clsx(
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors',
+                canScrollLeft
+                  ? 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 active:scale-90 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white'
+                  : 'cursor-default text-zinc-400/50 dark:text-white/25',
+              )}
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+            </button>
+          )}
+
           <div
+            ref={tabStripRef}
             data-testid="workspace-tab-strip"
+            data-overflow-left={canScrollLeft ? 'true' : 'false'}
+            data-overflow-right={canScrollRight ? 'true' : 'false'}
+            style={fadeMask ? { maskImage: fadeMask, WebkitMaskImage: fadeMask } : undefined}
             className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {Array.from({ length: totalPages }, (_, index) => {
@@ -186,15 +341,52 @@ export function PageIndicator() {
             })}
           </div>
 
-          {/* Edit Mode: Rename + Add/Remove Page Buttons */}
-          <AnimatePresence>
-            {isEditMode && (
-              <motion.div
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 'auto', opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                className="ml-1 flex shrink-0 items-center gap-1 overflow-hidden border-l border-zinc-300/50 pl-2 dark:border-white/20"
+          {hasHorizontalOverflow && (
+            <button
+              type="button"
+              data-testid="workspace-tab-scroll-right"
+              aria-label="向右滚动工作区"
+              title="向右滚动工作区"
+              disabled={!canScrollRight}
+              onClick={() => handleScrollTabs(1)}
+              className={clsx(
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors',
+                canScrollRight
+                  ? 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 active:scale-90 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white'
+                  : 'cursor-default text-zinc-400/50 dark:text-white/25',
+              )}
+            >
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          )}
+
+          {position === 'top' && totalPages > 1 && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div
+                aria-hidden="true"
+                className="h-3.5 w-px shrink-0 bg-zinc-300/60 dark:bg-white/20"
+              />
+              <span
+                data-testid="page-counter"
+                className="shrink-0 pr-1 text-[11px] font-medium tabular-nums whitespace-nowrap text-zinc-500 dark:text-white/65"
               >
+                {currentPage + 1} / {totalPages}
+              </span>
+            </div>
+          )}
+
+          {/* Edit Mode: Rename + Add/Remove Page Buttons */}
+          {showEditControls && (
+            <div
+              className={clsx(
+                'grid shrink-0 transition-[grid-template-columns,opacity,margin] duration-200 ease-out motion-reduce:transition-none',
+                editControlsVisible
+                  ? 'ml-1 grid-cols-[1fr] opacity-100'
+                  : 'pointer-events-none ml-0 grid-cols-[0fr] opacity-0',
+              )}
+            >
+              <div className="min-w-0 overflow-hidden">
+                <div className="flex shrink-0 items-center gap-1 border-l border-zinc-300/50 pl-2 dark:border-white/20">
                 {totalPages > 1 && (
                   <>
                     <button
@@ -297,25 +489,21 @@ export function PageIndicator() {
                 >
                   <Plus size={15} />
                 </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.nav>
+                </div>
+              </div>
+            </div>
+          )}
+        </nav>
 
-        {/* Subtle Page Counter - only show if more than 1 page */}
-        {totalPages > 1 && (
+        {/* Subtle Page Counter - bottom-docked keeps counter below the pill */}
+        {position === 'bottom' && totalPages > 1 && (
           <div
             data-testid="page-counter"
             style={{
               color: 'var(--fg-muted)',
               textShadow: 'var(--text-halo)',
             }}
-            className={clsx(
-              'text-center text-xs font-medium',
-              position === 'top'
-                ? 'pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap'
-                : 'mt-1.5',
-            )}
+            className="mt-1.5 text-center text-xs font-medium"
           >
             {currentPage + 1} / {totalPages}
           </div>

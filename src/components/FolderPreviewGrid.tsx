@@ -1,7 +1,12 @@
 import clsx from 'clsx'
-import { twMerge } from 'tailwind-merge'
 import { ShortcutIcon } from './ShortcutIcon'
 import type { FolderShortcutItem } from '../store/layoutStore'
+import {
+  hasGapClass,
+  hasPaddingClass,
+  hasRoundedClass,
+  hasShadowClass,
+} from '../utils/classOverrides'
 
 interface FolderPreviewGridProps {
   items?: FolderShortcutItem[]
@@ -29,11 +34,10 @@ function FolderPreviewCell({
   if (!item) {
     return (
       <div
-        className={twMerge(
-          clsx(
-            'rounded-[0.9rem] border border-white/15 bg-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] dark:border-white/10 dark:bg-black/10',
-            className,
-          ),
+        className={clsx(
+          !hasRoundedClass(className) && 'rounded-[0.9rem]',
+          'border border-white/15 bg-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] dark:border-white/10 dark:bg-black/10',
+          className,
         )}
       />
     )
@@ -41,11 +45,11 @@ function FolderPreviewCell({
 
   return (
     <div
-      className={twMerge(
-        clsx(
-          'aspect-square overflow-hidden rounded-[0.9rem] border border-white/20 bg-white/65 p-[0.22rem] shadow-[0_6px_14px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-zinc-950/35',
-          className,
-        ),
+      className={clsx(
+        'aspect-square overflow-hidden border border-white/20 bg-white/65 shadow-[0_6px_14px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-zinc-950/35',
+        !hasRoundedClass(className) && 'rounded-[0.9rem]',
+        !hasPaddingClass(className) && 'p-[0.22rem]',
+        className,
       )}
     >
       <ShortcutIcon
@@ -58,7 +62,7 @@ function FolderPreviewCell({
         iconBgColor={item.iconBgColor}
         iconEmoji={item.iconEmoji}
         alt={item.title ?? '网站图标'}
-        className={twMerge(clsx('h-full w-full rounded-[0.75rem]', iconClassName))}
+        className={clsx('h-full w-full', !hasRoundedClass(iconClassName) && 'rounded-[0.75rem]', iconClassName)}
         imageClassName="rounded-[0.75rem]"
         letterClassName="rounded-[0.75rem] text-[11px] font-semibold"
       />
@@ -85,24 +89,35 @@ export function FolderPreviewGrid({
   return (
     <div
       data-shortcut-merge-anchor={mergeAnchor || undefined}
-      className={twMerge(clsx('relative', className))}
+      className={clsx('relative', className)}
     >
       <div
-        className={twMerge(
-          clsx(
-            'relative overflow-hidden rounded-[1.55rem] border border-white/35 bg-[linear-gradient(180deg,rgba(255,255,255,0.42),rgba(255,255,255,0.16))] shadow-[0_20px_32px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-2xl dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.1),rgba(0,0,0,0.18))]',
-            highlighted &&
-              'border-[var(--accent)] bg-[var(--accent-soft)] shadow-[0_24px_48px_var(--accent-soft),inset_0_1px_0_rgba(255,255,255,0.3)]',
-            editMode && 'ring-1 ring-white/35 dark:ring-white/10',
-            shellClassName,
-          ),
+        className={clsx(
+          'relative overflow-hidden backdrop-blur-2xl',
+          !hasRoundedClass(shellClassName) && 'rounded-[1.55rem]',
+          highlighted
+            ? clsx(
+                'border border-[var(--accent)] bg-[var(--accent-soft)]',
+                !hasShadowClass(shellClassName) &&
+                  'shadow-[0_24px_48px_var(--accent-soft),inset_0_1px_0_rgba(255,255,255,0.3)]',
+              )
+            : clsx(
+                'border border-white/35 bg-[linear-gradient(180deg,rgba(255,255,255,0.42),rgba(255,255,255,0.16))] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.1),rgba(0,0,0,0.18))]',
+                !hasShadowClass(shellClassName) &&
+                  'shadow-[0_20px_32px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.28)]',
+              ),
+          editMode && 'ring-1 ring-white/35 dark:ring-white/10',
+          shellClassName,
         )}
       >
         <div className="absolute inset-x-[18%] top-2 h-4 rounded-full bg-white/35 blur-md dark:bg-white/10" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.22),transparent_45%)]" />
         <div
-          className={twMerge(
-            clsx('relative grid h-full w-full grid-cols-2 gap-1.5 overflow-hidden p-[0.5rem]', gridClassName),
+          className={clsx(
+            'relative grid h-full w-full grid-cols-2 overflow-hidden',
+            !hasGapClass(gridClassName) && 'gap-1.5',
+            !hasPaddingClass(gridClassName) && 'p-[0.5rem]',
+            gridClassName,
           )}
         >
           {slots.map((slotItem, index) => (

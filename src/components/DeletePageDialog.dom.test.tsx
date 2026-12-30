@@ -50,6 +50,12 @@ describe('DeletePageDialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: '删除页面' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const panel = dialog.querySelector('[data-glass-modal-panel]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(panel.className).toContain('border-[var(--glass-border)]');
+    expect(panel.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(panel.className).toContain('rounded-[min(var(--widget-radius),24px)]');
     expect(screen.getByText('删除「第 2 页」后，该页面上的所有组件都将被永久删除。')).toBeTruthy();
     expect(screen.getByText('此操作无法撤销。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();

@@ -341,12 +341,54 @@ describe('migrateLayoutState', () => {
       completedToday: 3,
       completedDate: '2026-12-29',
       cycleCount: 3,
+      history: {},
     });
 
     const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
     expect(migrated).not.toHaveProperty('isProductivityOpen');
     expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
     expect((migrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(false);
+  });
+
+  it('sanitizes pomodoro.history keys, values, and bounds to the 7 most recent days', () => {
+    const productivity = migrateProductivity(
+      {
+        pomodoro: {
+          history: {
+            '2026-12-20': { count: 1, minutes: 25 },
+            '2026-12-21': { count: 2, minutes: 50 },
+            '2026-12-22': { count: 1, minutes: 25 },
+            '2026-12-23': { count: 3.8, minutes: 75.9 },
+            '2026-12-24': { count: 1, minutes: 25 },
+            '2026-12-25': { count: 2, minutes: 50 },
+            '2026-12-26': { count: 1, minutes: 25 },
+            '2026-12-27': { count: 4, minutes: 100 },
+            '2026-12-28': { count: 2, minutes: 50 },
+            '2026-02-30': { count: 5, minutes: 125 }, // invalid calendar date
+            'not-a-date': { count: 1, minutes: 25 },
+            '2026-12-29': { count: -1, minutes: 25 }, // negative count
+            '2026-12-30': { count: 1, minutes: Number.NaN }, // non-finite minutes
+          },
+        },
+      },
+      DEFAULT_POMODORO_SETTINGS,
+    );
+
+    expect(Object.keys(productivity.pomodoro.history)).toEqual([
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+    ]);
+    expect(productivity.pomodoro.history['2026-12-23']).toEqual({ count: 3, minutes: 75 });
+    expect(productivity.pomodoro.history['2026-12-28']).toEqual({ count: 2, minutes: 50 });
+
+    // Missing or malformed history defaults safely to {}
+    expect(migrateProductivity({ pomodoro: {} }).pomodoro.history).toEqual({});
+    expect(migrateProductivity({ pomodoro: { history: ['bad'] } }).pomodoro.history).toEqual({});
   });
 
   it('defaults showFocusGlance to false for legacy snapshots and invalid values, preserving true', () => {
@@ -1268,5 +1310,94 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ pages: [[], []], currentPage: -3 }, 6).currentPage).toBe(0);
     expect(migrateLayoutState({ pages: [[], [], []], currentPage: 1.9 }, 6).currentPage).toBe(1);
     expect(migrateLayoutState({ pages: [[], []], currentPage: 99 }, 6).currentPage).toBe(1);
+  });
+
+  it('migrates legacy productivity.notes into primary NoteItem and sanitizes noteItems and note widget noteId', () => {
+    // Legacy state with only notes string seeds primary NoteItem without data loss
+    const legacy = migrateProductivity({ notes: '旧版便签内容\n- [ ] 待办事项' });
+    expect(legacy.notes).toBe('旧版便签内容\n- [ ] 待办事项');
+    expect(legacy.activeNoteId).toBe('default');
+    expect(legacy.noteItems).toEqual([
+      {
+        id: 'default',
+        title: '快速便签',
+        content: '旧版便签内容\n- [ ] 待办事项',
+        tint: 'default',
+        updatedAt: 0,
+      },
+    ]);
+
+    // Sanitizes noteItems (deduplicates IDs, clamps titles, validates tints, falls back activeNoteId)
+    const sanitized = migrateProductivity({
+      notes: 'ignored-when-noteItems-present',
+      activeNoteId: 'missing-id',
+      noteItems: [
+        null,
+        { id: '   ', title: 'blank-id' },
+        {
+          id: 'default',
+          title: '   ',
+          content: '主便签正文',
+          tint: 'amber',
+          updatedAt: 1700000000000,
+        },
+        {
+          id: 'default',
+          title: '重复ID',
+          content: 'should-drop',
+          tint: 'rose',
+        },
+        {
+          id: 'note-work',
+          title: `  ${'工作'.repeat(30)}  `,
+          content: '- [ ] 会议纪要',
+          tint: 'invalid-tint',
+          updatedAt: -5,
+        },
+      ],
+    });
+    expect(sanitized.notes).toBe('主便签正文');
+    expect(sanitized.activeNoteId).toBe('default');
+    expect(sanitized.noteItems).toHaveLength(2);
+    expect(sanitized.noteItems[0]).toEqual({
+      id: 'default',
+      title: '快速便签',
+      content: '主便签正文',
+      tint: 'amber',
+      updatedAt: 1700000000000,
+    });
+    expect(sanitized.noteItems[1]).toEqual({
+      id: 'note-work',
+      title: '工作'.repeat(20),
+      content: '- [ ] 会议纪要',
+      tint: 'default',
+      updatedAt: 0,
+    });
+
+    // Preserves noteId and variant for type === 'note' while stripping blank noteId and unknown keys
+    const pages = normalizePages([
+      [
+        {
+          i: 'note-1',
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 2,
+          type: 'note',
+          data: { variant: 'wide', noteId: '  note-work  ', extra: 'drop-me' },
+        },
+        {
+          i: 'note-legacy',
+          x: 4,
+          y: 0,
+          w: 2,
+          h: 2,
+          type: 'note',
+          data: { noteId: '   ', extra: 123 },
+        },
+      ],
+    ]) as Array<Array<{ i: string; data?: Record<string, unknown> }>>;
+    expect(pages[0][0].data).toEqual({ variant: 'wide', noteId: 'note-work' });
+    expect(pages[0][1].data).toBeUndefined();
   });
 });

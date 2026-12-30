@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -11,40 +10,24 @@ import { useToastStore } from '../store/toastStore';
 import { formatDate, lunarText, weekdayShort } from '../widgets/clock/clockText';
 import { resolveClockTypography } from '../widgets/clock/clockTypography';
 import { formatQuoteCopyText, getDailyQuote } from '../widgets/clock/dailyQuotes';
-
-const reducedMotionMock = vi.fn<() => boolean>(() => false);
-const motionDivPropsSpy = vi.fn();
-
-vi.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  motion: {
-    div: ({
-      children,
-      initial,
-      animate,
-      exit,
-      transition,
-      className,
-    }: {
-      children?: ReactNode;
-      initial?: unknown;
-      animate?: unknown;
-      exit?: unknown;
-      transition?: unknown;
-      className?: string;
-    }) => {
-      motionDivPropsSpy({ initial, animate, exit, transition, className });
-      return (
-        <div data-testid="zen-hero-clock-motion" className={className}>
-          {children}
-        </div>
-      );
-    },
-  },
-  useReducedMotion: () => reducedMotionMock(),
-}));
-
 import { ZenHeroClock } from './ZenHeroClock';
+
+function mockReducedMotion(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
 
 const initialLayoutState = useLayoutStore.getState();
 
@@ -78,9 +61,7 @@ describe('ZenHeroClock', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 16, 15, 4, 5));
-    reducedMotionMock.mockReset();
-    reducedMotionMock.mockReturnValue(false);
-    motionDivPropsSpy.mockClear();
+    mockReducedMotion(false);
     useToastStore.setState({ toasts: [] });
     resetStore();
   });
@@ -99,6 +80,11 @@ describe('ZenHeroClock', () => {
     expect(screen.getByTestId('zen-hero-clock')).toBeTruthy();
 
     rerender(<ZenHeroClock visible={false} />);
+    // Remains mounted briefly during the CSS exit transition
+    expect(screen.getByTestId('zen-hero-clock')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
     expect(screen.queryByTestId('zen-hero-clock')).toBeNull();
   });
 
@@ -199,29 +185,27 @@ describe('ZenHeroClock', () => {
   });
 
   it('uses zero-duration transition and static scale when prefers-reduced-motion is enabled', () => {
-    reducedMotionMock.mockReturnValue(false);
+    mockReducedMotion(false);
+    const { unmount } = render(<ZenHeroClock visible={true} />);
+
+    const animatedLayer = screen.getByTestId('zen-hero-clock-layer');
+    expect(animatedLayer.getAttribute('data-reduced-motion')).toBe('false');
+    expect(animatedLayer.className).toContain('duration-[250ms]');
+    expect(animatedLayer.className).toContain('scale-[0.985]');
+
+    unmount();
+
+    mockReducedMotion(true);
     const { rerender } = render(<ZenHeroClock visible={true} />);
 
-    expect(motionDivPropsSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        initial: { opacity: 0, scale: 0.985 },
-        animate: { opacity: 1, scale: 1 },
-        exit: { opacity: 0, scale: 0.985 },
-        transition: { duration: 0.25, ease: 'easeOut' },
-      }),
-    );
+    const reducedLayer = screen.getByTestId('zen-hero-clock-layer');
+    expect(reducedLayer.getAttribute('data-reduced-motion')).toBe('true');
+    expect(reducedLayer.className).not.toContain('duration-[250ms]');
+    expect(reducedLayer.className).toContain('scale-100');
 
-    reducedMotionMock.mockReturnValue(true);
-    rerender(<ZenHeroClock visible={true} />);
-
-    expect(motionDivPropsSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        initial: { opacity: 0, scale: 1 },
-        animate: { opacity: 1, scale: 1 },
-        exit: { opacity: 0, scale: 1 },
-        transition: { duration: 0, ease: 'easeOut' },
-      }),
-    );
+    // Unmounts immediately without waiting for timers when reduced motion is enabled
+    rerender(<ZenHeroClock visible={false} />);
+    expect(screen.queryByTestId('zen-hero-clock')).toBeNull();
   });
 
   it('stays minimal when pomodoro is idle and dailyFocus is empty, and shows dailyFocus or active Pomodoro countdown when present', () => {

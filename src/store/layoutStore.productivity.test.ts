@@ -4,6 +4,7 @@ import {
   DEFAULT_PRODUCTIVITY_STATE,
   useLayoutStore,
 } from './layoutStore';
+import { useToastStore } from './toastStore';
 import { POMODORO_ALARM_NAME } from '../widgets/pomodoro/pomodoroTimer';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -50,6 +51,7 @@ describe('layoutStore productivity actions', () => {
         clear: alarmsClear,
       },
     });
+    useToastStore.setState({ toasts: [] });
     resetStore();
   });
 
@@ -173,6 +175,124 @@ describe('layoutStore productivity actions', () => {
       store.clearCompletedTodos();
       expect(useLayoutStore.getState().productivity.todos).toEqual([d]);
     });
+
+    it('updates todo text with trimming and ignores empty or unknown updates', () => {
+      const store = useLayoutStore.getState();
+      store.addTodo('原始待办');
+      const [item] = useLayoutStore.getState().productivity.todos;
+
+      store.updateTodoText(item.id, '   ');
+      expect(useLayoutStore.getState().productivity.todos[0].text).toBe('原始待办');
+
+      store.updateTodoText(item.id, '  修改后的待办  ');
+      expect(useLayoutStore.getState().productivity.todos[0].text).toBe('修改后的待办');
+
+      store.updateTodoText('todo-missing', '忽略');
+      expect(useLayoutStore.getState().productivity.todos).toHaveLength(1);
+    });
+
+    it('reorders todos up and down while clamping at list boundaries', () => {
+      const store = useLayoutStore.getState();
+      store.addTodo('第一条');
+      store.addTodo('第二条');
+      store.addTodo('第三条');
+      const [t1, t2, t3] = useLayoutStore.getState().productivity.todos;
+
+      // Boundary clamps
+      store.reorderTodo(t1.id, 'up');
+      store.reorderTodo(t3.id, 'down');
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([
+        t1.id,
+        t2.id,
+        t3.id,
+      ]);
+
+      store.reorderTodo(t3.id, 'up');
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([
+        t1.id,
+        t3.id,
+        t2.id,
+      ]);
+
+      store.reorderTodo(t1.id, 'down');
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([
+        t3.id,
+        t1.id,
+        t2.id,
+      ]);
+    });
+
+    it('restores deleted single todo and cleared completed todos at original indices via undo toast', () => {
+      const store = useLayoutStore.getState();
+      store.addTodo('任务 1');
+      store.addTodo('任务 2');
+      store.addTodo('任务 3');
+      const [t1, t2, t3] = useLayoutStore.getState().productivity.todos;
+
+      // Single delete + undo restores at index 1
+      store.removeTodo(t2.id);
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([t1.id, t3.id]);
+      const deleteToast = useToastStore.getState().toasts.at(-1);
+      expect(deleteToast?.message).toBe('已删除「任务 2」');
+      expect(deleteToast?.actionLabel).toBe('撤销');
+      deleteToast?.onAction?.();
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([
+        t1.id,
+        t2.id,
+        t3.id,
+      ]);
+
+      // Batch clear completed + undo restores both at original positions 0 and 2
+      useToastStore.setState({ toasts: [] });
+      store.toggleTodo(t1.id);
+      store.toggleTodo(t3.id);
+      store.clearCompletedTodos();
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([t2.id]);
+      const clearToast = useToastStore.getState().toasts.at(-1);
+      expect(clearToast?.message).toBe('已清理 2 条已完成待办');
+      expect(clearToast?.actionLabel).toBe('撤销');
+      clearToast?.onAction?.();
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([
+        t1.id,
+        t2.id,
+        t3.id,
+      ]);
+      expect(useLayoutStore.getState().productivity.todos.map((t) => t.completed)).toEqual([
+        true,
+        false,
+        true,
+      ]);
+    });
+
+    it('promotes a todo to dailyFocus and optionally starts a Pomodoro focus session', () => {
+      const store = useLayoutStore.getState();
+      store.setDailyFocus('旧专注');
+      store.toggleDailyFocusCompleted();
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(true);
+
+      store.addTodo('完成代码评审');
+      const [todo] = useLayoutStore.getState().productivity.todos;
+
+      // Focus-only promotion resets dailyFocusCompleted without starting Pomodoro
+      store.promoteTodoToFocus(todo.id);
+      expect(useLayoutStore.getState().productivity.dailyFocus).toBe('完成代码评审');
+      expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+      expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('idle');
+
+      // Starting Pomodoro switches to focus phase, sets focusLabel, starts timer, and schedules alarm
+      store.switchPomodoroPhase('shortBreak', BASE_TIME);
+      alarmsCreate.mockClear();
+      store.promoteTodoToFocus(todo.id, { startPomodoro: true, nowMs: BASE_TIME });
+      const pomodoro = useLayoutStore.getState().productivity.pomodoro;
+      expect(pomodoro.phase).toBe('focus');
+      expect(pomodoro.status).toBe('running');
+      expect(pomodoro.focusLabel).toBe('完成代码评审');
+      expect(pomodoro.remainingMs).toBe(25 * 60_000);
+      expect(pomodoro.endAt).toBe(BASE_TIME + 25 * 60_000);
+      expect(alarmsCreate).toHaveBeenCalledWith(POMODORO_ALARM_NAME, {
+        when: BASE_TIME + 25 * 60_000,
+      });
+    });
   });
 
   describe('notes', () => {
@@ -200,6 +320,81 @@ describe('layoutStore productivity actions', () => {
       expect(useLayoutStore.getState().productivity.notes).toBe(
         '会议纪要\n- [x] 检查存储\n- [ ] 核对样式',
       );
+    });
+
+    it('creates, updates, switches, toggles checkboxes per noteId, and deletes notes with undo', () => {
+      const store = useLayoutStore.getState();
+
+      // Primary note starts as 'default'
+      expect(useLayoutStore.getState().productivity.noteItems).toHaveLength(1);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe('default');
+
+      // Cannot delete the last remaining note
+      store.deleteNote('default');
+      expect(useLayoutStore.getState().productivity.noteItems).toHaveLength(1);
+
+      // Create two independent notes
+      const workId = store.createNote({
+        title: '工作清单',
+        content: '- [ ] 评审 PR\n- [ ] 发布版本',
+        tint: 'sky',
+      });
+      const studyId = store.createNote();
+
+      const afterCreate = useLayoutStore.getState().productivity;
+      expect(afterCreate.noteItems).toHaveLength(3);
+      expect(afterCreate.activeNoteId).toBe(studyId);
+      expect(afterCreate.noteItems.find((n) => n.id === workId)).toMatchObject({
+        title: '工作清单',
+        content: '- [ ] 评审 PR\n- [ ] 发布版本',
+        tint: 'sky',
+      });
+      expect(afterCreate.noteItems.find((n) => n.id === studyId)?.title).toBe('便签 3');
+
+      // Update study note independently without affecting default or work notes
+      store.updateNote(studyId, {
+        title: '阅读列表',
+        content: '- [ ] 读完《设计心理学》',
+        tint: 'mint',
+      });
+      store.toggleNoteCheckbox(0, workId);
+
+      const afterEdit = useLayoutStore.getState().productivity;
+      expect(afterEdit.notes).toBe('');
+      expect(afterEdit.noteItems.find((n) => n.id === workId)?.content).toBe(
+        '- [x] 评审 PR\n- [ ] 发布版本',
+      );
+      expect(afterEdit.noteItems.find((n) => n.id === studyId)).toMatchObject({
+        title: '阅读列表',
+        content: '- [ ] 读完《设计心理学》',
+        tint: 'mint',
+      });
+
+      // setActiveNoteId switches to existing note and ignores unknown id
+      store.setActiveNoteId(workId);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+      store.setActiveNoteId('non-existent');
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+
+      // deleteNote removes target, updates activeNoteId, and restores via undo toast
+      store.deleteNote(workId);
+      expect(useLayoutStore.getState().productivity.noteItems.map((n) => n.id)).toEqual([
+        'default',
+        studyId,
+      ]);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(studyId);
+
+      const undoToast = useToastStore.getState().toasts.at(-1);
+      expect(undoToast?.message).toBe('已删除便签「工作清单」');
+      expect(undoToast?.actionLabel).toBe('撤销');
+      undoToast?.onAction?.();
+
+      expect(useLayoutStore.getState().productivity.noteItems.map((n) => n.id)).toEqual([
+        'default',
+        workId,
+        studyId,
+      ]);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
     });
   });
 

@@ -9,11 +9,15 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
   DEFAULT_ITEM_SIZES,
+  DEFAULT_NOTE_ID,
   DEFAULT_POMODORO_SETTINGS,
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
+  MAX_NOTE_TITLE_LENGTH,
+  NOTE_TINTS,
   PERSIST_VERSION,
+  createDefaultNoteItem,
   migrateLayoutState,
   normalizePageMeta,
   sanitizePageIcon,
@@ -21,10 +25,13 @@ import {
   type AppearanceSettings,
   type CountdownEvent,
   type GeneralConfig,
+  type NoteItem,
+  type NoteTint,
   type PageIcon,
   type PageMeta,
   type PomodoroPhase,
   type ProductivityState,
+  type TodoItem,
   type WallpaperSettings,
   type WidgetSettings,
 } from './migrations';
@@ -67,6 +74,8 @@ export {
   DEFAULT_WIDGET_SETTINGS,
 };
 export type {
+  NoteItem,
+  NoteTint,
   PageIcon,
   PageMeta,
   PomodoroPhase,
@@ -101,6 +110,7 @@ export interface FolderShortcutItem {
 
 export interface LayoutItemData {
   variant?: string;
+  noteId?: string;
   title?: string;
   url?: string;
   iconUrl?: string;
@@ -271,15 +281,28 @@ interface LayoutState {
   setDailyFocus: (text: string) => void;
   toggleDailyFocusCompleted: () => void;
   addTodo: (text: string) => void;
+  updateTodoText: (id: string, text: string) => void;
+  reorderTodo: (id: string, direction: 'up' | 'down') => void;
   toggleTodo: (id: string) => void;
   removeTodo: (id: string) => void;
   clearCompletedTodos: () => void;
+  promoteTodoToFocus: (
+    id: string,
+    options?: { startPomodoro?: boolean; nowMs?: number },
+  ) => void;
   addHabit: (name: string, icon?: string) => void;
   toggleHabitCheckIn: (id: string, dateKey?: string) => void;
   renameHabit: (id: string, name: string, icon?: string) => void;
   removeHabit: (id: string) => void;
   setNotes: (notes: string) => void;
-  toggleNoteCheckbox: (lineIndex: number) => void;
+  createNote: (options?: { title?: string; content?: string; tint?: NoteTint }) => string;
+  updateNote: (
+    id: string,
+    patch: Partial<Pick<NoteItem, 'title' | 'content' | 'tint'>>,
+  ) => void;
+  deleteNote: (id: string) => void;
+  setActiveNoteId: (id: string) => void;
+  toggleNoteCheckbox: (lineIndex: number, noteId?: string) => void;
   startPomodoroTimer: (nowMs?: number) => void;
   pausePomodoroTimer: (nowMs?: number) => void;
   resetPomodoroTimer: (nowMs?: number) => void;
@@ -296,6 +319,27 @@ interface LayoutState {
 export const MAX_PAGES = 5;
 
 let templateItemSeq = 0;
+
+function ensureNoteItems(productivity: ProductivityState): NoteItem[] {
+  const items = Array.isArray(productivity.noteItems) ? productivity.noteItems : [];
+  if (items.length === 0) {
+    return [createDefaultNoteItem(typeof productivity.notes === 'string' ? productivity.notes : '', 0)];
+  }
+  const legacyNotes = typeof productivity.notes === 'string' ? productivity.notes : '';
+  if (legacyNotes.length > 0) {
+    const defaultIndex = items.findIndex((item) => item.id === DEFAULT_NOTE_ID);
+    if (defaultIndex !== -1 && items[defaultIndex].content === '') {
+      return items.map((item, idx) =>
+        idx === defaultIndex ? { ...item, content: legacyNotes } : item,
+      );
+    }
+  }
+  return items;
+}
+
+function getPrimaryNote(noteItems: NoteItem[]): NoteItem {
+  return noteItems.find((item) => item.id === DEFAULT_NOTE_ID) ?? noteItems[0];
+}
 
 function getFolderItems(item: LayoutItem): FolderShortcutItem[] {
   return Array.isArray(item.data?.items) ? item.data.items : [];
@@ -581,6 +625,7 @@ export const useLayoutStore = create<LayoutState>()(
       productivity: {
         ...DEFAULT_PRODUCTIVITY_STATE,
         todos: [],
+        noteItems: DEFAULT_PRODUCTIVITY_STATE.noteItems.map((item) => ({ ...item })),
         pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
       },
       hasHydrated: false,
@@ -1679,6 +1724,41 @@ export const useLayoutStore = create<LayoutState>()(
         }));
       },
 
+      updateTodoText: (id, text) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        set((state) => {
+          const index = state.productivity.todos.findIndex((item) => item.id === id);
+          if (index === -1 || state.productivity.todos[index].text === trimmed) return {};
+          return {
+            productivity: {
+              ...state.productivity,
+              todos: state.productivity.todos.map((item) =>
+                item.id === id ? { ...item, text: trimmed } : item,
+              ),
+            },
+          };
+        });
+      },
+
+      reorderTodo: (id, direction) =>
+        set((state) => {
+          const todos = state.productivity.todos;
+          const index = todos.findIndex((item) => item.id === id);
+          if (index === -1) return {};
+          const targetIndex = direction === 'up' ? index - 1 : index + 1;
+          if (targetIndex < 0 || targetIndex >= todos.length) return {};
+          const nextTodos = [...todos];
+          const [moved] = nextTodos.splice(index, 1);
+          nextTodos.splice(targetIndex, 0, moved);
+          return {
+            productivity: {
+              ...state.productivity,
+              todos: nextTodos,
+            },
+          };
+        }),
+
       toggleTodo: (id) =>
         set((state) => ({
           productivity: {
@@ -1689,21 +1769,116 @@ export const useLayoutStore = create<LayoutState>()(
           },
         })),
 
-      removeTodo: (id) =>
+      removeTodo: (id) => {
+        const { productivity } = get();
+        const index = productivity.todos.findIndex((item) => item.id === id);
+        if (index === -1) return;
+        const snapshot: TodoItem = { ...productivity.todos[index] };
+
         set((state) => ({
           productivity: {
             ...state.productivity,
             todos: state.productivity.todos.filter((item) => item.id !== id),
           },
-        })),
+        }));
 
-      clearCompletedTodos: () =>
+        toast(`已删除「${snapshot.text}」`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            set((state) => {
+              if (state.productivity.todos.some((item) => item.id === snapshot.id)) {
+                return {};
+              }
+              const nextTodos = [...state.productivity.todos];
+              const insertAt = Math.min(Math.max(0, index), nextTodos.length);
+              nextTodos.splice(insertAt, 0, { ...snapshot });
+              return {
+                productivity: {
+                  ...state.productivity,
+                  todos: nextTodos,
+                },
+              };
+            });
+          },
+        });
+      },
+
+      clearCompletedTodos: () => {
+        const { productivity } = get();
+        const removed: Array<{ item: TodoItem; index: number }> = [];
+        productivity.todos.forEach((item, index) => {
+          if (item.completed) {
+            removed.push({ item: { ...item }, index });
+          }
+        });
+        if (removed.length === 0) return;
+
         set((state) => ({
           productivity: {
             ...state.productivity,
             todos: state.productivity.todos.filter((item) => !item.completed),
           },
-        })),
+        }));
+
+        toast(`已清理 ${removed.length} 条已完成待办`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            set((state) => {
+              const nextTodos = [...state.productivity.todos];
+              const existingIds = new Set(nextTodos.map((item) => item.id));
+              for (const { item, index } of removed) {
+                if (existingIds.has(item.id)) continue;
+                const insertAt = Math.min(Math.max(0, index), nextTodos.length);
+                nextTodos.splice(insertAt, 0, { ...item });
+                existingIds.add(item.id);
+              }
+              return {
+                productivity: {
+                  ...state.productivity,
+                  todos: nextTodos,
+                },
+              };
+            });
+          },
+        });
+      },
+
+      promoteTodoToFocus: (id, options) => {
+        const { productivity, widgets } = get();
+        const target = productivity.todos.find((item) => item.id === id);
+        if (!target) return;
+        const trimmed = target.text.trim();
+        if (!trimmed) return;
+
+        if (options?.startPomodoro) {
+          const nowMs = options.nowMs ?? Date.now();
+          const switched = switchPomodoroPhaseState(
+            { ...productivity.pomodoro, focusLabel: trimmed },
+            'focus',
+            widgets.pomodoro,
+            nowMs,
+          );
+          const started = startPomodoro(switched, widgets.pomodoro, nowMs);
+          syncPomodoroAlarm(started.endAt);
+          set((state) => ({
+            productivity: {
+              ...state.productivity,
+              dailyFocus: trimmed,
+              dailyFocusCompleted: false,
+              pomodoro: started,
+            },
+          }));
+          return;
+        }
+
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            dailyFocus: trimmed,
+            dailyFocusCompleted: false,
+          },
+        }));
+      },
 
       addHabit: (name, icon) => {
         const trimmed = name.trim();
@@ -1787,17 +1962,195 @@ export const useLayoutStore = create<LayoutState>()(
         })),
 
       setNotes: (notes) =>
-        set((state) => ({
-          productivity: { ...state.productivity, notes },
-        })),
+        set((state) => {
+          const baseItems = ensureNoteItems(state.productivity);
+          const primaryId = getPrimaryNote(baseItems).id;
+          const nowMs = Date.now();
+          const nextNoteItems = baseItems.map((item) =>
+            item.id === primaryId ? { ...item, content: notes, updatedAt: nowMs } : item,
+          );
+          return {
+            productivity: {
+              ...state.productivity,
+              notes,
+              noteItems: nextNoteItems,
+            },
+          };
+        }),
 
-      toggleNoteCheckbox: (lineIndex) =>
+      createNote: (options) => {
+        const id =
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? `note-${crypto.randomUUID()}`
+            : `note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const nowMs = Date.now();
+        const tint: NoteTint =
+          options?.tint && NOTE_TINTS.includes(options.tint) ? options.tint : 'default';
+        const content = typeof options?.content === 'string' ? options.content : '';
+        const explicitTitle =
+          typeof options?.title === 'string'
+            ? options.title.trim().slice(0, MAX_NOTE_TITLE_LENGTH)
+            : '';
+
+        set((state) => {
+          const baseItems = ensureNoteItems(state.productivity);
+          let title = explicitTitle;
+          if (!title) {
+            const usedTitles = new Set(baseItems.map((item) => item.title));
+            let seq = Math.max(2, baseItems.length + 1);
+            while (usedTitles.has(`便签 ${seq}`)) {
+              seq += 1;
+            }
+            title = `便签 ${seq}`;
+          }
+          const nextItem: NoteItem = {
+            id,
+            title,
+            content,
+            tint,
+            updatedAt: nowMs,
+          };
+          const nextNoteItems = [...baseItems, nextItem];
+          return {
+            productivity: {
+              ...state.productivity,
+              notes: getPrimaryNote(nextNoteItems).content,
+              noteItems: nextNoteItems,
+              activeNoteId: id,
+            },
+          };
+        });
+
+        return id;
+      },
+
+      updateNote: (id, patch) =>
+        set((state) => {
+          const baseItems = ensureNoteItems(state.productivity);
+          const index = baseItems.findIndex((item) => item.id === id);
+          if (index === -1) return {};
+          const current = baseItems[index];
+          const nextTitle =
+            typeof patch.title === 'string'
+              ? patch.title.slice(0, MAX_NOTE_TITLE_LENGTH)
+              : current.title;
+          const nextContent =
+            typeof patch.content === 'string' ? patch.content : current.content;
+          const nextTint: NoteTint =
+            patch.tint && NOTE_TINTS.includes(patch.tint) ? patch.tint : current.tint;
+          if (
+            nextTitle === current.title &&
+            nextContent === current.content &&
+            nextTint === current.tint
+          ) {
+            return {};
+          }
+          const nowMs = Date.now();
+          const nextNoteItems = baseItems.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  title: nextTitle,
+                  content: nextContent,
+                  tint: nextTint,
+                  updatedAt: nowMs,
+                }
+              : item,
+          );
+          return {
+            productivity: {
+              ...state.productivity,
+              notes: getPrimaryNote(nextNoteItems).content,
+              noteItems: nextNoteItems,
+            },
+          };
+        }),
+
+      deleteNote: (id) => {
+        const { productivity } = get();
+        const baseItems = ensureNoteItems(productivity);
+        if (baseItems.length <= 1) return;
+        const index = baseItems.findIndex((item) => item.id === id);
+        if (index === -1) return;
+        const snapshot: NoteItem = { ...baseItems[index] };
+        const nextNoteItems = baseItems.filter((item) => item.id !== id);
+        const nextActiveNoteId =
+          productivity.activeNoteId === id
+            ? nextNoteItems[Math.min(index, nextNoteItems.length - 1)].id
+            : productivity.activeNoteId;
+
         set((state) => ({
           productivity: {
             ...state.productivity,
-            notes: toggleChecklistLine(state.productivity.notes, lineIndex),
+            notes: getPrimaryNote(nextNoteItems).content,
+            noteItems: nextNoteItems,
+            activeNoteId: nextActiveNoteId,
           },
-        })),
+        }));
+
+        const displayTitle = snapshot.title.trim() || '未命名便签';
+        toast(`已删除便签「${displayTitle}」`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            set((state) => {
+              const currentItems = ensureNoteItems(state.productivity);
+              if (currentItems.some((item) => item.id === snapshot.id)) {
+                return {};
+              }
+              const restored = [...currentItems];
+              const insertAt = Math.min(Math.max(0, index), restored.length);
+              restored.splice(insertAt, 0, { ...snapshot });
+              return {
+                productivity: {
+                  ...state.productivity,
+                  notes: getPrimaryNote(restored).content,
+                  noteItems: restored,
+                  activeNoteId: snapshot.id,
+                },
+              };
+            });
+          },
+        });
+      },
+
+      setActiveNoteId: (id) =>
+        set((state) => {
+          const baseItems = ensureNoteItems(state.productivity);
+          if (!baseItems.some((item) => item.id === id)) return {};
+          if (state.productivity.activeNoteId === id) return {};
+          return {
+            productivity: {
+              ...state.productivity,
+              noteItems: baseItems,
+              activeNoteId: id,
+            },
+          };
+        }),
+
+      toggleNoteCheckbox: (lineIndex, noteId) =>
+        set((state) => {
+          const baseItems = ensureNoteItems(state.productivity);
+          const target =
+            typeof noteId === 'string' && noteId.trim().length > 0
+              ? baseItems.find((item) => item.id === noteId.trim())
+              : getPrimaryNote(baseItems);
+          if (!target) return {};
+          const nextContent = toggleChecklistLine(target.content, lineIndex);
+          if (nextContent === target.content) return {};
+          const nowMs = Date.now();
+          const nextNoteItems = baseItems.map((item) =>
+            item.id === target.id
+              ? { ...item, content: nextContent, updatedAt: nowMs }
+              : item,
+          );
+          return {
+            productivity: {
+              ...state.productivity,
+              notes: getPrimaryNote(nextNoteItems).content,
+              noteItems: nextNoteItems,
+            },
+          };
+        }),
 
       startPomodoroTimer: (nowMs = Date.now()) => {
         const { productivity, widgets } = get();

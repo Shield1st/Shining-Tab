@@ -80,6 +80,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     setPendingAddPosition,
     changeVariant,
     setOpenFolderId,
+    setPendingFolderRenameId,
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
@@ -98,6 +99,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       setPendingAddPosition: state.setPendingAddPosition,
       changeVariant: state.changeVariant,
       setOpenFolderId: state.setOpenFolderId,
+      setPendingFolderRenameId: state.setPendingFolderRenameId,
     })),
   );
 
@@ -437,6 +439,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     onClose();
   };
 
+  const handleRenameFolder = () => {
+    if (targetItem?.type === 'folder') {
+      setPendingFolderRenameId(targetItem.i);
+      setOpenFolderId(targetItem.i);
+    }
+    setContextMenuTarget(null);
+    onClose();
+  };
+
   const handleEdit = () => {
     if (contextMenuTarget?.type === 'folder-shortcut') {
       setEditingFolderShortcut({
@@ -564,6 +575,12 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
               )}
               <span>{targetItem?.type === 'folder' ? '打开文件夹' : '打开'}</span>
             </button>
+            {targetItem?.type === 'folder' && (
+              <button type="button" role="menuitem" onClick={handleRenameFolder} className={`${itemClass} group`}>
+                <Edit2 size={16} className={iconClass} />
+                <span>重命名</span>
+              </button>
+            )}
             {(folderShortcutTarget || targetItem?.type === 'shortcut') && (
               <button type="button" role="menuitem" onClick={handleEdit} className={`${itemClass} group`}>
                 <Edit2 size={16} className={iconClass} />

@@ -162,6 +162,8 @@ interface LayoutState {
   editingFolderShortcut: FolderShortcutEditTarget | null;
   pendingAddPosition: { x: number; y: number } | null;
   pendingShortcutData: { url: string; title: string } | null;
+  pendingShortcutFolderId: string | null;
+  pendingFolderRenameId: string | null;
   openFolderId: string | null;
   draggingFolderShortcut: FolderShortcutDragState | null;
 
@@ -188,6 +190,8 @@ interface LayoutState {
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
+  setPendingShortcutFolderId: (folderId: string | null) => void;
+  setPendingFolderRenameId: (id: string | null) => void;
   setOpenFolderId: (id: string | null) => void;
   setDraggingFolderShortcut: (dragState: FolderShortcutDragState | null) => void;
   addItem: (item: LayoutItem, targetPageIndex?: number) => boolean;
@@ -469,6 +473,8 @@ export const useLayoutStore = create<LayoutState>()(
       editingFolderShortcut: null,
       pendingAddPosition: null,
       pendingShortcutData: null,
+      pendingShortcutFolderId: null,
+      pendingFolderRenameId: null,
       openFolderId: null,
       draggingFolderShortcut: null,
 
@@ -605,7 +611,14 @@ export const useLayoutStore = create<LayoutState>()(
       setEditingFolderShortcut: (target) => set({ editingFolderShortcut: target }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
       setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
-      setOpenFolderId: (id) => set({ openFolderId: id }),
+      setPendingShortcutFolderId: (folderId) => set({ pendingShortcutFolderId: folderId }),
+      setPendingFolderRenameId: (id) => set({ pendingFolderRenameId: id }),
+      setOpenFolderId: (id) =>
+        set((state) => ({
+          openFolderId: id,
+          pendingFolderRenameId:
+            id && state.pendingFolderRenameId === id ? state.pendingFolderRenameId : null,
+        })),
       setDraggingFolderShortcut: (dragState) => set({ draggingFolderShortcut: dragState }),
 
       addItem: (item, targetPageIndex) => {
@@ -740,6 +753,10 @@ export const useLayoutStore = create<LayoutState>()(
         set((state) => ({
           pages: newPages,
           openFolderId: state.openFolderId === id ? null : state.openFolderId,
+          pendingFolderRenameId:
+            state.pendingFolderRenameId === id ? null : state.pendingFolderRenameId,
+          pendingShortcutFolderId:
+            state.pendingShortcutFolderId === id ? null : state.pendingShortcutFolderId,
           contextMenuTarget:
             state.contextMenuTarget?.type === 'layout-item' && state.contextMenuTarget.itemId === id
               ? null

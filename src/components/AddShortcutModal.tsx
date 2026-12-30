@@ -54,6 +54,8 @@ export function AddShortcutModal() {
     setPendingAddPosition,
     pendingShortcutData,
     setPendingShortcutData,
+    pendingShortcutFolderId,
+    setPendingShortcutFolderId,
   } = useLayoutStore();
 
   const [urlInput, setUrlInput] = useState('');
@@ -183,6 +185,17 @@ export function AddShortcutModal() {
         return;
       }
 
+      const storePendingFolderId = useLayoutStore.getState().pendingShortcutFolderId;
+      const hasPendingFolder = Boolean(
+        storePendingFolderId &&
+          storePages.some((page) =>
+            page.some((item) => item.i === storePendingFolderId && item.type === 'folder'),
+          ),
+      );
+      const defaultDestination = hasPendingFolder
+        ? `folder:${storePendingFolderId}`
+        : `page:${storeCurrentPage}`;
+
       if (pendingShortcutData) {
         setUrlInput(pendingShortcutData.url || '');
         setTitleInput(pendingShortcutData.title || '');
@@ -191,7 +204,7 @@ export function AddShortcutModal() {
         setIconText('');
         setIconBgColor('');
         setIconEmoji('');
-        setDestination(`page:${storeCurrentPage}`);
+        setDestination(defaultDestination);
         setPendingFetchUrl(pendingShortcutData.url || null);
         return;
       }
@@ -203,14 +216,20 @@ export function AddShortcutModal() {
       setIconText('');
       setIconBgColor('');
       setIconEmoji('');
-      setDestination(`page:${storeCurrentPage}`);
+      setDestination(defaultDestination);
       setPendingFetchUrl(null);
     }, 0);
 
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [editingFolderShortcut, editingWidgetId, isAddShortcutOpen, pendingShortcutData]);
+  }, [
+    editingFolderShortcut,
+    editingWidgetId,
+    isAddShortcutOpen,
+    pendingShortcutData,
+    pendingShortcutFolderId,
+  ]);
 
   const handleClose = useCallback(() => {
     cancelActiveFetch();
@@ -221,6 +240,7 @@ export function AddShortcutModal() {
     setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
+    setPendingShortcutFolderId(null);
     setPendingFetchUrl(null);
     setUrlError(null);
     setIconError(null);
@@ -232,6 +252,7 @@ export function AddShortcutModal() {
     setEditingFolderShortcut,
     setPendingAddPosition,
     setPendingShortcutData,
+    setPendingShortcutFolderId,
   ]);
 
   useOverlayEscape('add-shortcut-modal', isAddShortcutOpen, handleClose);

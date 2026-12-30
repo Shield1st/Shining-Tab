@@ -1,4 +1,4 @@
-import { X, Pin, LayoutTemplate } from 'lucide-react';
+import { X, Pin, LayoutTemplate, Edit2 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
@@ -28,6 +28,9 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     const setEditMode = useLayoutStore((state) => state.setEditMode);
     const removeItem = useLayoutStore((state) => state.removeItem);
     const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
+    const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId);
+    const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut);
+    const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut);
     const togglePinned = useLayoutStore((state) => state.togglePinned);
     const changeVariant = useLayoutStore((state) => state.changeVariant);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,6 +89,16 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
       togglePinned(id);
     };
 
+    const handleEditShortcut = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      setEditingFolderShortcut(null);
+      setEditingWidgetId(id);
+      if (!useLayoutStore.getState().isAddShortcutOpen) {
+        toggleAddShortcut();
+      }
+    };
+
     return (
       <div
         ref={ref}
@@ -136,6 +149,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
         <AnimatePresence>
           {isEditMode && (
             <motion.div
+              key="widget-top-actions"
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0, opacity: 0 }}
@@ -230,6 +244,25 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                 <X size={10} strokeWidth={3} />
               </motion.button>
             </motion.div>
+          )}
+          {isEditMode && type === 'shortcut' && (
+            <motion.button
+              key="widget-shortcut-edit"
+              type="button"
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0, opacity: 0 }}
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={handleEditShortcut}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="no-drag pointer-events-auto absolute -bottom-2 -right-2 z-[60] flex cursor-pointer items-center justify-center rounded-full border-2 border-white bg-zinc-100 p-1.5 text-zinc-600 shadow-lg transition-colors hover:bg-[var(--accent)] hover:text-white dark:border-zinc-800 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white"
+              title="编辑快捷方式"
+              aria-label="编辑快捷方式"
+              data-testid="widget-edit"
+            >
+              <Edit2 size={10} strokeWidth={2.5} />
+            </motion.button>
           )}
         </AnimatePresence>
 

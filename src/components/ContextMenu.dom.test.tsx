@@ -552,4 +552,38 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
     fireEvent.click(screen.getByRole('menuitem', { name: '打开' }));
     expect(openSpy).not.toHaveBeenCalled();
   });
+
+  it('offers 重命名 in folder context menu and opens the folder ready to rename', () => {
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'folder-rename-target',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '旧文件夹',
+              items: [],
+            },
+          },
+        ],
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'folder-rename-target' },
+    });
+
+    const onClose = vi.fn();
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+
+    const renameItem = screen.getByRole('menuitem', { name: '重命名' });
+    fireEvent.click(renameItem);
+
+    const state = useLayoutStore.getState();
+    expect(state.openFolderId).toBe('folder-rename-target');
+    expect(state.pendingFolderRenameId).toBe('folder-rename-target');
+    expect(state.contextMenuTarget).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

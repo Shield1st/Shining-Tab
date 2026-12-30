@@ -248,4 +248,70 @@ describe('ShortcutFolderPanel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(useLayoutStore.getState().openFolderId).toBeNull();
   });
+
+  it('allows clicking the folder title header to rename outside edit mode and supports pendingFolderRenameId', () => {
+    useLayoutStore.setState({ openFolderId: 'folder-1', isEditMode: false });
+    render(<ShortcutFolderPanel />);
+
+    // Click heading button to enter inline rename mode
+    fireEvent.click(screen.getByTestId('folder-title-button'));
+    const input = screen.getByTestId('folder-title-input') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+
+    // Escape cancels rename without closing the panel
+    fireEvent.change(input, { target: { value: '放弃修改' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(useLayoutStore.getState().openFolderId).toBe('folder-1');
+    expect(useLayoutStore.getState().pages[0][0].data?.title).toBe('开发工具');
+    expect(screen.getByRole('heading', { name: '开发工具' })).toBeTruthy();
+
+    // Click again and commit with Enter
+    fireEvent.click(screen.getByTestId('folder-title-button'));
+    const input2 = screen.getByTestId('folder-title-input') as HTMLInputElement;
+    fireEvent.change(input2, { target: { value: '工作区' } });
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    expect(useLayoutStore.getState().pages[0][0].data?.title).toBe('工作区');
+    expect(screen.getByRole('heading', { name: '工作区' })).toBeTruthy();
+
+    // Trigger rename via pendingFolderRenameId (as used by context menu 重命名)
+    act(() => {
+      useLayoutStore.getState().setPendingFolderRenameId('folder-1');
+    });
+    const input3 = screen.getByTestId('folder-title-input') as HTMLInputElement;
+    expect(document.activeElement).toBe(input3);
+    fireEvent.change(input3, { target: { value: '常用链接' } });
+    fireEvent.blur(input3);
+    expect(useLayoutStore.getState().pages[0][0].data?.title).toBe('常用链接');
+    expect(useLayoutStore.getState().pendingFolderRenameId).toBeNull();
+  });
+
+  it('opens AddShortcutModal when clicking folder shortcut Edit button in Edit Mode and + 添加快捷方式 tile', () => {
+    useLayoutStore.setState({ openFolderId: 'folder-1', isEditMode: true });
+    render(<ShortcutFolderPanel />);
+
+    const editButtons = screen.getAllByTestId('folder-shortcut-edit');
+    expect(editButtons).toHaveLength(3);
+    fireEvent.click(editButtons[1]);
+
+    let state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(true);
+    expect(state.editingFolderShortcut).toEqual({ folderId: 'folder-1', shortcutId: 'sc-2' });
+    expect(state.editingWidgetId).toBeNull();
+
+    // Reset modal state and click + 添加快捷方式 tile
+    act(() => {
+      useLayoutStore.setState({
+        isAddShortcutOpen: false,
+        editingFolderShortcut: null,
+        pendingShortcutFolderId: null,
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('folder-add-shortcut'));
+    state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(true);
+    expect(state.pendingShortcutFolderId).toBe('folder-1');
+    expect(state.editingFolderShortcut).toBeNull();
+    expect(state.editingWidgetId).toBeNull();
+  });
 });

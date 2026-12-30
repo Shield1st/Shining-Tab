@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import storage from '../utils/storage';
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
+import storage, { hasPendingWrites, subscribeStorageChange } from '../utils/storage';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
@@ -354,6 +354,70 @@ const DEFAULT_PAGE: LayoutItem[] = [
   },
   { i: 'weather', x: 14, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
 ];
+
+export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
+
+const partializeLayoutState = (state: LayoutState) => ({
+  pages: state.pages,
+  wallpaper: state.wallpaper,
+  appearance: state.appearance,
+  widgets: state.widgets,
+  productivity: state.productivity,
+  general: state.general,
+});
+
+/**
+ * Snapshot of the canonical serialized persisted slice from the most recent rehydration.
+ * Skips redundant writes when non-persisted fields (e.g. `currentPage` or UI flags) change
+ * even if the stored blob still carried legacy keys such as `currentPage`.
+ */
+let lastRehydratedJson: string | null = null;
+let lastRawFromStorage: string | null = null;
+
+const rawMatchesCanonicalIgnoringCurrentPage = (
+  raw: string | null,
+  canonicalJson: string,
+): boolean => {
+  if (raw === null) return false;
+  if (raw === canonicalJson) return true;
+  try {
+    const parsed = JSON.parse(raw) as { state?: Record<string, unknown>; version?: unknown } | null;
+    if (
+      !parsed ||
+      parsed.version !== PERSIST_VERSION ||
+      !parsed.state ||
+      typeof parsed.state !== 'object' ||
+      !('currentPage' in parsed.state)
+    ) {
+      return false;
+    }
+    const { currentPage: _ignored, ...restState } = parsed.state;
+    void _ignored;
+    return JSON.stringify({ ...parsed, state: restState }) === canonicalJson;
+  } catch {
+    return false;
+  }
+};
+
+const layoutStorage: StateStorage = {
+  getItem: async (name) => {
+    const raw = await storage.getItem(name);
+    lastRawFromStorage = typeof raw === 'string' ? raw : null;
+    return raw;
+  },
+  setItem: (name, value) => {
+    if (lastRehydratedJson !== null && value === lastRehydratedJson) {
+      return;
+    }
+    lastRehydratedJson = null;
+    return storage.setItem(name, value);
+  },
+  removeItem: (name) => {
+    lastRehydratedJson = null;
+    lastRawFromStorage = null;
+    return storage.removeItem(name);
+  },
+};
 
 export const useLayoutStore = create<LayoutState>()(
   persist(
@@ -1096,28 +1160,47 @@ export const useLayoutStore = create<LayoutState>()(
         set((state) => ({ general: { ...state.general, ...config } })),
     }),
     {
-      name: 'shining-layout-storage',
-      storage: createJSONStorage(() => storage),
-      partialize: (state) => ({
-        pages: state.pages,
-        currentPage: state.currentPage,
-        wallpaper: state.wallpaper,
-        appearance: state.appearance,
-        widgets: state.widgets,
-        productivity: state.productivity,
-        general: state.general,
-      }),
+      name: LAYOUT_STORAGE_KEY,
+      storage: createJSONStorage(() => layoutStorage),
+      partialize: partializeLayoutState,
       onRehydrateStorage: () => (state) => {
-        state?.setHydrated(true);
+        if (!state) return;
+        const canonicalJson = JSON.stringify({
+          state: partializeLayoutState(state),
+          version: PERSIST_VERSION,
+        });
+        if (!state.hasHydrated) {
+          lastRehydratedJson = rawMatchesCanonicalIgnoringCurrentPage(
+            lastRawFromStorage,
+            canonicalJson,
+          )
+            ? canonicalJson
+            : null;
+          state.setHydrated(true);
+        } else {
+          lastRehydratedJson = canonicalJson;
+        }
       },
       migrate: migrateLayoutState,
       // Normalize on every load (not only on version upgrades): a partial or hand-edited v4 state
       // (e.g. restored from a backup) must never reach components with missing fields.
-      merge: (persisted, current) => ({
-        ...current,
-        ...(migrateLayoutState(persisted, PERSIST_VERSION) as Partial<LayoutState>),
-      }),
+      // Keep `currentPage` tab-local and clamp it when another tab reduces the page count.
+      merge: (persisted, current) => {
+        const migrated = migrateLayoutState(persisted, PERSIST_VERSION) as Partial<LayoutState>;
+        const nextPages = Array.isArray(migrated.pages) ? migrated.pages : current.pages;
+        const maxPageIndex = Math.max(0, nextPages.length - 1);
+        return {
+          ...current,
+          ...migrated,
+          currentPage: Math.min(Math.max(0, current.currentPage), maxPageIndex),
+        };
+      },
       version: PERSIST_VERSION,
     },
   ),
 );
+
+subscribeStorageChange(LAYOUT_STORAGE_KEY, () => {
+  if (hasPendingWrites(LAYOUT_STORAGE_KEY)) return;
+  void useLayoutStore.persist.rehydrate();
+});

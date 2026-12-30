@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import storage, { flushPending, PERSIST_DEBOUNCE_MS } from './storage';
+import storage, {
+  flushPending,
+  hasPendingWrites,
+  PERSIST_DEBOUNCE_MS,
+  subscribeStorageChange,
+} from './storage';
 
 const flush = async () => {
   for (let index = 0; index < 6; index += 1) await Promise.resolve();
 };
+
+const LAYOUT_KEY = 'shining-layout-storage';
 
 describe('debounced persist storage', () => {
   let setItemSpy: ReturnType<typeof vi.spyOn>;
@@ -15,14 +22,16 @@ describe('debounced persist storage', () => {
     setItemSpy = vi.spyOn(localStorage, 'setItem');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await flushPending().catch(() => undefined);
     vi.useRealTimers();
     setItemSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it('B8 batches 20 rapid changes into at most 2 writes and keeps the last value', async () => {
     for (let index = 0; index < 20; index += 1) {
-      await storage.setItem('shining-layout-storage', JSON.stringify({ index }));
+      await storage.setItem(LAYOUT_KEY, JSON.stringify({ index }));
     }
 
     // Leading edge: the first change is written immediately.
@@ -32,31 +41,31 @@ describe('debounced persist storage', () => {
     await flush();
 
     expect(setItemSpy.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(JSON.parse(localStorage.getItem('shining-layout-storage')!).index).toBe(19);
+    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).index).toBe(19);
   });
 
   it('B8 flushes the last change immediately on pagehide', async () => {
-    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'before-hide' }));
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ value: 'before-hide' }));
 
     window.dispatchEvent(new Event('pagehide'));
     await flush();
 
-    expect(JSON.parse(localStorage.getItem('shining-layout-storage')!).value).toBe('before-hide');
+    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).value).toBe('before-hide');
   });
 
   it('B8 flushes the last change when the tab becomes hidden', async () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'hidden' }));
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ value: 'hidden' }));
     document.dispatchEvent(new Event('visibilitychange'));
     await flush();
 
-    expect(JSON.parse(localStorage.getItem('shining-layout-storage')!).value).toBe('hidden');
+    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).value).toBe('hidden');
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
 
   it('B8 reads back a pending value before the debounce fires', async () => {
-    await storage.setItem('shining-layout-storage', 'pending-value');
-    await expect(storage.getItem('shining-layout-storage')).resolves.toBe('pending-value');
+    await storage.setItem(LAYOUT_KEY, 'pending-value');
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBe('pending-value');
   });
 
   it('propagates backend write errors from flushPending and allows subsequent writes', async () => {
@@ -66,14 +75,168 @@ describe('debounced persist storage', () => {
       throw new DOMException('Quota exceeded', 'QuotaExceededError');
     });
 
-    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'fail-once' }));
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ value: 'fail-once' }));
     await expect(flushPending()).rejects.toThrow('Quota exceeded');
 
-    await storage.setItem('shining-layout-storage', JSON.stringify({ value: 'fail-once' }));
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ value: 'fail-once' }));
     await expect(flushPending()).resolves.toBeUndefined();
-    expect(JSON.parse(localStorage.getItem('shining-layout-storage')!).value).toBe('fail-once');
+    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).value).toBe('fail-once');
 
     protoSetItemSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+
+  it('subscribes to window storage events, updates lastKnown, and suppresses echoes', async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageChange(LAYOUT_KEY, listener);
+
+    const externalValue = JSON.stringify({ from: 'tab-b', seq: 1 });
+    localStorage.setItem(LAYOUT_KEY, externalValue);
+    setItemSpy.mockClear();
+
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: LAYOUT_KEY, newValue: externalValue }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(externalValue);
+
+    // Writing the same value back is suppressed because lastKnown was updated.
+    await storage.setItem(LAYOUT_KEY, externalValue);
+    await flushPending();
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // Re-dispatching the same value is suppressed as an echo.
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: LAYOUT_KEY, newValue: externalValue }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Unrelated keys are ignored.
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'unrelated-key', newValue: 'ignored' }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: LAYOUT_KEY, newValue: JSON.stringify({ seq: 2 }) }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores external storage events while local writes are pending or in flight', async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageChange(LAYOUT_KEY, listener);
+
+    // Leading edge write settles first, then a second write stays pending for 250ms.
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ local: 1 }));
+    await storage.setItem(LAYOUT_KEY, JSON.stringify({ local: 2 }));
+    expect(hasPendingWrites(LAYOUT_KEY)).toBe(true);
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: LAYOUT_KEY,
+        newValue: JSON.stringify({ external: 'during-pending' }),
+      }),
+    );
+    expect(listener).not.toHaveBeenCalled();
+
+    // Once the trailing write settles, external updates are delivered again.
+    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS);
+    await flushPending();
+    expect(hasPendingWrites(LAYOUT_KEY)).toBe(false);
+
+    const afterSettle = JSON.stringify({ external: 'after-settle' });
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: LAYOUT_KEY, newValue: afterSettle }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(afterSettle);
+
+    unsubscribe();
+  });
+
+  it('filters chrome.storage.onChanged to local area and suppresses in-flight & own echoes', async () => {
+    type ChangeListener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => void;
+    const chromeListeners = new Set<ChangeListener>();
+    const chromeStore = new Map<string, string>();
+    let releaseSet: (() => void) | null = null;
+
+    const chromeMock = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: chromeStore.get(key) })),
+          set: vi.fn(
+            (items: Record<string, string>) =>
+              new Promise<void>((resolve) => {
+                releaseSet = () => {
+                  for (const [k, v] of Object.entries(items)) chromeStore.set(k, v);
+                  resolve();
+                };
+              }),
+          ),
+          remove: vi.fn(async (key: string) => {
+            chromeStore.delete(key);
+          }),
+        },
+        onChanged: {
+          addListener: vi.fn((fn: ChangeListener) => chromeListeners.add(fn)),
+          removeListener: vi.fn((fn: ChangeListener) => chromeListeners.delete(fn)),
+        },
+      },
+    };
+    vi.stubGlobal('chrome', chromeMock);
+
+    const emitChromeChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      for (const fn of chromeListeners) fn(changes, areaName);
+    };
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageChange(LAYOUT_KEY, listener);
+    expect(chromeMock.storage.onChanged.addListener).toHaveBeenCalledTimes(1);
+
+    // Non-local area and unrelated keys are ignored.
+    emitChromeChange({ [LAYOUT_KEY]: { newValue: '{"sync":true}' } }, 'sync');
+    emitChromeChange({ 'other-key': { newValue: '{"other":true}' } }, 'local');
+    expect(listener).not.toHaveBeenCalled();
+
+    // Start a local write that stays in flight until releaseSet() is called.
+    const localVal = JSON.stringify({ local: 'in-flight' });
+    await storage.setItem(LAYOUT_KEY, localVal);
+    expect(hasPendingWrites(LAYOUT_KEY)).toBe(true);
+
+    // External event arriving while local write is in flight is skipped.
+    emitChromeChange({ [LAYOUT_KEY]: { newValue: '{"external":"during-inflight"}' } }, 'local');
+    expect(listener).not.toHaveBeenCalled();
+
+    // Release in-flight write and flush.
+    releaseSet!();
+    await flushPending();
+    expect(hasPendingWrites(LAYOUT_KEY)).toBe(false);
+
+    // Chrome's own echo of localVal matches lastKnown and is suppressed.
+    emitChromeChange({ [LAYOUT_KEY]: { newValue: localVal } }, 'local');
+    expect(listener).not.toHaveBeenCalled();
+
+    // External change after settlement is delivered and updates lastKnown.
+    const externalVal = JSON.stringify({ external: 'settled' });
+    chromeStore.set(LAYOUT_KEY, externalVal);
+    emitChromeChange({ [LAYOUT_KEY]: { newValue: externalVal } }, 'local');
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(externalVal);
+
+    // Writing the external value back is a no-op (no write-back).
+    chromeMock.storage.local.set.mockClear();
+    await storage.setItem(LAYOUT_KEY, externalVal);
+    expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
+
+    unsubscribe();
+    expect(chromeMock.storage.onChanged.removeListener).toHaveBeenCalledTimes(1);
   });
 });

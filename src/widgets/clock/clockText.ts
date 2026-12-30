@@ -34,6 +34,163 @@ export function formatTime(date: Date, hour24: boolean): ClockText {
   };
 }
 
+interface ZonedDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+export interface RelativeOffsetInfo {
+  dayLabel: '今天' | '明天' | '昨天';
+  /** `本地` when offset is 0, otherwise `+N 小时` / `-N 小时` (supports half-hour zones like `+5.5 小时`). */
+  offsetLabel: string;
+  /** Compact combined label, e.g. `今天 +1 小时`, `昨天 -15 小时`, or `本地`. */
+  summary: string;
+  isLocal: boolean;
+  diffMinutes: number;
+}
+
+const zonedPartsFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const validTimeZoneCache = new Map<string, boolean>();
+
+function getZonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedPartsFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+      hourCycle: 'h23',
+    });
+    zonedPartsFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+/** Validates an IANA timezone identifier offline via `Intl.DateTimeFormat`. */
+export function isValidTimeZone(timeZone: string): boolean {
+  const trimmed = timeZone.trim();
+  if (!trimmed) return false;
+  const cached = validTimeZoneCache.get(trimmed);
+  if (cached !== undefined) return cached;
+  try {
+    getZonedPartsFormatter(trimmed);
+    validTimeZoneCache.set(trimmed, true);
+    return true;
+  } catch {
+    validTimeZoneCache.set(trimmed, false);
+    return false;
+  }
+}
+
+function getLocalParts(date: Date): ZonedDateParts {
+  return {
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+    hour: date.getHours(),
+    minute: date.getMinutes(),
+    second: date.getSeconds(),
+  };
+}
+
+function getZonedParts(date: Date, timeZone?: string): ZonedDateParts {
+  if (!timeZone || !isValidTimeZone(timeZone)) {
+    return getLocalParts(date);
+  }
+  const parts = getZonedPartsFormatter(timeZone.trim()).formatToParts(date);
+  const read = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number.parseInt(parts.find((part) => part.type === type)?.value ?? '0', 10);
+  const rawHour = read('hour');
+  return {
+    year: read('year'),
+    month: read('month'),
+    day: read('day'),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: read('minute'),
+    second: read('second'),
+  };
+}
+
+/**
+ * Formats `date` in an optional IANA `timeZone` using `Intl.DateTimeFormat`.
+ * Falls back to local browser time when `timeZone` is omitted or invalid.
+ */
+export function formatTimeInZone(date: Date, hour24: boolean, timeZone?: string): ClockText {
+  if (!timeZone || !isValidTimeZone(timeZone)) {
+    return formatTime(date, hour24);
+  }
+  const { hour, minute, second } = getZonedParts(date, timeZone);
+  const seconds = pad2(second);
+  if (hour24) {
+    return { main: `${pad2(hour)}:${pad2(minute)}`, seconds, meridiem: '' };
+  }
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return {
+    main: `${hour12}:${pad2(minute)}`,
+    seconds,
+    meridiem: hour < 12 ? '上午' : '下午',
+  };
+}
+
+/**
+ * Computes DST-aware relative calendar day (`今天`/`明天`/`昨天`) and hour offset
+ * (`+N 小时`/`-N 小时`/`本地`) of `targetTimeZone` relative to `referenceTimeZone`
+ * (defaults to the browser's local timezone).
+ */
+export function formatRelativeOffset(
+  date: Date,
+  targetTimeZone: string,
+  referenceTimeZone?: string,
+): RelativeOffsetInfo {
+  const ref = referenceTimeZone ? getZonedParts(date, referenceTimeZone) : getLocalParts(date);
+  const target = getZonedParts(date, targetTimeZone);
+
+  const refWallMs = Date.UTC(ref.year, ref.month - 1, ref.day, ref.hour, ref.minute);
+  const targetWallMs = Date.UTC(target.year, target.month - 1, target.day, target.hour, target.minute);
+  const diffMinutes = Math.round((targetWallMs - refWallMs) / 60_000);
+
+  const refDayMs = Date.UTC(ref.year, ref.month - 1, ref.day);
+  const targetDayMs = Date.UTC(target.year, target.month - 1, target.day);
+  const dayDiff = Math.round((targetDayMs - refDayMs) / 86_400_000);
+
+  const dayLabel: '今天' | '明天' | '昨天' =
+    dayDiff > 0 ? '明天' : dayDiff < 0 ? '昨天' : '今天';
+
+  if (diffMinutes === 0) {
+    return {
+      dayLabel: '今天',
+      offsetLabel: '本地',
+      summary: '本地',
+      isLocal: true,
+      diffMinutes: 0,
+    };
+  }
+
+  const sign = diffMinutes > 0 ? '+' : '-';
+  const absMinutes = Math.abs(diffMinutes);
+  const hoursValue =
+    absMinutes % 60 === 0
+      ? String(absMinutes / 60)
+      : String(Number((absMinutes / 60).toFixed(2)));
+  const offsetLabel = `${sign}${hoursValue} 小时`;
+
+  return {
+    dayLabel,
+    offsetLabel,
+    summary: `${dayLabel} ${offsetLabel}`,
+    isLocal: false,
+    diffMinutes,
+  };
+}
+
 /** `11月16日` */
 export function formatDate(date: Date): string {
   return dateFormatter.format(date);

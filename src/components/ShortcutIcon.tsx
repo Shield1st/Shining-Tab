@@ -10,6 +10,7 @@ import {
   getShortcutLetter,
   preloadFirstValidShortcutIcon,
   resolveShortcutBg,
+  resolveShortcutDisplayTitle,
 } from '../utils/shortcutHelpers';
 import { sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 
@@ -56,7 +57,7 @@ export function ShortcutIcon({
   loading = 'lazy',
   showEmptyPlaceholder = false,
 }: ShortcutIconProps) {
-  const displayTitle = title?.trim() || url?.trim() || '';
+  const displayTitle = resolveShortcutDisplayTitle(title, url);
   const safeBase64Icon = useMemo(() => sanitizeRasterIconDataUrl(base64Icon), [base64Icon]);
   const lookupKey = `${iconMode}|${safeBase64Icon ?? ''}|${iconUrl ?? ''}|${url ?? ''}`;
   const [brokenStoredIconKey, setBrokenStoredIconKey] = useState<string | null>(null);

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { AnalogClock } from './AnalogClock';
+import { FlipClock } from './FlipClock';
 import { MinimalClock } from './MinimalClock';
 import { WideClock } from './WideClock';
 import type { ClockSettings } from './types';
@@ -206,6 +207,45 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(label).toContain('当前时间 下午2:35');
       expect(label).not.toContain(':09');
       expect(label).not.toContain('农历');
+    });
+  });
+
+  describe('FlipClock', () => {
+    it('renders 24h hours and minutes cards with date/lunar metadata and hides seconds by default', () => {
+      const { getByTestId, queryByTestId } = render(
+        <FlipClock now={at(15, 5, 9)} settings={makeSettings({ hour24: true, showSeconds: false, showLunar: true })} />,
+      );
+
+      expect(getByTestId('clock-flip')).toBeTruthy();
+      expect(getByTestId('clock-flip-hours').getAttribute('aria-label')).toBe('小时 15');
+      expect(getByTestId('clock-flip-minutes').getAttribute('aria-label')).toBe('分钟 05');
+      expect(queryByTestId('clock-flip-seconds')).toBeNull();
+      expect(queryByTestId('clock-flip-meridiem')).toBeNull();
+      expect(getByTestId('clock-flip-meta').textContent).toContain('11月16日 周一');
+      expect(getByTestId('clock-flip-meta').textContent).toContain('·');
+    });
+
+    it('respects 12-hour meridiem, showSeconds, and showLunar=false', () => {
+      const { getByTestId } = render(
+        <FlipClock now={at(15, 5, 9)} settings={makeSettings({ hour24: false, showSeconds: true, showLunar: false })} />,
+      );
+
+      expect(getByTestId('clock-flip-hours').getAttribute('aria-label')).toBe('小时 03');
+      expect(getByTestId('clock-flip-meridiem').textContent).toBe('下午');
+      expect(getByTestId('clock-flip-seconds').getAttribute('aria-label')).toBe('秒 09');
+      expect(getByTestId('clock-flip-meta').textContent).toBe('11月16日 周一');
+    });
+
+    it('renders animated split-flap overlay layers when digits advance', () => {
+      const settings = makeSettings({ hour24: true, showSeconds: true });
+      const { getByTestId, rerender } = render(<FlipClock now={at(12, 34, 58)} settings={settings} />);
+
+      expect(getByTestId('clock-flip-seconds').querySelector('.flip-card-flaps')).toBeNull();
+
+      rerender(<FlipClock now={at(12, 34, 59)} settings={settings} />);
+      expect(getByTestId('clock-flip-seconds').querySelector('.flip-card-flaps')).not.toBeNull();
+      expect(getByTestId('clock-flip-seconds').getAttribute('aria-label')).toBe('秒 59');
+      expect(getByTestId('clock-flip-minutes').querySelector('.flip-card-flaps')).toBeNull();
     });
   });
 });

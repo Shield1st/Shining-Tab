@@ -305,4 +305,63 @@ describe('DataTab', () => {
     expect(screen.queryByTestId('bookmarks-preview-card')).toBeNull();
     expect(useLayoutStore.getState().pages[0]).toHaveLength(1);
   });
+
+  it('uses var(--accent) for primary buttons, toggle-all link, and bookmark folder checkboxes without hardcoded indigo classes', async () => {
+    render(<DataTab />);
+
+    const exportBtn = screen.getByRole('button', { name: '导出备份' });
+    expect(exportBtn.className).toContain('bg-[var(--accent)]');
+    expect(exportBtn.className).not.toMatch(/\bindigo-/);
+
+    const importBookmarksBtn = screen.getByTestId('bookmarks-import-button');
+    expect(importBookmarksBtn.className).toContain('bg-[var(--accent)]');
+    expect(importBookmarksBtn.className).not.toMatch(/\bindigo-/);
+
+    // Open paste JSON card and check parse button
+    fireEvent.click(screen.getByTestId('backup-paste-json-toggle'));
+    const parseBtn = screen.getByTestId('backup-paste-parse');
+    expect(parseBtn.className).toContain('bg-[var(--accent)]');
+    expect(parseBtn.className).not.toMatch(/\bindigo-/);
+
+    // Parse a backup to render backup-preview-confirm
+    fireEvent.change(screen.getByTestId('backup-paste-input'), {
+      target: { value: JSON.stringify(sampleBackup()) },
+    });
+    await act(async () => {
+      fireEvent.click(parseBtn);
+    });
+    const backupConfirmBtn = await screen.findByTestId('backup-preview-confirm');
+    expect(backupConfirmBtn.className).toContain('bg-[var(--accent)]');
+    expect(backupConfirmBtn.className).not.toMatch(/\bindigo-/);
+
+    // Upload bookmarks HTML to render toggle-all, folder checkboxes, and confirm button
+    const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><p>
+        <DT><H3>开发</H3>
+        <DL><p>
+          <DT><A HREF="https://developer.mozilla.org/">MDN</A>
+        </DL><p>
+      </DL><p>`;
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' });
+    Object.defineProperty(file, 'text', { value: async () => html });
+    fireEvent.change(screen.getByTestId('bookmarks-file-input'), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('bookmarks-preview-card')).toBeTruthy();
+    });
+
+    const toggleAll = screen.getByTestId('bookmarks-toggle-all');
+    expect(toggleAll.className).toContain('text-[var(--accent)]');
+    expect(toggleAll.className).not.toMatch(/\bindigo-/);
+
+    const checkbox = screen.getByTestId('bookmarks-folder-checkbox-bm-folder-0');
+    expect(checkbox.className).toContain('accent-[var(--accent)]');
+    expect(checkbox.className).not.toMatch(/\bindigo-/);
+
+    const bookmarkConfirmBtn = screen.getByTestId('bookmarks-preview-confirm');
+    expect(bookmarkConfirmBtn.className).toContain('bg-[var(--accent)]');
+    expect(bookmarkConfirmBtn.className).not.toMatch(/\bindigo-/);
+  });
 });

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, MapPin } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Globe2, MapPin, Plus, X } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
+import { MAX_WORLD_CLOCK_CITIES, type WorldClockCity } from '../../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedJson } from '../../utils/fetchResilience';
+import { searchCuratedCities, type CuratedWorldCity } from '../../widgets/world-clock/cities';
 import { HintText } from './ui/HintText';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SettingsBlock } from './ui/SettingsBlock';
@@ -21,6 +23,12 @@ const SHORT_BREAK_OPTIONS = [
   { id: '5', name: '5 分钟' },
   { id: '10', name: '10 分钟' },
   { id: '15', name: '15 分钟' },
+] as const;
+
+const LONG_BREAK_OPTIONS = [
+  { id: '15', name: '15 分钟' },
+  { id: '20', name: '20 分钟' },
+  { id: '30', name: '30 分钟' },
 ] as const;
 
 const CALENDAR_WEEK_START_OPTIONS = [
@@ -164,7 +172,129 @@ function CitySearch() {
   );
 }
 
-/** DESIGN §10.6: clock switches, weather city, and focus timer settings. */
+function WorldClockSettingsCard() {
+  const cities = useLayoutStore((state) => state.widgets.worldClock.cities);
+  const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
+  const [query, setQuery] = useState('');
+
+  const matches = useMemo(() => searchCuratedCities(query).slice(0, 8), [query]);
+  const isAtCap = cities.length >= MAX_WORLD_CLOCK_CITIES;
+
+  const isCityAdded = (candidate: CuratedWorldCity) =>
+    cities.some(
+      (city) =>
+        city.id === candidate.id ||
+        (city.timeZone === candidate.timeZone && city.name === candidate.name),
+    );
+
+  const addCity = (candidate: CuratedWorldCity) => {
+    if (isAtCap || isCityAdded(candidate)) return;
+    const next: WorldClockCity[] = [
+      ...cities,
+      { id: candidate.id, name: candidate.name, timeZone: candidate.timeZone },
+    ];
+    setWidgetSettings({ worldClock: { cities: next } });
+    setQuery('');
+  };
+
+  const removeCity = (id: string) => {
+    setWidgetSettings({
+      worldClock: { cities: cities.filter((city) => city.id !== id) },
+    });
+  };
+
+  return (
+    <SettingsCard testId="world-clock-settings-card">
+      {cities.length === 0 ? (
+        <HintText testId="world-clock-empty-hint">
+          尚未添加城市，搜索下方城市即可添加（最多 {MAX_WORLD_CLOCK_CITIES} 个）
+        </HintText>
+      ) : (
+        cities.map((city) => (
+          <SettingsRow
+            key={city.id}
+            testId={`world-clock-selected-${city.id}`}
+            label={
+              <span className="flex min-w-0 items-center gap-2">
+                <Globe2 size={15} className="shrink-0 text-zinc-400" />
+                <span className="truncate">{city.name}</span>
+                <span className="truncate text-xs text-zinc-400 dark:text-zinc-500">
+                  {city.timeZone}
+                </span>
+              </span>
+            }
+            control={
+              <button
+                type="button"
+                aria-label={`移除 ${city.name}`}
+                data-testid={`world-clock-remove-${city.id}`}
+                onClick={() => removeCity(city.id)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+              >
+                <X size={14} />
+              </button>
+            }
+          />
+        ))
+      )}
+
+      <SettingsBlock
+        htmlFor="world-clock-city-input"
+        label="添加城市"
+        labelRight={`${cities.length}/${MAX_WORLD_CLOCK_CITIES}`}
+        hint={
+          isAtCap
+            ? `已达上限（最多 ${MAX_WORLD_CLOCK_CITIES} 个城市），移除后可继续添加`
+            : '支持中文名、英文名或 IANA 时区，离线可用；紧凑样式显示前 2 个，宽幅样式显示全部 4 个'
+        }
+        footer={
+          query.trim().length > 0 ? (
+            matches.length > 0 ? (
+              <div className="max-h-56 space-y-1 overflow-y-auto" data-testid="world-clock-city-results">
+                {matches.map((city) => {
+                  const added = isCityAdded(city);
+                  const disabled = added || isAtCap;
+                  return (
+                    <button
+                      key={city.id}
+                      type="button"
+                      disabled={disabled}
+                      data-testid={`world-clock-city-result-${city.id}`}
+                      onClick={() => addCity(city)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-zinc-700 transition-colors hover:bg-white disabled:cursor-default disabled:opacity-50 dark:text-zinc-200 dark:hover:bg-white/10"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {city.name} · {city.region}
+                        <span className="ml-1.5 text-xs text-zinc-400 dark:text-zinc-500">
+                          {city.timeZone}
+                        </span>
+                      </span>
+                      {added ? <Check size={14} /> : <Plus size={14} className="opacity-60" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <HintText testId="world-clock-no-results">未找到匹配城市，可尝试东京、London 或 America/New_York</HintText>
+            )
+          ) : undefined
+        }
+      >
+        <input
+          id="world-clock-city-input"
+          data-testid="world-clock-city-input"
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索城市或时区，例如 东京 / San Francisco"
+          className={inputClass}
+        />
+      </SettingsBlock>
+    </SettingsCard>
+  );
+}
+
+/** DESIGN §10.6: clock switches, world clock cities, weather city, and focus timer settings. */
 export function WidgetsTab() {
   const clock = useLayoutStore((state) => state.widgets.clock);
   const calendar = useLayoutStore((state) => state.widgets.calendar);
@@ -208,6 +338,10 @@ export function WidgetsTab() {
             />
           }
         />
+      </SettingsSection>
+
+      <SettingsSection title="世界时钟" testId="settings-section-world-clock">
+        <WorldClockSettingsCard />
       </SettingsSection>
 
       <SettingsSection title="天气" testId="settings-section-weather">
@@ -275,6 +409,18 @@ export function WidgetsTab() {
           />
         </SettingsBlock>
 
+        <SettingsBlock label="长休时长">
+          <SegmentedControl
+            value={String(pomodoro.longBreakMinutes)}
+            options={LONG_BREAK_OPTIONS}
+            onChange={(value) =>
+              setWidgetSettings({ pomodoro: { longBreakMinutes: Number(value) } })
+            }
+            testIdPrefix="pomodoro-long-break-minutes"
+            ariaLabel="长休时长"
+          />
+        </SettingsBlock>
+
         <SettingsRow
           label="极简计时显示"
           htmlFor="pomodoro-calm-mode"
@@ -301,6 +447,9 @@ export function WidgetsTab() {
             />
           }
         />
+        <HintText testId="widgets-focus-glance-hint">
+          开启后在左上角显示今日专注与未完成待办，为空时可一键新建。
+        </HintText>
       </SettingsSection>
     </div>
   );

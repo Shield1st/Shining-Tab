@@ -361,6 +361,26 @@ describe('layoutStore productivity actions', () => {
       expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('');
     });
 
+    it('inherits dailyFocus when starting a focus timer with a blank focusLabel, while preserving explicit labels', () => {
+      const store = useLayoutStore.getState();
+
+      store.setDailyFocus('  完成接口联调  ');
+      store.startPomodoroTimer(BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('完成接口联调');
+
+      // Explicit custom focusLabel is not overwritten
+      store.resetPomodoroTimer(BASE_TIME);
+      store.setPomodoroFocusLabel('编写文档');
+      store.startPomodoroTimer(BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('编写文档');
+
+      // Short/long break does not overwrite blank focusLabel
+      store.setPomodoroFocusLabel('');
+      store.switchPomodoroPhase('shortBreak', BASE_TIME);
+      store.startPomodoroTimer(BASE_TIME);
+      expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('');
+    });
+
     it('reconciles expired running timer, clears alarm, and rolls over daily count on new day', () => {
       const store = useLayoutStore.getState();
 

@@ -163,7 +163,7 @@ export default async function undoDeleteToast(t) {
 
   // Switch to page 2 and verify pinned clock is visible there too
   const pageIndicator = t.page.locator('.fixed.bottom-8');
-  const pageDots = pageIndicator.locator('button:not([title])');
+  const pageDots = pageIndicator.locator('[data-workspace-tab]');
   await pageDots.nth(1).click();
   await pageIndicator.getByText('2 / 2').waitFor({ state: 'visible' });
   await t.page.locator('[data-widget-id="clock-pin"]').waitFor({ state: 'visible' });

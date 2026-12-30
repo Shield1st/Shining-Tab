@@ -2,13 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../../store/layoutStore';
+import { Z_INDEX, resetOverlayStackForTests } from '../../utils/overlayGuard';
 import { useWallpaperRuntime } from '../../wallpaper/runtime';
 import type { WallpaperMeta } from '../../wallpaper/types';
 import {
   ZEN_CHROME_IDLE_MS,
   resetZenChromeVisibilityForTests,
 } from '../../hooks/useZenChromeVisibility';
-import { resetOverlayStackForTests } from '../../utils/overlayGuard';
 import { WallpaperControls } from './WallpaperControls';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -89,16 +89,23 @@ describe('WallpaperControls', () => {
       </div>,
     );
 
+    const bar = screen.getByTestId('wallpaper-controls');
+    expect(bar.style.zIndex).toBe(String(Z_INDEX.fixedChrome));
+    expect(bar.className).not.toContain('z-50');
+
     const moreButton = screen.getByTitle('更多');
     fireEvent.click(moreButton);
 
     const downloadItem = screen.getByRole('button', { name: '下载原图' });
     const dislikeItem = screen.getByRole('button', { name: '不喜欢这张' });
     const settingsItem = screen.getByRole('button', { name: '壁纸设置…' });
-    const menu = downloadItem.parentElement!;
-
+    const menu = screen.getByTestId('wallpaper-controls-menu');
+    expect(menu).toBe(downloadItem.parentElement);
+    expect(menu.parentElement).toBe(document.body);
+    expect(bar.contains(menu)).toBe(false);
+    expect(menu.getAttribute('data-overlay-layer')).toBe('wallpaper-controls-menu');
+    expect(menu.style.zIndex).toBe(String(Z_INDEX.popover));
     expect(menu.getAttribute('role')).toBe('menu');
-    expect(menu.getAttribute('data-overlay-layer')).toBe('wallpaper-menu');
     expect(menu.className).toContain('border-white/60');
     expect(menu.className).toContain('bg-white/85');
     expect(menu.className).toContain('text-zinc-700');

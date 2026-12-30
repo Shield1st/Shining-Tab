@@ -294,16 +294,16 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     });
     useWallpaperRuntime.setState({
       current: {
-        id: 'bing:20261229',
+        id: 'bing:20261230',
         origin: 'bing',
         sourceKey: 'bing:zh-cn',
-        title: '静谧山湖',
+        title: '冬日湖面',
         addedAt: 1,
         lastShownAt: 1,
         favorite: false,
         banned: false,
         hasBlob: true,
-        avgColor: '#334455',
+        avgColor: '#223344',
       },
       status: 'ready',
       error: null,
@@ -314,11 +314,13 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     render(<App />);
 
     fireEvent.click(screen.getByTitle('更多'));
+    expect(screen.getByTestId('wallpaper-controls-menu')).toBeTruthy();
     expect(screen.getByRole('menu')).toBeTruthy();
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 
     // 1st Escape: closes only the wallpaper overflow menu
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('wallpaper-controls-menu')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 

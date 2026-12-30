@@ -41,6 +41,10 @@ export const WIDGET_VARIANTS = {
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
   ],
+  habit: [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+  ],
 } as const;
 
 export type WidgetVariantType = keyof typeof WIDGET_VARIANTS;

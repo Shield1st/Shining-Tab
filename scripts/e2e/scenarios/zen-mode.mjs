@@ -257,7 +257,7 @@ export default async function zenMode(t) {
   await t.shot('03-zen-mode-hover-wallpaper-controls');
 
   await wpControls.locator('button[title="更多"]').click();
-  const wallpaperMenu = t.page.locator('[data-overlay-layer="wallpaper-menu"]');
+  const wallpaperMenu = t.page.locator('[data-overlay-layer="wallpaper-controls-menu"]');
   await wallpaperMenu.waitFor({ state: 'visible' });
 
   // 1st Escape closes only the wallpaper overflow menu, keeping Pure Wallpaper mode active

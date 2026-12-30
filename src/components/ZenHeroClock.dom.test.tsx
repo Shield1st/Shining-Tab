@@ -9,6 +9,7 @@ import {
 } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
 import { formatDate, lunarText, weekdayShort } from '../widgets/clock/clockText';
+import { resolveClockTypography } from '../widgets/clock/clockTypography';
 import { formatQuoteCopyText, getDailyQuote } from '../widgets/clock/dailyQuotes';
 
 const reducedMotionMock = vi.fn<() => boolean>(() => false);
@@ -317,5 +318,30 @@ describe('ZenHeroClock', () => {
     });
     expect(screen.getByTestId('zen-quote-next')).toBeTruthy();
     expect(screen.getByTestId('zen-hero-quote-text').textContent).toContain(secondQuote.text);
+  });
+
+  it('applies --clock-font-family and --clock-font-weight and updates live when clock typography changes', () => {
+    render(<ZenHeroClock visible={true} />);
+
+    const root = screen.getByTestId('zen-hero-clock');
+    const timeRow = screen.getByTestId('zen-hero-time');
+    expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+      resolveClockTypography({ fontStyle: 'sans', fontWeight: 'thin' }).fontFamily,
+    );
+    expect(root.style.getPropertyValue('--clock-font-weight')).toBe('250');
+    expect(timeRow.style.fontFamily).toBe('var(--clock-font-family)');
+    expect(timeRow.style.fontWeight).toBe('var(--clock-font-weight)');
+    expect(timeRow.style.fontVariantNumeric).toBe('tabular-nums');
+
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({
+        clock: { fontStyle: 'rounded', fontWeight: 'bold' },
+      });
+    });
+
+    expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+      resolveClockTypography({ fontStyle: 'rounded', fontWeight: 'bold' }).fontFamily,
+    );
+    expect(root.style.getPropertyValue('--clock-font-weight')).toBe('600');
   });
 });

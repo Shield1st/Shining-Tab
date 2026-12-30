@@ -30,10 +30,12 @@ export interface AnchoredPopoverProps {
   open: boolean;
   anchorRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
+  onEscape?: () => boolean | void;
   layer?: OverlayLayer;
   placement?: PopoverPlacement;
   offset?: number;
   viewportPadding?: number;
+  matchAnchorWidth?: boolean;
   zIndex?: number;
   id?: string;
   role?: string;
@@ -46,14 +48,20 @@ export interface AnchoredPopoverProps {
   children: ReactNode;
 }
 
+interface PopoverLayout extends PopoverPosition {
+  width?: number;
+}
+
 export function AnchoredPopover({
   open,
   anchorRef,
   onClose,
+  onEscape,
   layer,
   placement = 'bottom-end',
   offset = 6,
   viewportPadding = 12,
+  matchAnchorWidth = false,
   zIndex,
   id,
   role,
@@ -66,9 +74,13 @@ export function AnchoredPopover({
   children,
 }: AnchoredPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<PopoverPosition | null>(null);
+  const [position, setPosition] = useState<PopoverLayout | null>(null);
 
-  useOverlayEscape(layer ?? 'widget-appearance-popover', open && Boolean(layer), onClose);
+  useOverlayEscape(
+    layer ?? 'widget-appearance-popover',
+    open && Boolean(layer),
+    onEscape ?? onClose,
+  );
 
   const updatePosition = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -76,10 +88,6 @@ export function AnchoredPopover({
     if (!popoverEl) return;
 
     const popoverRect = popoverEl.getBoundingClientRect();
-    const popoverSize: PopoverSize = {
-      width: popoverRect.width || popoverEl.offsetWidth,
-      height: popoverRect.height || popoverEl.offsetHeight,
-    };
     const viewport: ViewportSize = {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -87,28 +95,47 @@ export function AnchoredPopover({
 
     const anchorEl = anchorRef?.current;
     if (!anchorEl) {
+      const popoverSize: PopoverSize = {
+        width: popoverRect.width || popoverEl.offsetWidth,
+        height: popoverRect.height || popoverEl.offsetHeight,
+      };
       const fallbackLeft = clampCoordinate(
         viewport.width - viewportPadding - popoverSize.width,
         viewportPadding,
         viewport.width - viewportPadding - popoverSize.width,
       );
-      const fallback = { top: viewportPadding, left: Math.round(fallbackLeft) };
+      const fallback: PopoverLayout = { top: viewportPadding, left: Math.round(fallbackLeft) };
       setPosition((prev) =>
-        prev && prev.top === fallback.top && prev.left === fallback.left ? prev : fallback,
+        prev &&
+        prev.top === fallback.top &&
+        prev.left === fallback.left &&
+        prev.width === fallback.width
+          ? prev
+          : fallback,
       );
       return;
     }
 
     const anchorRect = anchorEl.getBoundingClientRect();
-    const next = computeAnchoredPosition(anchorRect, popoverSize, viewport, {
+    const matchedWidth = matchAnchorWidth ? Math.round(anchorRect.width) : 0;
+    const width = matchedWidth > 0 ? matchedWidth : undefined;
+
+    const popoverSize: PopoverSize = {
+      width: width ?? (popoverRect.width || popoverEl.offsetWidth),
+      height: popoverRect.height || popoverEl.offsetHeight,
+    };
+    const nextPos = computeAnchoredPosition(anchorRect, popoverSize, viewport, {
       placement,
       offset,
       viewportPadding,
     });
+    const next: PopoverLayout = width !== undefined ? { ...nextPos, width } : nextPos;
     setPosition((prev) =>
-      prev && prev.top === next.top && prev.left === next.left ? prev : next,
+      prev && prev.top === next.top && prev.left === next.left && prev.width === next.width
+        ? prev
+        : next,
     );
-  }, [anchorRef, placement, offset, viewportPadding]);
+  }, [anchorRef, placement, offset, viewportPadding, matchAnchorWidth]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -175,6 +202,7 @@ export function AnchoredPopover({
         position: 'fixed',
         top: position?.top ?? -9999,
         left: position?.left ?? -9999,
+        ...(matchAnchorWidth && position?.width ? { width: position.width } : {}),
         visibility: position ? 'visible' : 'hidden',
         zIndex: resolvedZIndex,
         ...style,

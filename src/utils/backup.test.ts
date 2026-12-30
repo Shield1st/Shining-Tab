@@ -160,6 +160,56 @@ describe('parseBackup', () => {
     );
   });
 
+  it('rejects non-integer or non-numeric formatVersion', () => {
+    expect(() => parseBackup(JSON.stringify({ ...v2File(), formatVersion: 1.5 }))).toThrow(
+      '备份文件格式无效',
+    );
+    expect(() => parseBackup(JSON.stringify({ ...v2File(), formatVersion: '2' }))).toThrow(
+      '备份文件格式无效',
+    );
+    expect(() => parseBackup(JSON.stringify({ ...v2File(), formatVersion: null }))).toThrow(
+      '备份文件格式无效',
+    );
+  });
+
+  it('rejects missing layoutStorage or non-array pages', () => {
+    const missingLayout = { ...v2File(), layoutStorage: undefined };
+    expect(() => parseBackup(JSON.stringify(missingLayout))).toThrow('备份文件缺少布局数据');
+
+    const missingState = { ...v2File(), layoutStorage: { version: 4 } };
+    expect(() => parseBackup(JSON.stringify(missingState))).toThrow('备份文件缺少布局数据');
+
+    const nonArrayPages = {
+      ...v2File(),
+      layoutStorage: { state: { pages: 'not-an-array', currentPage: 0 }, version: 4 },
+    };
+    expect(() => parseBackup(JSON.stringify(nonArrayPages))).toThrow('备份文件中的页面数据无效');
+  });
+
+  it('rejects malformed wallpaperLibrary shapes and non-base64 corrupt dataUrls', () => {
+    const nonArrayLocal = { ...v2File(), wallpaperLibrary: { local: 'bad', favorites: [] } };
+    expect(() => parseBackup(JSON.stringify(nonArrayLocal))).toThrow('备份文件缺少壁纸数据');
+
+    const nonArrayFavorites = { ...v2File(), wallpaperLibrary: { local: [], favorites: {} } };
+    expect(() => parseBackup(JSON.stringify(nonArrayFavorites))).toThrow('备份文件缺少壁纸数据');
+
+    const nonRecordEntry = { ...v2File(), wallpaperLibrary: { local: ['not-an-object'], favorites: [] } };
+    expect(() => parseBackup(JSON.stringify(nonRecordEntry))).toThrow('备份文件中的壁纸元数据无效');
+
+    const badPercentEncoding = v2File();
+    badPercentEncoding.wallpaperLibrary.local[0].dataUrl = 'data:image/svg+xml,%E0%A4%A';
+    expect(() => parseBackup(JSON.stringify(badPercentEncoding))).toThrow('备份文件中的图片数据无效');
+
+    const badLocalWallpaperType = { ...v1File(), localWallpaper: 12345 };
+    expect(() => parseBackup(JSON.stringify(badLocalWallpaperType))).toThrow('备份文件中的图片数据无效');
+
+    const stringLocalWallpaper = { ...v1File(), localWallpaper: 'data:image/png;base64,QUJD' };
+    expect(parseBackup(JSON.stringify(stringLocalWallpaper)).localWallpaper).toEqual({
+      type: 'image/png',
+      dataUrl: 'data:image/png;base64,QUJD',
+    });
+  });
+
   it('rejects missing or non-integer layoutStorage.version', () => {
     const missing = v2File();
     delete (missing.layoutStorage as { version?: number }).version;
@@ -316,6 +366,45 @@ describe('restoreBackup', () => {
     const backup = parseBackup(JSON.stringify(v2File()));
 
     await expect(restoreBackup(backup)).rejects.toThrow('storage quota exceeded');
+  });
+
+  it('leaves LAYOUT_STORAGE_KEY unchanged when wallpaper decoding/import fails during restore', async () => {
+    const existingRaw = JSON.stringify({
+      state: {
+        pages: [[{ i: 'sc-keep', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Keep', url: 'https://keep.example' } }]],
+        currentPage: 0,
+      },
+      version: 5,
+    });
+    storageMock.values.set(LAYOUT_STORAGE_KEY, existingRaw);
+
+    engineMocks.importFromBackup.mockRejectedValueOnce(new Error('图片数据格式无效'));
+    const corruptV2 = parseBackup(JSON.stringify(v2File()));
+    corruptV2.wallpaperLibrary.local[0].dataUrl = 'data:image/png;base64,!!!invalid!!!';
+
+    await expect(restoreBackup(corruptV2, { saveSnapshot: false })).rejects.toThrow('图片数据格式无效');
+    expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toBe(existingRaw);
+
+    engineMocks.importFromBackup.mockRejectedValueOnce(new Error('图片数据格式无效'));
+    const corruptV1 = parseBackup(JSON.stringify(v1File()));
+    corruptV1.localWallpaper = { type: 'image/png', dataUrl: 'not-a-data-url' };
+
+    await expect(restoreBackup(corruptV1, { saveSnapshot: false })).rejects.toThrow('图片数据格式无效');
+    expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toBe(existingRaw);
+  });
+
+  it('rejects invalid layoutStorage.version in restoreBackup without mutating LAYOUT_STORAGE_KEY', async () => {
+    const existingRaw = JSON.stringify({ state: { pages: [[]], currentPage: 0 }, version: 5 });
+    storageMock.values.set(LAYOUT_STORAGE_KEY, existingRaw);
+
+    const invalidVersionBackup = parseBackup(JSON.stringify(v2File()));
+    invalidVersionBackup.layoutStorage.version = -1;
+
+    await expect(restoreBackup(invalidVersionBackup, { saveSnapshot: false })).rejects.toThrow(
+      '备份文件缺少有效的布局版本',
+    );
+    expect(engineMocks.importFromBackup).not.toHaveBeenCalled();
+    expect(storageMock.values.get(LAYOUT_STORAGE_KEY)).toBe(existingRaw);
   });
 
   it('round-trips productivity state (dailyFocus, todos, notes, pomodoro) through JSON v2 backup and restore', async () => {

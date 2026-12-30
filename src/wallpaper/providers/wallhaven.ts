@@ -10,6 +10,11 @@ import { providerState, type ProviderStateStore } from '../providerState';
 import type { ProviderContext, RemoteCandidate, WallpaperProvider } from '../types';
 import { createCandidateCache } from './candidateCache';
 import {
+  FetchAbortError,
+  parseRetryAfterMs,
+  readBoundedJson,
+} from '../../utils/fetchResilience';
+import {
   fetchWithTimeout,
   FetchTimeoutError,
   PROVIDER_FETCH_TIMEOUT_MS,
@@ -19,12 +24,19 @@ import { isRecord } from './record';
 
 export const WALLHAVEN_API = 'https://wallhaven.cc/api/v1/search';
 export const WALLHAVEN_MAX_BYTES = 12 * 1024 * 1024;
+export const WALLHAVEN_MAX_JSON_BYTES = 2 * 1024 * 1024;
+export const WALLHAVEN_RATE_MESSAGE = 'Wallhaven 请求过于频繁';
 export const WALLHAVEN_RANGES = ['1w', '1M', '1y'] as const;
 export type WallhavenRange = (typeof WALLHAVEN_RANGES)[number];
 
 const DEFAULT_RANGE: WallhavenRange = '1M';
 const CURSOR_PREFIX = 'wp_cursor:';
 const CANDIDATES_PREFIX = 'wallhaven_candidates:';
+const RATE_KEY = 'wallhaven_rate';
+
+interface WallhavenRate {
+  cooldownUntil?: number;
+}
 
 interface WallhavenItem {
   id?: unknown;
@@ -63,8 +75,9 @@ const parseQuery = (raw: string): { keyword: string; range: WallhavenRange } => 
 export function createWallhavenProvider(options: WallhavenProviderOptions = {}): WallpaperProvider {
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
   const state = options.state ?? providerState;
+  const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? PROVIDER_FETCH_TIMEOUT_MS;
-  const cache = createCandidateCache({ state, now: options.now ?? Date.now, prefix: CANDIDATES_PREFIX });
+  const cache = createCandidateCache({ state, now, prefix: CANDIDATES_PREFIX });
 
   const readCursor = async (sourceKey: string): Promise<Cursor> => {
     const stored = await state.get<Cursor>(`${CURSOR_PREFIX}${sourceKey}`);
@@ -92,6 +105,12 @@ export function createWallhavenProvider(options: WallhavenProviderOptions = {}):
     page: number,
     signal?: AbortSignal,
   ): Promise<{ items: WallhavenItem[]; lastPage: number }> => {
+    const stamp = now();
+    const rate = await state.get<WallhavenRate>(RATE_KEY);
+    if (typeof rate?.cooldownUntil === 'number' && stamp < rate.cooldownUntil) {
+      throw new Error(WALLHAVEN_RATE_MESSAGE);
+    }
+
     const params = new URLSearchParams({
       q: keyword,
       categories: '100',
@@ -112,13 +131,19 @@ export function createWallhavenProvider(options: WallhavenProviderOptions = {}):
       );
     } catch (error) {
       if (error instanceof FetchTimeoutError) throw new Error(error.message);
+      if (error instanceof FetchAbortError) throw error;
       throw new Error('网络不可用');
     }
-    if (response.status === 429) throw new Error('Wallhaven 请求过于频繁');
+    if (response.status === 429) {
+      const completedAt = now();
+      const cooldownMs = parseRetryAfterMs(response.headers.get('Retry-After'), { now: completedAt });
+      await state.set<WallhavenRate>(RATE_KEY, { cooldownUntil: completedAt + cooldownMs });
+      throw new Error(WALLHAVEN_RATE_MESSAGE);
+    }
     if (!response.ok) throw new Error(`Wallhaven 返回 ${response.status}`);
     let parsed: unknown;
     try {
-      parsed = await response.json();
+      parsed = await readBoundedJson(response, WALLHAVEN_MAX_JSON_BYTES);
     } catch {
       throw new Error('Wallhaven 接口不可用');
     }
@@ -186,7 +211,15 @@ export function createWallhavenProvider(options: WallhavenProviderOptions = {}):
 
       if (usable(pool).length < ctx.limit) {
         const lastPage = await requestMore();
-        if (usable(pool).length < ctx.limit && lastPage > 1) await requestMore();
+        if (usable(pool).length < ctx.limit && lastPage > 1) {
+          try {
+            await requestMore();
+          } catch (error) {
+            if (error instanceof FetchAbortError || usable(pool).length === 0) {
+              throw error;
+            }
+          }
+        }
       }
 
       return usable(pool).slice(0, ctx.limit);

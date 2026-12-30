@@ -16,6 +16,7 @@ export function WallpaperControls() {
   const current = useWallpaperRuntime((state) => state.current);
   const status = useWallpaperRuntime((state) => state.status);
   const busy = useWallpaperRuntime((state) => state.busy);
+  const refilling = useWallpaperRuntime((state) => state.refilling);
   const canGoBack = useWallpaperRuntime((state) => state.canGoBack);
   const next = useWallpaperRuntime((state) => state.next);
   const previous = useWallpaperRuntime((state) => state.previous);
@@ -47,6 +48,7 @@ export function WallpaperControls() {
 
   const loading = status === 'loading' && !current;
   const failed = status === 'error' && !current;
+  const isRefilling = Object.keys(refilling).length > 0;
   const info = current ? controlInfo(current) : null;
 
   return (
@@ -69,8 +71,9 @@ export function WallpaperControls() {
           <button
             type="button"
             data-testid="wallpaper-retry"
+            disabled={isRefilling}
             onClick={() => void refillSource()}
-            className="rounded-full bg-white/15 px-2.5 py-1 text-white transition-colors hover:bg-white/25"
+            className="rounded-full bg-white/15 px-2.5 py-1 text-white transition-colors hover:bg-white/25 disabled:cursor-default disabled:opacity-50"
           >
             重试
           </button>

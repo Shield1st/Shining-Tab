@@ -319,6 +319,26 @@ describe('wallpaper runtime', () => {
     expect(store.getState().current?.id).toBe('bing:active');
   });
 
+  it('refillSource ignores duplicate concurrent retry calls for the same source', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+    store.setState({ current: null, url: null, status: 'error', error: '网络不可用' });
+
+    const deferred = Promise.withResolvers<{ status: string; added: string[]; message?: string }>();
+    engineMock.refill.mockImplementationOnce(() => deferred.promise);
+
+    const first = store.getState().refillSource();
+    const duplicate = store.getState().refillSource();
+
+    expect(store.getState().status).toBe('loading');
+    expect(engineMock.refill).toHaveBeenCalledTimes(1);
+
+    deferred.resolve({ status: 'failed', added: [], message: '网络不可用' });
+    await Promise.all([first, duplicate]);
+    expect(engineMock.refill).toHaveBeenCalledTimes(1);
+    expect(store.getState().status).toBe('error');
+  });
+
   it('deduplicates concurrent init() calls and resolves color source cleanly', async () => {
     const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
     useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });
@@ -566,17 +586,16 @@ describe('wallpaper runtime', () => {
     expect(store.getState().current?.id).toBe('bing:good');
     expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已隐藏这张壁纸');
 
-    // Remote source with empty pool clears active, toasts, and triggers manual refill.
+    // Remote source with empty pool clears active, surfaces error, and does NOT trigger a duplicate refill.
+    engineMock.refill.mockClear();
     engineMock.ban.mockResolvedValueOnce(undefined);
     engineMock.next.mockRejectedValueOnce(new Error('没有更多壁纸了'));
     await store.getState().dislikeCurrent();
     expect(store.getState().current).toBeNull();
     expect(store.getState().status).toBe('error');
-    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('没有更多壁纸了，正在下载…');
-    expect(engineMock.refill).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'bing' }),
-      { manual: true },
-    );
+    expect(store.getState().error).toBe('没有更多壁纸了');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('没有更多壁纸了');
+    expect(engineMock.refill).not.toHaveBeenCalled();
 
     // Favorites source with empty pool toasts favorites message without calling refill.
     engineMock.refill.mockClear();
@@ -778,7 +797,7 @@ describe('wallpaper runtime', () => {
     expect(store.getState().canGoBack).toBe(true);
   });
 
-  it('preload() awaits image.decode() instead of settling early on onload, settles on decode failure, and falls back when decode is absent', async () => {
+  it('preload() awaits image.decode(), rejects on decode or load errors, and falls back when decode is absent', async () => {
     const decodeDeferred = Promise.withResolvers<void>();
     class DecodeImage {
       onload: (() => void) | null = null;
@@ -805,7 +824,7 @@ describe('wallpaper runtime', () => {
     await promise;
     expect(settled).toBe(true);
 
-    // Decode rejection still settles so startup never hangs.
+    // Decode rejection surfaces an error so corrupted blobs do not mark runtime ready.
     class RejectDecodeImage {
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
@@ -817,7 +836,7 @@ describe('wallpaper runtime', () => {
       }
     }
     vi.stubGlobal('Image', RejectDecodeImage);
-    await expect(preload('blob:decode-error')).resolves.toBeUndefined();
+    await expect(preload('blob:decode-error')).rejects.toThrow('corrupt image');
 
     // Fallback to onload / onerror when image.decode is unavailable.
     let lastFallbackImg: { onload: (() => void) | null; onerror: (() => void) | null } | null = null;
@@ -839,5 +858,37 @@ describe('wallpaper runtime', () => {
     lastFallbackImg!.onload?.();
     await fallbackPromise;
     expect(fallbackDone).toBe(true);
+
+    const errorPromise = preload('blob:no-decode-error');
+    lastFallbackImg!.onerror?.();
+    await expect(errorPromise).rejects.toThrow('壁纸图片解码失败');
+  });
+
+  it('init() transitions to error and revokes object URL when a corrupted blob fails decode', async () => {
+    class CorruptImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decode() {
+        return Promise.reject(new Error('壁纸图片解码失败'));
+      }
+      set src(_value: string) {
+        // no-op
+      }
+    }
+    vi.stubGlobal('Image', CorruptImage);
+
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });
+    engineMock.resolveOnLoad.mockResolvedValueOnce({
+      meta: meta('bing:corrupt', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['bad']),
+    });
+
+    await store.getState().init();
+
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().current).toBeNull();
+    expect(store.getState().error).toBe('壁纸图片解码失败');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
   });
 });

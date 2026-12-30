@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
-import { AddShortcutModal } from './AddShortcutModal';
+import { AddShortcutModal, SHORTCUT_HTML_MAX_BYTES, SHORTCUT_HTML_TIMEOUT_MS } from './AddShortcutModal';
 
 const { fetchBestShortcutIconMock } = vi.hoisted(() => ({
-  fetchBestShortcutIconMock: vi.fn<(_: string) => Promise<string | null>>(),
+  fetchBestShortcutIconMock: vi.fn(),
 }));
 
 vi.mock('../utils/shortcutHelpers', async (importOriginal) => {
@@ -52,6 +52,7 @@ describe('AddShortcutModal', () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     resetStores();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -290,5 +291,170 @@ describe('AddShortcutModal', () => {
     expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
     expect(useLayoutStore.getState().pages[0]).toHaveLength(16 * 8);
     expect(useToastStore.getState().toasts.some((t) => t.tone === 'error')).toBe(true);
+  });
+
+  it('aborts active icon and HTML fetches when the modal closes via backdrop or Escape', async () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+
+    let iconSignal: AbortSignal | undefined;
+    fetchBestShortcutIconMock.mockImplementation((_url: string, _pref: unknown, signal?: AbortSignal) => {
+      iconSignal = signal;
+      return new Promise<string | null>(() => undefined);
+    });
+
+    render(<AddShortcutModal />);
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput, { target: { value: 'https://slow.example.com' } });
+    fireEvent.blur(urlInput);
+
+    expect(fetchBestShortcutIconMock).toHaveBeenCalledTimes(1);
+    expect(iconSignal?.aborted).toBe(false);
+
+    // Press Escape to close modal via overlay coordinator.
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(iconSignal?.aborted).toBe(true);
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(false);
+
+    // Reopen and verify backdrop click also aborts active fetches.
+    act(() => {
+      useLayoutStore.setState({ isAddShortcutOpen: true });
+    });
+    const urlInput2 = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput2, { target: { value: 'https://slow2.example.com' } });
+    fireEvent.blur(urlInput2);
+
+    expect(iconSignal?.aborted).toBe(false);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(dialog.firstElementChild!);
+
+    expect(iconSignal?.aborted).toBe(true);
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(false);
+  });
+
+  it('ignores stale responses when a newer metadata fetch starts', async () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+
+    const firstIcon = Promise.withResolvers<string | null>();
+    const secondIcon = Promise.withResolvers<string | null>();
+
+    fetchBestShortcutIconMock
+      .mockImplementationOnce(() => firstIcon.promise)
+      .mockImplementationOnce(() => secondIcon.promise);
+
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes('second.example')) {
+        return new Response('<html><head><title>Second Site</title></head></html>', { status: 200 });
+      }
+      return new Response('<html><head><title>First Site</title></head></html>', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AddShortcutModal />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+
+    fireEvent.change(urlInput, { target: { value: 'https://first.example' } });
+    fireEvent.blur(urlInput);
+
+    fireEvent.change(urlInput, { target: { value: 'https://second.example' } });
+    fireEvent.blur(urlInput);
+
+    secondIcon.resolve('data:image/png;base64,SECOND');
+    await waitFor(() => {
+      expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Second Site');
+    });
+
+    // Resolve stale first request later; it must not overwrite the newer title.
+    firstIcon.resolve('data:image/png;base64,FIRST');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Second Site');
+  });
+
+  it('falls back to hostname title when HTML fetch returns non-OK or oversized body', async () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+    fetchBestShortcutIconMock.mockResolvedValue(null);
+
+    // Non-OK status -> hostname fallback.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html><head><title>502 Error</title></head></html>', { status: 502 })),
+    );
+
+    const { unmount } = render(<AddShortcutModal />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput, { target: { value: 'https://www.github.com' } });
+    fireEvent.blur(urlInput);
+
+    await waitFor(() => {
+      expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Github');
+    });
+    unmount();
+
+    // Oversized Content-Length -> hostname fallback without reading huge body.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('<html><head><title>Huge Page</title></head></html>', {
+            status: 200,
+            headers: { 'content-length': String(SHORTCUT_HTML_MAX_BYTES + 1) },
+          }),
+      ),
+    );
+
+    render(<AddShortcutModal />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const urlInput2 = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput2, { target: { value: 'https://docs.example.com' } });
+    fireEvent.blur(urlInput2);
+
+    await waitFor(() => {
+      expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Docs');
+    });
+  });
+
+  it('falls back to hostname title when HTML fetch times out', async () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+    vi.useFakeTimers();
+    fetchBestShortcutIconMock.mockResolvedValue(null);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      ),
+    );
+
+    render(<AddShortcutModal />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput, { target: { value: 'https://hung.example.com' } });
+    fireEvent.blur(urlInput);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SHORTCUT_HTML_TIMEOUT_MS + 50);
+    });
+
+    expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Hung');
   });
 });

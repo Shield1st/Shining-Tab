@@ -2,9 +2,13 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { X } from 'lucide-react';
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
+import { FetchAbortError, fetchWithTimeout, readBoundedText } from '../utils/fetchResilience';
 import { fetchBestShortcutIcon } from '../utils/shortcutHelpers';
 import { useOverlayEscape } from '../utils/overlayGuard';
 import { ShortcutIcon } from './ShortcutIcon';
+
+export const SHORTCUT_HTML_TIMEOUT_MS = 6_000;
+export const SHORTCUT_HTML_MAX_BYTES = 256 * 1024;
 
 export function AddShortcutModal() {
   const {
@@ -31,6 +35,35 @@ export function AddShortcutModal() {
   const [pendingFetchUrl, setPendingFetchUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const skipNextUrlBlurFetchRef = useRef(false);
+  const fetchControllerRef = useRef<AbortController | null>(null);
+  const fetchTokenRef = useRef(0);
+
+  const cancelActiveFetch = useCallback(() => {
+    fetchTokenRef.current += 1;
+    fetchControllerRef.current?.abort();
+    fetchControllerRef.current = null;
+  }, []);
+
+  const startFetchRequest = () => {
+    cancelActiveFetch();
+    const token = fetchTokenRef.current;
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
+    return { token, controller };
+  };
+
+  useEffect(() => {
+    if (!isAddShortcutOpen) {
+      cancelActiveFetch();
+    }
+  }, [isAddShortcutOpen, cancelActiveFetch]);
+
+  useEffect(
+    () => () => {
+      cancelActiveFetch();
+    },
+    [cancelActiveFetch],
+  );
 
   useEffect(() => {
     if (!isAddShortcutOpen) return;
@@ -89,6 +122,7 @@ export function AddShortcutModal() {
   }, [editingFolderShortcut, editingWidgetId, getVisibleLayout, isAddShortcutOpen, pendingShortcutData]);
 
   const handleClose = useCallback(() => {
+    cancelActiveFetch();
     if (useLayoutStore.getState().isAddShortcutOpen) {
       toggleAddShortcut();
     }
@@ -96,8 +130,10 @@ export function AddShortcutModal() {
     setEditingFolderShortcut(null);
     setPendingAddPosition(null);
     setPendingShortcutData(null);
+    setPendingFetchUrl(null);
     setIsFetching(false);
   }, [
+    cancelActiveFetch,
     toggleAddShortcut,
     setEditingWidgetId,
     setEditingFolderShortcut,
@@ -166,40 +202,53 @@ export function AddShortcutModal() {
     if (!url) return;
 
     const targetUrl = normalizeUrl(url);
+    const { token, controller } = startFetchRequest();
+    const isStale = () => token !== fetchTokenRef.current || controller.signal.aborted;
 
     setIsFetching(true);
 
     try {
       if (iconMode === 'auto') {
-        const icon = await fetchBestShortcutIcon(targetUrl);
+        const icon = await fetchBestShortcutIcon(targetUrl, undefined, controller.signal);
+        if (isStale()) return;
         setBase64Icon(icon || '');
       }
 
       if (!titleInput.trim()) {
         try {
-          const response = await fetch(targetUrl);
-          const text = await response.text();
+          const response = await fetchWithTimeout(
+            targetUrl,
+            { signal: controller.signal },
+            { timeoutMs: SHORTCUT_HTML_TIMEOUT_MS },
+          );
+          const text = await readBoundedText(response, SHORTCUT_HTML_MAX_BYTES);
+          if (isStale()) return;
           const doc = new DOMParser().parseFromString(text, 'text/html');
-          if (doc.title) {
-            setTitleInput(doc.title);
+          const resolvedTitle = doc.title.trim();
+          if (resolvedTitle) {
+            setTitleInput((prev) => (prev.trim() ? prev : resolvedTitle));
           } else {
             throw new Error('No title tag');
           }
-        } catch {
+        } catch (error) {
+          if (isStale() || error instanceof FetchAbortError) return;
           try {
             const hostname = new URL(targetUrl).hostname;
             const parts = hostname.split('.');
             let name = parts[0];
             if (name === 'www' && parts.length > 1) name = parts[1];
             name = name.charAt(0).toUpperCase() + name.slice(1);
-            setTitleInput(name);
+            setTitleInput((prev) => (prev.trim() ? prev : name));
           } catch {
             // Ignore invalid fallback URL.
           }
         }
       }
     } finally {
-      setIsFetching(false);
+      if (token === fetchTokenRef.current) {
+        fetchControllerRef.current = null;
+        setIsFetching(false);
+      }
     }
   };
 
@@ -207,18 +256,27 @@ export function AddShortcutModal() {
     if (!urlInput) return;
 
     const targetUrl = normalizeUrl(urlInput);
+    const { token, controller } = startFetchRequest();
+    const isStale = () => token !== fetchTokenRef.current || controller.signal.aborted;
+
     setIsFetching(true);
 
     try {
-      const icon = await fetchBestShortcutIcon(targetUrl);
+      const icon = await fetchBestShortcutIcon(targetUrl, undefined, controller.signal);
+      if (isStale()) return;
       setBase64Icon(icon || '');
       setIconMode('auto');
     } finally {
-      setIsFetching(false);
+      if (token === fetchTokenRef.current) {
+        fetchControllerRef.current = null;
+        setIsFetching(false);
+      }
     }
   };
 
   const handleUseLetterFallback = () => {
+    cancelActiveFetch();
+    setIsFetching(false);
     setBase64Icon('');
     setIconMode('letter');
   };
@@ -228,6 +286,7 @@ export function AddShortcutModal() {
     event.target.value = '';
     if (!file) return;
 
+    cancelActiveFetch();
     setIsFetching(true);
 
     try {

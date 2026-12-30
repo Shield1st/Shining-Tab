@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, MapPin } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
+import { FetchAbortError, fetchWithTimeout, readBoundedJson } from '../../utils/fetchResilience';
 import { HintText } from './ui/HintText';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SettingsBlock } from './ui/SettingsBlock';
@@ -21,6 +22,9 @@ const SHORT_BREAK_OPTIONS = [
   { id: '10', name: '10 分钟' },
   { id: '15', name: '15 分钟' },
 ] as const;
+
+export const GEOCODE_TIMEOUT_MS = 8_000;
+const GEOCODE_MAX_BYTES = 256 * 1024;
 
 interface GeocodeResult {
   name: string;
@@ -68,19 +72,19 @@ function CitySearch() {
 
     timerRef.current = window.setTimeout(() => {
       const params = new URLSearchParams({ name: trimmed, count: '8', language: 'zh' });
-      fetch(`https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`, {
-        signal: controller.signal,
-      })
-        .then((response) => {
-          if (!response.ok) throw new Error(`地理编码失败 (${response.status})`);
-          return response.json() as Promise<{ results?: GeocodeResult[] }>;
-        })
+      fetchWithTimeout(
+        `https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`,
+        { signal: controller.signal },
+        { timeoutMs: GEOCODE_TIMEOUT_MS },
+      )
+        .then((response) => readBoundedJson<{ results?: GeocodeResult[] }>(response, GEOCODE_MAX_BYTES))
         .then((data) => {
+          if (controller.signal.aborted) return;
           setResults(Array.isArray(data.results) ? data.results : []);
           setLoading(false);
         })
-        .catch(() => {
-          if (controller.signal.aborted) return;
+        .catch((error) => {
+          if (controller.signal.aborted || error instanceof FetchAbortError) return;
           setResults([]);
           setLoading(false);
           setFailed(true);

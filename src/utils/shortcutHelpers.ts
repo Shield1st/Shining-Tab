@@ -1,3 +1,20 @@
+import {
+  FetchAbortError,
+  fetchWithTimeout,
+  readBoundedImageBlob,
+  type FetchLike,
+} from './fetchResilience';
+
+export const SHORTCUT_ICON_TIMEOUT_MS = 5_000;
+export const SHORTCUT_ICON_MAX_BYTES = 512 * 1024;
+
+export interface FetchShortcutIconOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxBytes?: number;
+  fetchImpl?: FetchLike;
+}
+
 const TITLE_GRADIENTS = [
   'from-blue-400 to-indigo-500',
   'from-emerald-400 to-teal-500',
@@ -129,27 +146,59 @@ export async function preloadFirstValidShortcutIcon(candidates: string[]): Promi
   return null;
 }
 
-export async function fetchBestShortcutIcon(siteUrl: string, preferredIconUrl?: string): Promise<string | null> {
+export async function fetchBestShortcutIcon(
+  siteUrl: string,
+  preferredIconUrl?: string,
+  signalOrOptions?: AbortSignal | FetchShortcutIconOptions,
+): Promise<string | null> {
+  const isAbortSignal = (value: AbortSignal | FetchShortcutIconOptions | undefined): value is AbortSignal =>
+    typeof AbortSignal !== 'undefined' && value instanceof AbortSignal;
+  const options: FetchShortcutIconOptions = isAbortSignal(signalOrOptions)
+    ? { signal: signalOrOptions }
+    : (signalOrOptions ?? {});
+  const signal = options.signal;
+  const timeoutMs = options.timeoutMs ?? SHORTCUT_ICON_TIMEOUT_MS;
+  const maxBytes = options.maxBytes ?? SHORTCUT_ICON_MAX_BYTES;
+  const fetchImpl = options.fetchImpl;
+
+  if (signal?.aborted) {
+    return null;
+  }
+
   const candidates = getShortcutIconCandidates(siteUrl, preferredIconUrl);
 
   for (const candidate of candidates) {
+    if (signal?.aborted) {
+      return null;
+    }
+
     try {
-      const response = await fetch(candidate);
-      if (!response.ok) {
-        continue;
+      const response = await fetchWithTimeout(candidate, { signal }, { timeoutMs, fetchImpl });
+      if (signal?.aborted) {
+        return null;
       }
 
-      const blob = await response.blob();
+      const blob = await readBoundedImageBlob(response, maxBytes);
+      if (signal?.aborted) {
+        return null;
+      }
+
       const isUsable = await isUsableIconBlob(blob);
       if (!isUsable) {
         continue;
       }
 
       const dataUrl = await readBlobAsDataUrl(blob);
+      if (signal?.aborted) {
+        return null;
+      }
       if (dataUrl) {
         return dataUrl;
       }
-    } catch {
+    } catch (error) {
+      if (signal?.aborted || error instanceof FetchAbortError) {
+        return null;
+      }
       // Try the next candidate.
     }
   }

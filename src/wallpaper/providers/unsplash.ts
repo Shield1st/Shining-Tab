@@ -12,6 +12,11 @@ import { providerState, type ProviderStateStore } from '../providerState';
 import type { ProviderContext, RemoteCandidate, WallpaperProvider } from '../types';
 import { createCandidateCache } from './candidateCache';
 import {
+  FetchAbortError,
+  parseRetryAfterMs,
+  readBoundedJson,
+} from '../../utils/fetchResilience';
+import {
   fetchWithTimeout,
   FetchTimeoutError,
   PROVIDER_FETCH_TIMEOUT_MS,
@@ -27,6 +32,7 @@ export const UNSPLASH_MIN_REMAINING = 10;
 export const UNSPLASH_MIN_WIDTH = 3000;
 export const UNSPLASH_MIN_RATIO = 1.3;
 export const UNSPLASH_MIN_LIKES = 20;
+export const UNSPLASH_MAX_JSON_BYTES = 2 * 1024 * 1024;
 
 export const UNSPLASH_RATE_MESSAGE = 'Unsplash 请求接近每小时上限，稍后自动重试';
 export const UNSPLASH_MISSING_KEY_MESSAGE = '未填写 Unsplash Access Key';
@@ -54,6 +60,7 @@ interface UnsplashRate {
   requests: number[];
   lastRemaining?: number;
   lastRemainingAt?: number;
+  cooldownUntil?: number;
 }
 
 interface Cursor {
@@ -158,6 +165,10 @@ const normalizeRate = (stored: UnsplashRate | undefined, now: number): UnsplashR
     : [],
   lastRemaining: typeof stored?.lastRemaining === 'number' ? stored.lastRemaining : undefined,
   lastRemainingAt: typeof stored?.lastRemainingAt === 'number' ? stored.lastRemainingAt : undefined,
+  cooldownUntil:
+    typeof stored?.cooldownUntil === 'number' && stored.cooldownUntil > now
+      ? stored.cooldownUntil
+      : undefined,
 });
 
 export function createUnsplashProvider(options: UnsplashProviderOptions = {}): UnsplashProvider {
@@ -167,12 +178,13 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
   const timeoutMs = options.timeoutMs ?? PROVIDER_FETCH_TIMEOUT_MS;
   const cache = createCandidateCache({ state, now, prefix: CANDIDATES_PREFIX });
 
-  /** Self-throttles, counts the attempt, then maps HTTP status to the user-facing message. */
+  /** Self-throttles, counts responses after HTTP receipt, persists 429 cooldowns, and maps HTTP statuses. */
   const request = async (url: string, apiKey: string, signal?: AbortSignal): Promise<Response> => {
     const stamp = now();
     const rate = normalizeRate(await state.get<UnsplashRate>(RATE_KEY), stamp);
     if (
       rate.requests.length >= UNSPLASH_RATE_LIMIT ||
+      (rate.cooldownUntil !== undefined && stamp < rate.cooldownUntil) ||
       (rate.lastRemaining !== undefined &&
         rate.lastRemaining < UNSPLASH_MIN_REMAINING &&
         rate.lastRemainingAt !== undefined &&
@@ -180,8 +192,6 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
     ) {
       throw new Error(UNSPLASH_RATE_MESSAGE);
     }
-    rate.requests.push(stamp);
-    await state.set<UnsplashRate>(RATE_KEY, rate);
 
     let response: Response;
     try {
@@ -196,15 +206,27 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
       );
     } catch (error) {
       if (error instanceof FetchTimeoutError) throw new Error(error.message);
+      if (error instanceof FetchAbortError) throw error;
       throw new Error('网络不可用');
     }
 
+    const completedAt = now();
+    rate.requests.push(completedAt);
+
     const remaining = response.headers.get('X-Ratelimit-Remaining');
-    if (remaining !== null && Number.isFinite(Number(remaining))) {
+    if (remaining !== null && remaining.trim() !== '' && Number.isFinite(Number(remaining))) {
       rate.lastRemaining = Number(remaining);
-      rate.lastRemainingAt = now();
-      await state.set<UnsplashRate>(RATE_KEY, rate);
+      rate.lastRemainingAt = completedAt;
     }
+
+    if (response.status === 429) {
+      const cooldownMs = parseRetryAfterMs(response.headers.get('Retry-After'), { now: completedAt });
+      rate.cooldownUntil = completedAt + cooldownMs;
+      await state.set<UnsplashRate>(RATE_KEY, rate);
+      throw new Error(UNSPLASH_RATE_MESSAGE);
+    }
+
+    await state.set<UnsplashRate>(RATE_KEY, rate);
 
     if (response.status === 401) throw new Error(UNSPLASH_INVALID_KEY_MESSAGE);
     if (response.status === 403) throw new Error(UNSPLASH_FORBIDDEN_MESSAGE);
@@ -241,7 +263,7 @@ export function createUnsplashProvider(options: UnsplashProviderOptions = {}): U
     const response = await request(url, apiKey, ctx.signal);
     let parsed: unknown;
     try {
-      parsed = await response.json();
+      parsed = await readBoundedJson(response, UNSPLASH_MAX_JSON_BYTES);
     } catch {
       throw new Error('Unsplash 接口不可用');
     }

@@ -312,4 +312,80 @@ describe('wallhaven payload validation and edge cases', () => {
     await expect(provider.listCandidates(context({ limit: -3 }))).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('persists HTTP 429 Retry-After cooldown, blocks during cooldown, and resumes after expiry', async () => {
+    const NOW = 1_700_000_000_000;
+    let clock = NOW;
+    const state = createMemoryProviderState();
+    const fetchMock = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(
+        new Response('slow down', {
+          status: 429,
+          headers: { 'Retry-After': '45' },
+        }),
+      )
+      .mockResolvedValueOnce(pageResponse([item('ok1')], 1));
+
+    const provider = createWallhavenProvider({
+      state,
+      fetch: fetchMock,
+      now: () => clock,
+    });
+
+    await expect(provider.listCandidates(context())).rejects.toThrow('Wallhaven 请求过于频繁');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(state.get('wallhaven_rate')).resolves.toEqual({
+      cooldownUntil: NOW + 45_000,
+    });
+
+    // Still in cooldown -> throws without calling fetch.
+    clock = NOW + 20_000;
+    await expect(provider.listCandidates(context())).rejects.toThrow('Wallhaven 请求过于频繁');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // After cooldown -> resumes fetching.
+    clock = NOW + 45_001;
+    const candidates = await provider.listCandidates(context());
+    expect(candidates.map((c) => c.id)).toEqual(['wh:ok1']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps page-1 candidates when page-2 top-up fails', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const page = new URL(input).searchParams.get('page');
+      if (page === '1') {
+        return pageResponse([item('p1-a'), item('p1-b')], 3);
+      }
+      return new Response('rate limited', { status: 429, headers: { 'Retry-After': '30' } });
+    });
+
+    const provider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: fetchMock,
+    });
+
+    const candidates = await provider.listCandidates(context({ limit: 5 }));
+    expect(candidates.map((c) => c.id)).toEqual(['wh:p1-a', 'wh:p1-b']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rethrows page-2 error when page-1 yielded zero usable candidates', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const page = new URL(input).searchParams.get('page');
+      if (page === '1') {
+        return pageResponse([item('excluded-only')], 3);
+      }
+      return new Response('bad gateway', { status: 502 });
+    });
+
+    const provider = createWallhavenProvider({
+      state: createMemoryProviderState(),
+      fetch: fetchMock,
+    });
+
+    await expect(
+      provider.listCandidates(context({ limit: 2, excludeIds: new Set(['wh:excluded-only']) })),
+    ).rejects.toThrow('Wallhaven 返回 502');
+  });
 });

@@ -163,6 +163,15 @@ describe('WidgetsTab CitySearch', () => {
     expect(screen.queryByTestId('clock-greeting-name-input')).toBeNull();
     expect(screen.queryByTestId('clock-custom-motto-input')).toBeNull();
 
+    const greetingHint = screen
+      .getByTestId('clock-show-greeting-block')
+      .querySelector('[data-settings-hint]');
+    const quoteHint = screen
+      .getByTestId('clock-show-quote-block')
+      .querySelector('[data-settings-hint]');
+    expect(greetingHint?.textContent).toContain('极简、大字横幅与纯净壁纸');
+    expect(quoteHint?.textContent).toContain('极简、大字横幅与纯净壁纸');
+
     fireEvent.click(greetingSwitch);
     expect(useLayoutStore.getState().widgets.clock.showGreeting).toBe(true);
     const nameInput = screen.getByTestId('clock-greeting-name-input') as HTMLInputElement;

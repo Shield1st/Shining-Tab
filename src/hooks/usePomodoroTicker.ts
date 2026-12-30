@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
 import { toast } from '../store/toastStore';
 import { getRemainingMs } from '../widgets/pomodoro/pomodoroTimer';
+import { playPomodoroChime } from '../widgets/pomodoro/pomodoroAudio';
 
 /**
  * Drives live Pomodoro countdown updates and reconciles completion on tick or tab focus.
@@ -22,6 +23,12 @@ export function usePomodoroTicker(): number {
       const now = Date.now();
       setNowMs(now);
       const completed = reconcilePomodoroTimer(now);
+      if (completed) {
+        const { soundEnabled, audioVolume } = useLayoutStore.getState().widgets.pomodoro;
+        if (soundEnabled) {
+          playPomodoroChime(completed, audioVolume);
+        }
+      }
       if (completed === 'focus') {
         toast('专注完成，休息一下吧', { tone: 'info' });
       } else if (completed === 'shortBreak' || completed === 'longBreak') {

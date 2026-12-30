@@ -237,6 +237,34 @@ describe('migrateLayoutState', () => {
       shortBreakMinutes: 1,
       longBreakMinutes: 60,
       calmMode: false,
+      soundEnabled: true,
+      ambientSound: 'off',
+      audioVolume: 50,
+    });
+
+    const sanitizedAudio = migrateWidgets({
+      pomodoro: {
+        soundEnabled: false,
+        ambientSound: 'thunderstorm',
+        audioVolume: 180,
+      },
+    });
+    expect(sanitizedAudio.pomodoro).toMatchObject({
+      soundEnabled: false,
+      ambientSound: 'off',
+      audioVolume: 100,
+    });
+
+    const clampedLowVolume = migrateWidgets({
+      pomodoro: {
+        ambientSound: 'rain',
+        audioVolume: -25,
+      },
+    });
+    expect(clampedLowVolume.pomodoro).toMatchObject({
+      soundEnabled: true,
+      ambientSound: 'rain',
+      audioVolume: 0,
     });
 
     const productivity = migrateProductivity(

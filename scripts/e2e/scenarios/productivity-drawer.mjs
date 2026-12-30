@@ -137,7 +137,25 @@ export default async function productivityDrawer(t) {
     '跳过短休阶段应弹出切回专注提示',
   );
 
-  // Start calm focus timer, close drawer, verify header countdown pill
+  // Start calm focus timer, verify audio controls (preview, chime toggle, ambient selection, volume), close drawer, verify header countdown pill
+  const soundSwitch = t.page.getByTestId('drawer-pomodoro-sound-enabled');
+  t.assert(await soundSwitch.isChecked(), '阶段结束提示音默认应开启');
+  await t.page.getByTestId('pomodoro-chime-preview').click();
+  await soundSwitch.click();
+  t.assert(!(await soundSwitch.isChecked()), '点击后阶段结束提示音应关闭');
+  await soundSwitch.click();
+  t.assert(await soundSwitch.isChecked(), '再次点击后阶段结束提示音应恢复开启');
+
+  await t.page.getByTestId('drawer-pomodoro-ambient-rain').click();
+  t.assert(
+    (await t.page.getByTestId('drawer-pomodoro-ambient-rain').getAttribute('aria-pressed')) === 'true',
+    '选择细雨后分段控件应高亮细雨',
+  );
+
+  const drawerVolume = t.page.getByTestId('drawer-pomodoro-volume');
+  await drawerVolume.fill('75');
+  t.assert((await drawerVolume.inputValue()) === '75', '调整音量滑块后值应为 75');
+
   await t.page.getByTestId('pomodoro-toggle-btn').click();
   const display = await t.page.getByTestId('pomodoro-display').textContent();
   t.assert(display === '25m', `极简模式应显示 25m，实测 ${display}`);
@@ -159,6 +177,26 @@ export default async function productivityDrawer(t) {
 
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-pomodoro').waitFor({ state: 'visible' });
+  t.assert(
+    await t.page.getByTestId('pomodoro-sound-enabled').isChecked(),
+    '设置页阶段结束提示音应与效率面板保持同步',
+  );
+  t.assert(
+    (await t.page.getByTestId('pomodoro-ambient-rain').getAttribute('aria-pressed')) === 'true',
+    '设置页专注白噪音应与效率面板同步为细雨',
+  );
+  t.assert(
+    (await t.page.getByTestId('pomodoro-audio-volume').inputValue()) === '75',
+    '设置页音量滑块应与效率面板同步为 75',
+  );
+  await t.page.getByTestId('settings-pomodoro-chime-preview').click();
+  await t.page.getByTestId('pomodoro-sound-enabled').click();
+  t.assert(
+    !(await t.page.getByTestId('pomodoro-sound-enabled').isChecked()),
+    '设置页关闭提示音后开关应变为关闭',
+  );
+  await t.page.getByTestId('pomodoro-ambient-warm').click();
+  await t.page.getByTestId('pomodoro-audio-volume').fill('65');
   await t.shot('05-settings-widgets-pomodoro');
 
   // Reload and verify data persisted in chrome.storage.local
@@ -202,13 +240,25 @@ export default async function productivityDrawer(t) {
   t.assert(reloadedNotes.includes('- [ ] 核对暗色模式对比度'), '重载后便签未勾选清单项应保留');
   t.assert(reloadedNotes.endsWith('\n- [ ] '), '重载后插入的空白清单项应保留');
 
-  // Verify Pomodoro tab persistence (focus label + completed count)
+  // Verify Pomodoro tab persistence (focus label + completed count + audio preferences)
   await t.page.getByTestId('productivity-tab-pomodoro').click();
   await t.page.getByTestId('productivity-panel-pomodoro').waitFor({ state: 'visible' });
   const reloadedLabel = await t.page.getByTestId('pomodoro-label-input').inputValue();
   t.assert(reloadedLabel === '深度编码', `重载后专注事项标签应保留，实测 ${reloadedLabel}`);
   const reloadedCompleted = (await t.page.getByTestId('pomodoro-completed-count').textContent())?.trim();
   t.assert(reloadedCompleted === '1 次', `重载后今日已完成专注次数应保留，实测 ${reloadedCompleted}`);
+  t.assert(
+    !(await t.page.getByTestId('drawer-pomodoro-sound-enabled').isChecked()),
+    '重载后阶段结束提示音关闭状态应保留',
+  );
+  t.assert(
+    (await t.page.getByTestId('drawer-pomodoro-ambient-warm').getAttribute('aria-pressed')) === 'true',
+    '重载后专注白噪音暖风选择应保留',
+  );
+  t.assert(
+    (await t.page.getByTestId('drawer-pomodoro-volume').inputValue()) === '65',
+    '重载后音量设置 65 应保留',
+  );
 
   t.assert(t.pageErrors.length === 0, `页面报错: ${t.pageErrors.map(String).join('; ')}`);
 }

@@ -142,9 +142,9 @@ export default async function crossTabSync(t) {
     );
 
     // 2. Adding a shortcut in Tab A automatically appears in Tab B without reload or write-back.
-    await t.page.locator('button[title="Edit Layout"]').click();
+    await t.page.locator('button[title="编辑布局"]').click();
     await t.page.locator('header button', { hasText: '添加' }).click();
-    await t.page.locator('header button', { hasText: '网页快捷方式' }).click();
+    await t.page.getByTestId('add-widget-menu').getByRole('button', { name: '网页快捷方式' }).click();
     const modal = t.page.getByRole('dialog');
     await modal.waitFor({ state: 'visible' });
     const inputs = modal.locator('input[type="text"]');
@@ -189,13 +189,13 @@ export default async function crossTabSync(t) {
     await tabB.screenshot({ path: `${t.outDir}/03-tab-b-clamped-after-delete.png` });
 
     // Exit edit mode in Tab A before testing appearance, Zen mode, and productivity sync.
-    await t.page.locator('button[title="Done"]').click();
+    await t.page.locator('button[title="完成"]').click();
 
     // 4. Live appearance theme token & dark class sync from Tab A to Tab B.
     const tabBInitialDark = await tabB.evaluate(() => document.documentElement.classList.contains('dark'));
     t.assert(!tabBInitialDark, '初始 mist 浅色纯色壁纸下 Tab B 不应包含 dark 类');
 
-    await t.page.locator('button[title="Settings"]').click();
+    await t.page.locator('button[title="设置"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('settings-tab-appearance').click();
     await t.page.getByTestId('theme-preset-jade').click();

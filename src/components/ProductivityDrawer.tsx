@@ -19,7 +19,7 @@ import {
   PRODUCTIVITY_TAB_KEY,
   type ProductivityTab,
 } from './productivityNavigation';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 
 const TABS: { id: ProductivityTab; name: string }[] = [
   { id: 'todo', name: '待办' },
@@ -466,7 +466,8 @@ export function ProductivityDrawer() {
   return (
     <div
       data-testid="productivity-backdrop"
-      className="fixed inset-0 z-[999] flex justify-end bg-black/20 backdrop-blur-sm"
+      style={{ zIndex: Z_INDEX.drawer }}
+      className="fixed inset-0 flex justify-end bg-black/20 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) setProductivityOpen(false);
       }}

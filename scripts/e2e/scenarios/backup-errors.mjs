@@ -133,7 +133,7 @@ export default async function backupErrors(t) {
   });
   await t.reload();
 
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByTestId('settings-panel-data').waitFor({ state: 'visible' });
@@ -345,7 +345,7 @@ export default async function backupErrors(t) {
   await messageEl.waitFor({ state: 'visible' });
   const emptyPasteError = (await messageEl.innerText()).trim();
   t.assert(
-    emptyPasteError === '请先粘贴配置 JSON 内容',
+    emptyPasteError === '请先粘贴配置文本内容',
     `空内容解析提示错误，实际: ${emptyPasteError}`,
   );
 

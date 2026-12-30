@@ -129,6 +129,31 @@ afterEach(() => {
 });
 
 describe('DataTab', () => {
+  it('uses plain Chinese labels and explicit aria-labels on backup and quick transfer controls', async () => {
+    render(<DataTab />);
+
+    expect(await screen.findByText('上次备份：尚未备份')).toBeTruthy();
+
+    const exportBtn = screen.getByRole('button', { name: '导出备份' });
+    const importBtn = screen.getByRole('button', { name: '导入备份' });
+    const copyBtn = screen.getByTestId('backup-copy-json');
+    const pasteBtn = screen.getByTestId('backup-paste-json-toggle');
+
+    expect(exportBtn.getAttribute('aria-label')).toBe('导出备份');
+    expect(importBtn.getAttribute('aria-label')).toBe('导入备份');
+    expect(copyBtn.getAttribute('aria-label')).toBe('复制配置文本');
+    expect(copyBtn.textContent).toContain('复制配置文本');
+    expect(pasteBtn.getAttribute('aria-label')).toBe('粘贴配置文本');
+    expect(pasteBtn.textContent).toContain('粘贴配置文本');
+    expect(screen.queryByText(/配置 JSON/)).toBeNull();
+
+    fireEvent.click(pasteBtn);
+    const textarea = screen.getByTestId('backup-paste-input');
+    expect(textarea.getAttribute('aria-label')).toBe('配置文本');
+    expect(textarea.getAttribute('placeholder')).toBe('粘贴配置文本…');
+    expect(screen.getByText('配置文本')).toBeTruthy();
+  });
+
   it('shows initial backup freshness and updates immediately after copying config JSON', async () => {
     render(<DataTab />);
 
@@ -138,8 +163,8 @@ describe('DataTab', () => {
 
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('backup-freshness-row').textContent).toContain('刚刚');
     });
-    expect(screen.getByTestId('backup-freshness-row').textContent).toContain('刚刚');
 
     const copiedPayload = JSON.parse(writeTextMock.mock.calls[0][0] as unknown as string) as BackupFile;
     expect(copiedPayload.wallpaperLibrary.local).toEqual([]);

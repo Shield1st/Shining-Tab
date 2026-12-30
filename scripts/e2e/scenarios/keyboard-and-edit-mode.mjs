@@ -140,8 +140,8 @@ export default async function keyboardAndEditMode(t) {
   await dialog.waitFor({ state: 'hidden' });
 
   // In edit mode: pressing `/` must NOT focus search input
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   await t.page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
@@ -150,8 +150,8 @@ export default async function keyboardAndEditMode(t) {
     () => document.activeElement?.hasAttribute('data-search-input') ?? false,
   );
   t.assert(!focusedInEdit, '编辑模式下按 / 不应聚焦搜索框');
-  await t.page.locator('button[title="Done"]').click();
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').click();
+  await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
 
   // =========================================================================
   // 2. SearchWidget: ArrowUp wrap, Escape closing EngineMenu, IME isComposing
@@ -177,14 +177,21 @@ export default async function keyboardAndEditMode(t) {
   await t.page.getByTestId('search-engine-button').click();
   const engineMenu = t.page.getByTestId('search-engine-menu');
   await engineMenu.waitFor({ state: 'visible' });
-  // Focus search input while EngineMenu stays open (inside rootRef), then press Escape
-  await searchInput.click();
-  t.assert(await engineMenu.isVisible(), '点击搜索框内部时引擎菜单应保持打开');
-  await searchInput.press('Escape');
+  await t.page.keyboard.press('Escape');
   await engineMenu.waitFor({ state: 'hidden' });
   t.assert(
     (await searchInput.inputValue()) === 'reflex',
     `Escape 关闭 EngineMenu 不应清空查询，实际: ${await searchInput.inputValue()}`,
+  );
+
+  // Clicking search input while EngineMenu is open closes EngineMenu immediately without clearing query
+  await t.page.getByTestId('search-engine-button').click();
+  await engineMenu.waitFor({ state: 'visible' });
+  await searchInput.click();
+  await engineMenu.waitFor({ state: 'hidden' });
+  t.assert(
+    (await searchInput.inputValue()) === 'reflex',
+    `点击搜索框关闭 EngineMenu 不应清空查询，实际: ${await searchInput.inputValue()}`,
   );
 
   // IME isComposing: Enter must NOT submit while composing
@@ -233,13 +240,13 @@ export default async function keyboardAndEditMode(t) {
   await t.page.waitForTimeout(200);
   await t.page.mouse.up();
   await t.page.waitForTimeout(100);
-  t.assert((await t.page.locator('button[title="Done"]').count()) === 0, '短按组件不应进入编辑模式');
+  t.assert((await t.page.locator('button[title="完成"]').count()) === 0, '短按组件不应进入编辑模式');
 
   // Long press (900ms > 800ms) enters edit mode
   await t.page.mouse.down();
   await t.page.waitForTimeout(900);
   await t.page.mouse.up();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   await t.shot('02-long-press-edit-mode');
 
   // =========================================================================
@@ -285,8 +292,8 @@ export default async function keyboardAndEditMode(t) {
   // Return to page 1, enter edit mode, unpin clock-pin
   await pageDots.nth(0).click();
   await pageIndicator.getByText('1 / 2').waitFor({ state: 'visible' });
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   const clockPin = t.page.locator('[data-widget-id="clock-pin"]');
   await clockPin.locator('button[title="取消固定"]').click();

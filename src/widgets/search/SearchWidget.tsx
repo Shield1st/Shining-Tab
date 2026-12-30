@@ -34,6 +34,7 @@ export function SearchWidget() {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const engineButtonRef = useRef<HTMLButtonElement>(null);
+  const engineMenuRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
 
   const idPrefix = useId();
@@ -58,9 +59,19 @@ export function SearchWidget() {
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setEngineMenuOpen(false);
-      setFocused(false);
+      const target = event.target as Node | null;
+      if (!target) return;
+
+      const insideEngineTriggerOrMenu =
+        Boolean(engineButtonRef.current?.contains(target)) ||
+        Boolean(engineMenuRef.current?.contains(target));
+      if (!insideEngineTriggerOrMenu) {
+        setEngineMenuOpen(false);
+      }
+
+      if (!rootRef.current?.contains(target)) {
+        setFocused(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
@@ -200,6 +211,7 @@ export function SearchWidget() {
               {engineMenuOpen && (
                 <EngineMenu
                   id={engineMenuId}
+                  menuRef={engineMenuRef}
                   onSelect={(engine: SearchEngineId) => {
                     setGeneralConfig({ searchEngine: engine });
                     setEngineMenuOpen(false);
@@ -258,6 +270,7 @@ export function SearchWidget() {
                 setSuggestionsDismissed(false);
               }}
               onFocus={() => {
+                setEngineMenuOpen(false);
                 setFocused(true);
                 setSuggestionsDismissed(false);
               }}

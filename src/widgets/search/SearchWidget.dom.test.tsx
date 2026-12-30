@@ -285,4 +285,44 @@ describe('SearchWidget and EngineMenu', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(openSpy).not.toHaveBeenCalled();
   });
+
+  it('closes EngineMenu immediately when clicking or focusing the search input and allows suggestions to render', async () => {
+    render(<SearchWidget />);
+    const trigger = screen.getByTestId('search-engine-button');
+    const input = screen.getByRole('combobox', { name: '搜索' }) as HTMLInputElement;
+
+    // Open EngineMenu
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('search-engine-menu')).toBeTruthy();
+
+    // Clicking the search input (mousedown + focus) closes EngineMenu immediately
+    fireEvent.mouseDown(input);
+    expect(screen.queryByTestId('search-engine-menu')).toBeNull();
+
+    // Reopen EngineMenu and test programmatic focus on input (without mousedown)
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('search-engine-menu')).toBeTruthy();
+
+    fireEvent.focus(input);
+    expect(screen.queryByTestId('search-engine-menu')).toBeNull();
+
+    // Typing after focusing input renders search suggestions normally
+    fireEvent.change(input, { target: { value: '天气' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(screen.getByTestId('search-suggestions')).toBeTruthy();
+  });
+
+  it('dismisses EngineMenu via window-level Escape through overlayGuard', () => {
+    render(<SearchWidget />);
+    const trigger = screen.getByTestId('search-engine-button');
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('search-engine-menu')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('search-engine-menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
 });

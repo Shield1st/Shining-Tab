@@ -93,8 +93,8 @@ export default async function shortcutFolderControls(t) {
   // -------------------------------------------------------------------------
   // 1. Edit Mode: desktop shortcut Edit button + 1x1 non-overlap check
   // -------------------------------------------------------------------------
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   const desktopTile = t.page.locator('[data-widget-id="sc-desktop"]');
   const editBtn = desktopTile.getByTestId('widget-edit');
@@ -184,8 +184,8 @@ export default async function shortcutFolderControls(t) {
   // Close folder and exit Edit Mode
   await folderPanel.locator('button[title="关闭文件夹"]').click();
   await folderPanel.waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="Done"]').click();
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').click();
+  await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
 
   // -------------------------------------------------------------------------
   // 3. Folder context menu 重命名 & click-to-rename header outside Edit Mode
@@ -239,7 +239,7 @@ export default async function shortcutFolderControls(t) {
   // -------------------------------------------------------------------------
   // 4. AddWidgetMenu 新建文件夹 + in-folder + 添加快捷方式 + monogram preview
   // -------------------------------------------------------------------------
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.getByRole('button', { name: '添加', exact: true }).click();
   const addMenu = t.page.getByTestId('add-widget-menu');
   await addMenu.waitFor({ state: 'visible' });

@@ -83,7 +83,7 @@ describe('ProductivityDrawer', () => {
     expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
 
     // Opening Settings closes ProductivityDrawer
-    fireEvent.click(screen.getByTitle('Settings'));
+    fireEvent.click(screen.getByTitle('设置'));
     expect(await screen.findByTestId('settings-drawer')).toBeTruthy();
     expect(screen.queryByTestId('productivity-drawer')).toBeNull();
 

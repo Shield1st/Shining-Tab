@@ -70,4 +70,19 @@ describe('WallpaperThumb', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:thumb-2');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:thumb-3');
   });
+
+  it('keeps placeholder state without unhandled rejection when getThumbs rejects', async () => {
+    engineMock.getThumbs.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+
+    const { WallpaperThumb } = await import('./WallpaperThumb');
+    render(<WallpaperThumb id="bing:broken" alt="thumb-broken" />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(engineMock.getThumbs).toHaveBeenCalledWith(['bing:broken']);
+    expect(screen.getByRole('img', { name: 'thumb-broken' }).style.backgroundImage).toBe('');
+  });
 });

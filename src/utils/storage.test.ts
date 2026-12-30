@@ -239,4 +239,40 @@ describe('debounced persist storage', () => {
     unsubscribe();
     expect(chromeMock.storage.onChanged.removeListener).toHaveBeenCalledTimes(1);
   });
+
+  it('logs a warning and returns null when localStorage.getItem throws', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const readError = new DOMException('Access denied', 'SecurityError');
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+      throw readError;
+    });
+
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith('[storage] read failed', readError);
+
+    getItemSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('logs a warning and returns null when chrome.storage.local.get rejects', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const readError = new Error('chrome storage read error');
+    const chromeMock = {
+      storage: {
+        local: {
+          get: vi.fn(async () => {
+            throw readError;
+          }),
+          set: vi.fn(async () => undefined),
+          remove: vi.fn(async () => undefined),
+        },
+      },
+    };
+    vi.stubGlobal('chrome', chromeMock);
+
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith('[storage] read failed', readError);
+
+    warnSpy.mockRestore();
+  });
 });

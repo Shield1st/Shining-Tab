@@ -308,12 +308,16 @@ const readPersistedLayoutEnvelope = async (
   let stateSource = fallback.state;
   let version = fallback.version;
   if (raw) {
-    const parsed: unknown = JSON.parse(raw);
-    if (isRecord(parsed) && isRecord(parsed.state)) {
-      stateSource = parsed.state;
-      if (isValidLayoutVersion(parsed.version)) {
-        version = parsed.version;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (isRecord(parsed) && isRecord(parsed.state)) {
+        stateSource = parsed.state;
+        if (isValidLayoutVersion(parsed.version)) {
+          version = parsed.version;
+        }
       }
+    } catch (error) {
+      console.warn('[backup] failed to parse persisted layout storage, using fallback', error);
     }
   }
   const state = { ...stateSource };
@@ -843,7 +847,11 @@ export const restoreBackup = async (
         ? backup.wallpaperLibrary
         : buildV1WallpaperBackup(backup.localWallpaper);
     await wallpaperEngine.importFromBackup(wallpaperLibrary, { replace: true });
-    await deleteImage(LOCAL_WALLPAPER_KEY);
+    try {
+      await deleteImage(LOCAL_WALLPAPER_KEY);
+    } catch (error) {
+      console.warn('[backup] failed to clear legacy local wallpaper', error);
+    }
   } else {
     await wallpaperEngine.importFromBackup({ local: [], favorites: [] }, { replace: false });
   }

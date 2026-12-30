@@ -64,4 +64,28 @@ describe('useWallpaperLibrary', () => {
     expect(result.current.recent).toEqual(snapshot.recent);
     expect(result.current.stats).toEqual(snapshot.stats);
   });
+
+  it('keeps empty state and logs warning without unhandled rejection when getLibrarySnapshot fails', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const dbError = new Error('IndexedDB read failed');
+    engineMock.getLibrarySnapshot.mockRejectedValueOnce(dbError);
+
+    const { useWallpaperLibrary } = await import('./useWallpaperLibrary');
+    const { result } = renderHook(() => useWallpaperLibrary());
+
+    await act(async () => {
+      vi.advanceTimersByTime(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[useWallpaperLibrary] failed to refresh wallpaper library',
+      dbError,
+    );
+    expect(result.current.locals).toEqual([]);
+    expect(result.current.favorites).toEqual([]);
+    expect(result.current.recent).toEqual([]);
+    expect(result.current.stats).toEqual({ count: 0, bytes: 0, failures: {} });
+  });
 });

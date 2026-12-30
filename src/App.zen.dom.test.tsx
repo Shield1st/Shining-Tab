@@ -155,15 +155,15 @@ describe('App Zen mode UI branch', () => {
     // Initial non-Zen state
     const enterTrigger = screen.getByTestId('zen-mode-trigger');
     expect(enterTrigger.getAttribute('aria-pressed')).toBe('false');
-    expect(enterTrigger.getAttribute('title')).toBe('纯净壁纸');
+    expect(enterTrigger.getAttribute('title')).toMatch(/^纯净壁纸 \((Alt\+Z|⌥Z)\)$/);
     expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     const editTrigger = screen.getByTestId('edit-layout-trigger');
     const settingsTrigger = screen.getByTestId('settings-trigger');
     expect(editTrigger.getAttribute('title')).toBe('编辑布局');
     expect(editTrigger.getAttribute('aria-label')).toBe('编辑布局');
-    expect(settingsTrigger.getAttribute('title')).toBe('设置');
-    expect(settingsTrigger.getAttribute('aria-label')).toBe('设置');
+    expect(settingsTrigger.getAttribute('title')).toMatch(/^设置 \((Ctrl\+,|⌘,)\)$/);
+    expect(settingsTrigger.getAttribute('aria-label')).toMatch(/^设置 \((Ctrl\+,|⌘,)\)$/);
     const initialPill = screen.getByTestId('pomodoro-toolbar-pill');
     expect(initialPill).toBeTruthy();
     expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('专注完成今日目标');
@@ -182,8 +182,8 @@ describe('App Zen mode UI branch', () => {
 
     const exitTrigger = screen.getByTestId('zen-mode-trigger');
     expect(exitTrigger.getAttribute('aria-pressed')).toBe('true');
-    expect(exitTrigger.getAttribute('title')).toBe('退出纯净壁纸（按 Esc）');
-    expect(exitTrigger.getAttribute('aria-label')).toBe('退出纯净壁纸');
+    expect(exitTrigger.getAttribute('title')).toMatch(/^退出纯净壁纸 \((Alt\+Z|⌥Z)\)$/);
+    expect(exitTrigger.getAttribute('aria-label')).toMatch(/^退出纯净壁纸 \((Alt\+Z|⌥Z)\)$/);
     // Entry reveal keeps exit button visible initially
     expect(exitTrigger.className).toContain('opacity-100');
     expect(exitTrigger.className).toContain('hover:opacity-100');
@@ -237,7 +237,7 @@ describe('App Zen mode UI branch', () => {
     expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     expect(screen.getByTitle('编辑布局')).toBeTruthy();
-    expect(screen.getByTitle('设置')).toBeTruthy();
+    expect(screen.getByTestId('settings-trigger')).toBeTruthy();
     expect(screen.getByTestId('pomodoro-toolbar-pill')).toBeTruthy();
     expect(screen.getByTestId('focus-glance-bar')).toBeTruthy();
     expect(screen.queryByTestId('zen-hero-clock')).toBeNull();

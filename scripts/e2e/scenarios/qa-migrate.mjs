@@ -32,7 +32,7 @@ export default async function qaMigrate(t) {
     };
     await t.seedStorage({ [KEY]: JSON.stringify({ state: v3, version: 3 }) });
     await t.reload();
-    await t.page.waitForSelector('button[title="设置"]');
+    await t.page.waitForSelector('[data-testid="settings-trigger"]');
     await t.page.waitForTimeout(400);
     const stored = await t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]), KEY);
     const wallpaper = stored.state.wallpaper;
@@ -86,7 +86,7 @@ export default async function qaMigrate(t) {
     }),
   });
   await t.reload();
-  await t.page.waitForSelector('button[title="设置"]');
+  await t.page.waitForSelector('[data-testid="settings-trigger"]');
   await t.page.waitForTimeout(500);
   const fixed = await t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]).state.pages, KEY);
   t.log('REPAIRED PAGES', JSON.stringify(fixed));

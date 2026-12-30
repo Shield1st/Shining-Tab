@@ -50,12 +50,12 @@ export default async function qaMisc(t) {
   await t.page.getByText('杂项壁纸 A · Bing', { exact: true }).waitFor({ timeout: 30_000 });
 
   // 设置分栏记忆
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const remembered = await t.page.getByTestId('settings-panel-widgets').isVisible();
   const activeTab = await t.page.getByRole('tab', { selected: true }).innerText();
@@ -94,7 +94,7 @@ export default async function qaMisc(t) {
   // 固定后从最近显示点 A：固定跟随
   await t.page.getByTestId('wallpaper-lock').click();
   await t.page.getByText('已固定这张壁纸，不会自动更换', { exact: true }).waitFor({ timeout: 10_000 });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.waitForFunction(() => document.querySelectorAll('[data-testid="recent-item"]').length >= 2, undefined, { timeout: 15_000 });

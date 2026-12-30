@@ -138,7 +138,7 @@ async function assertCompactViewportGeometry(t, viewport, tag) {
   const zenBtn = t.page.getByTestId('zen-mode-trigger');
   const prodBtn = t.page.getByTestId('productivity-trigger');
   const editBtn = t.page.locator('button[title="编辑布局"]');
-  const settingsBtn = t.page.locator('button[title="设置"]');
+  const settingsBtn = t.page.locator('[data-testid="settings-trigger"]');
 
   await focusBar.waitFor({ state: 'visible' });
   await pomodoroPill.waitFor({ state: 'visible' });
@@ -349,7 +349,7 @@ export default async function overlayResponsiveAndTheme(t) {
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
 
   // Select custom rose accent (#f43f5e -> rgb(244, 63, 94)) and 8px glass blur in AppearanceTab
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-appearance').click();
   await t.page.getByTestId('settings-panel-appearance').waitFor({ state: 'visible' });
@@ -486,7 +486,7 @@ export default async function overlayResponsiveAndTheme(t) {
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
 
   // 2c. DataTab computed styles on midnight + rose
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByTestId('bookmarks-import-button').waitFor({ state: 'visible' });

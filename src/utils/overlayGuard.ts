@@ -9,6 +9,8 @@ export type OverlayLayer =
   | 'workspace-meta-popover'
   | 'widget-appearance-popover'
   | 'search-engine-menu'
+  | 'search-suggestions'
+  | 'wallpaper-controls-menu'
   | 'shortcut-help-modal'
   | 'delete-page-dialog'
   | 'add-shortcut-modal'
@@ -24,6 +26,8 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'workspace-meta-popover': 65,
   'widget-appearance-popover': 60,
   'search-engine-menu': 60,
+  'search-suggestions': 60,
+  'wallpaper-controls-menu': 60,
   'shortcut-help-modal': 55,
   'delete-page-dialog': 50,
   'add-shortcut-modal': 40,
@@ -66,6 +70,8 @@ export const OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {
   'shortcut-help-modal': Z_INDEX.shortcutHelpModal,
   'widget-appearance-popover': Z_INDEX.popover,
   'search-engine-menu': Z_INDEX.popover,
+  'search-suggestions': Z_INDEX.popover,
+  'wallpaper-controls-menu': Z_INDEX.popover,
   'workspace-meta-popover': Z_INDEX.workspaceMetaPopover,
   'add-widget-menu': Z_INDEX.addWidgetMenu,
   'context-menu': Z_INDEX.contextMenu,

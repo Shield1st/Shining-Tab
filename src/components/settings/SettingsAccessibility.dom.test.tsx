@@ -355,8 +355,9 @@ describe('Settings drawer focus management and ARIA primitives', () => {
       </div>,
     );
 
-    const customSearchInput = screen.getByLabelText('自定义搜索 URL') as HTMLInputElement;
-    expect(customSearchInput.id).toBe('custom-search-url');
+    fireEvent.click(screen.getByTestId('custom-engine-add-button'));
+    const customEngineTemplateInput = screen.getByLabelText('搜索链接模板') as HTMLInputElement;
+    expect(customEngineTemplateInput.id).toBe('custom-engine-template');
 
     const weatherCityInput = screen.getByLabelText(/当前：/) as HTMLInputElement;
     expect(weatherCityInput.id).toBe('weather-city-input');

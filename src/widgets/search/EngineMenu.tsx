@@ -1,9 +1,17 @@
-import { Check } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { Check, Settings2 } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
-  SEARCH_ENGINE_OPTIONS,
+  BUILTIN_SEARCH_ENGINE_OPTIONS,
   isValidCustomSearchTemplate,
+  type BuiltinSearchEngineId,
   type SearchEngineId,
 } from '../../utils/searchEngine';
 import { openSettingsTab } from '../../components/settings/navigation';
@@ -14,26 +22,103 @@ import {
 } from '../../utils/overlayGuard';
 import { SearchEngineIcon } from './engineIcons';
 
+export interface EngineSelection {
+  searchEngine: SearchEngineId;
+  activeCustomEngineId: string | null;
+}
+
 interface EngineMenuProps {
   id?: string;
   menuRef?: RefObject<HTMLDivElement | null>;
-  onSelect: (engine: SearchEngineId) => void;
+  onSelect: (selection: EngineSelection) => void;
   onClose: (restoreFocus?: boolean) => void;
 }
+
+type EngineMenuItem =
+  | {
+      kind: 'builtin';
+      key: string;
+      engine: BuiltinSearchEngineId;
+      label: string;
+      testId: string;
+    }
+  | {
+      kind: 'custom';
+      key: string;
+      customEngineId: string;
+      label: string;
+      keyword: string;
+      testId: string;
+    }
+  | {
+      kind: 'manage';
+      key: 'manage';
+      label: string;
+      testId: string;
+    };
 
 /** DESIGN §10.5 engine dropdown, positioned by the caller. */
 export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) {
   const general = useLayoutStore((state) => state.general);
-  const customReady = isValidCustomSearchTemplate(general.customSearchTemplate);
 
   useOverlayEscape('search-engine-menu', true, () => {
     onClose(true);
   });
 
-  const initialIndex = Math.max(
-    0,
-    SEARCH_ENGINE_OPTIONS.findIndex((option) => option.id === general.searchEngine),
+  const validCustomEngines = useMemo(
+    () =>
+      (general.customSearchEngines ?? []).filter((engine) =>
+        isValidCustomSearchTemplate(engine.template),
+      ),
+    [general.customSearchEngines],
   );
+
+  const menuItems = useMemo<EngineMenuItem[]>(() => {
+    const items: EngineMenuItem[] = BUILTIN_SEARCH_ENGINE_OPTIONS.map((option) => ({
+      kind: 'builtin',
+      key: option.id,
+      engine: option.id,
+      label: option.label,
+      testId: `search-engine-option-${option.id}`,
+    }));
+
+    for (const customEngine of validCustomEngines) {
+      items.push({
+        kind: 'custom',
+        key: `custom:${customEngine.id}`,
+        customEngineId: customEngine.id,
+        label: customEngine.name,
+        keyword: customEngine.keyword,
+        testId: `search-engine-option-custom-${customEngine.id}`,
+      });
+    }
+
+    items.push({
+      kind: 'manage',
+      key: 'manage',
+      label: '管理引擎',
+      testId: 'search-engine-manage',
+    });
+
+    return items;
+  }, [validCustomEngines]);
+
+  const initialIndex = useMemo(() => {
+    const found = menuItems.findIndex((item) => {
+      if (item.kind === 'builtin') {
+        return general.searchEngine === item.engine;
+      }
+      if (item.kind === 'custom') {
+        return (
+          general.searchEngine === 'custom' &&
+          general.activeCustomEngineId === item.customEngineId
+        );
+      }
+      return false;
+    });
+    return Math.max(0, found);
+  }, [menuItems, general.searchEngine, general.activeCustomEngineId]);
+
   const [focusedIndex, setFocusedIndex] = useState(initialIndex);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -46,18 +131,21 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
     itemRefs.current[nextIndex]?.focus();
   };
 
-  const activateOption = (optionId: SearchEngineId) => {
-    const needsSettings = optionId === 'custom' && !customReady;
-    if (needsSettings) {
+  const activateItem = (item: EngineMenuItem) => {
+    if (item.kind === 'manage') {
       onClose(false);
       openSettingsTab('search');
       return;
     }
-    onSelect(optionId);
+    if (item.kind === 'custom') {
+      onSelect({ searchEngine: 'custom', activeCustomEngineId: item.customEngineId });
+      return;
+    }
+    onSelect({ searchEngine: item.engine, activeCustomEngineId: null });
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const count = SEARCH_ENGINE_OPTIONS.length;
+    const count = menuItems.length;
     if (count === 0) return;
 
     switch (event.key) {
@@ -80,7 +168,7 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
       case 'Enter':
       case ' ':
         event.preventDefault();
-        activateOption(SEARCH_ENGINE_OPTIONS[focusedIndex].id);
+        activateItem(menuItems[focusedIndex]);
         return;
       case 'Escape':
         event.preventDefault();
@@ -92,6 +180,9 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
         return;
     }
   };
+
+  const firstCustomIndex = BUILTIN_SEARCH_ENGINE_OPTIONS.length;
+  const manageIndex = menuItems.length - 1;
 
   return (
     <div
@@ -105,33 +196,80 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
       style={{ zIndex: Z_INDEX.popover }}
       className="absolute left-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
     >
-      {SEARCH_ENGINE_OPTIONS.map((option, index) => {
-        const needsSettings = option.id === 'custom' && !customReady;
-        const isSelected = !needsSettings && general.searchEngine === option.id;
+      {menuItems.map((item, index) => {
+        const showCustomDivider = validCustomEngines.length > 0 && index === firstCustomIndex;
+        const showManageDivider = index === manageIndex;
+
+        if (item.kind === 'manage') {
+          return (
+            <div key={item.key}>
+              {showManageDivider && (
+                <div
+                  role="separator"
+                  className="my-1 border-t border-black/[0.06] dark:border-white/10"
+                />
+              )}
+              <button
+                ref={(element) => {
+                  itemRefs.current[index] = element;
+                }}
+                type="button"
+                role="menuitem"
+                tabIndex={index === focusedIndex ? 0 : -1}
+                data-testid={item.testId}
+                onFocus={() => setFocusedIndex(index)}
+                onMouseEnter={() => setFocusedIndex(index)}
+                onClick={() => activateItem(item)}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm text-zinc-600 outline-none transition-colors hover:bg-black/5 hover:text-zinc-900 focus:bg-black/[0.08] focus:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white dark:focus:bg-white/15 dark:focus:text-white"
+              >
+                <Settings2 size={16} className="shrink-0 opacity-80" aria-hidden="true" />
+                <span className="flex-1 truncate">{item.label}</span>
+              </button>
+            </div>
+          );
+        }
+
+        const isSelected =
+          item.kind === 'builtin'
+            ? general.searchEngine === item.engine
+            : general.searchEngine === 'custom' &&
+              general.activeCustomEngineId === item.customEngineId;
+
         return (
-          <button
-            key={option.id}
-            ref={(element) => {
-              itemRefs.current[index] = element;
-            }}
-            type="button"
-            role="menuitemradio"
-            aria-checked={isSelected}
-            tabIndex={index === focusedIndex ? 0 : -1}
-            data-testid={`search-engine-option-${option.id}`}
-            onFocus={() => setFocusedIndex(index)}
-            onMouseEnter={() => setFocusedIndex(index)}
-            onClick={() => activateOption(option.id)}
-            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm text-zinc-800 outline-none transition-colors hover:bg-black/5 focus:bg-black/[0.08] dark:text-zinc-100 dark:hover:bg-white/10 dark:focus:bg-white/15"
-          >
-            <SearchEngineIcon engine={option.id} size={18} />
-            <span className="flex-1">{option.label}</span>
-            {needsSettings ? (
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">去设置</span>
-            ) : isSelected ? (
-              <Check size={15} />
-            ) : null}
-          </button>
+          <div key={item.key}>
+            {showCustomDivider && (
+              <div
+                role="separator"
+                className="my-1 border-t border-black/[0.06] dark:border-white/10"
+              />
+            )}
+            <button
+              ref={(element) => {
+                itemRefs.current[index] = element;
+              }}
+              type="button"
+              role="menuitemradio"
+              aria-checked={isSelected}
+              tabIndex={index === focusedIndex ? 0 : -1}
+              data-testid={item.testId}
+              onFocus={() => setFocusedIndex(index)}
+              onMouseEnter={() => setFocusedIndex(index)}
+              onClick={() => activateItem(item)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm text-zinc-800 outline-none transition-colors hover:bg-black/5 focus:bg-black/[0.08] dark:text-zinc-100 dark:hover:bg-white/10 dark:focus:bg-white/15"
+            >
+              <SearchEngineIcon
+                engine={item.kind === 'builtin' ? item.engine : 'custom'}
+                size={18}
+              />
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.kind === 'custom' && !isSelected && (
+                <span className="shrink-0 font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+                  !{item.keyword}
+                </span>
+              )}
+              {isSelected ? <Check size={15} className="shrink-0" /> : null}
+            </button>
+          </div>
         );
       })}
     </div>

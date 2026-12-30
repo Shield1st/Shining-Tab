@@ -2,13 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
+  BUILTIN_SEARCH_ENGINE_OPTIONS,
   BUILTIN_SEARCH_PREFIXES,
-  SEARCH_ENGINE_OPTIONS,
+  POPULAR_CUSTOM_SEARCH_PRESETS,
   isValidCustomSearchTemplate,
   isValidSearchKeyword,
   normalizeSearchKeyword,
+  type BuiltinSearchEngineId,
   type CustomSearchEngine,
-  type SearchEngineId,
+  type CustomSearchEnginePreset,
 } from '../../utils/searchEngine';
 import { ChipGroup, type ChipOption } from './ui/ChipGroup';
 import { HintText } from './ui/HintText';
@@ -26,14 +28,18 @@ const OPEN_OPTIONS: readonly SegmentedOption<'new' | 'current'>[] = [
   { id: 'current', name: '当前页' },
 ];
 
-const ENGINE_OPTIONS: readonly ChipOption<SearchEngineId>[] = SEARCH_ENGINE_OPTIONS.map((option) => ({
-  id: option.id,
-  name: option.label,
-}));
+const BUILTIN_ENGINE_CHIPS: readonly ChipOption<string>[] = BUILTIN_SEARCH_ENGINE_OPTIONS.map(
+  (option) => ({
+    id: option.id,
+    name: option.label,
+  }),
+);
 
 const BUILTIN_PREFIX_SUMMARY = BUILTIN_SEARCH_PREFIXES.map(
-  (item) => `${item.keyword} (${item.label})`,
+  (item) => `!${item.keyword} (${item.label})`,
 ).join('、');
+
+const CUSTOM_CHIP_PREFIX = 'custom:';
 
 function createCustomEngineId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -49,8 +55,22 @@ export function SearchTab() {
   const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
 
   const customEngines = general.customSearchEngines ?? [];
-  const customTemplateValid = isValidCustomSearchTemplate(general.customSearchTemplate);
-  const customTemplateEmpty = !general.customSearchTemplate.trim();
+  const defaultEngineOptions: readonly ChipOption<string>[] = [
+    ...BUILTIN_ENGINE_CHIPS,
+    ...customEngines.map((engine) => ({
+      id: `${CUSTOM_CHIP_PREFIX}${engine.id}`,
+      name: engine.name,
+    })),
+  ];
+
+  const activeDefaultEngineValue =
+    general.searchEngine === 'custom' &&
+    general.activeCustomEngineId &&
+    customEngines.some((engine) => engine.id === general.activeCustomEngineId)
+      ? `${CUSTOM_CHIP_PREFIX}${general.activeCustomEngineId}`
+      : general.searchEngine === 'custom'
+        ? 'google'
+        : general.searchEngine;
 
   const [formMode, setFormMode] = useState<'add' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -84,6 +104,29 @@ export function SearchTab() {
     setKeywordInput('');
     setTemplateInput('');
     setFormError(null);
+  };
+
+  const applyPreset = (preset: CustomSearchEnginePreset) => {
+    setNameInput(preset.name);
+    setKeywordInput(preset.keyword);
+    setTemplateInput(preset.template);
+    setFormError(null);
+  };
+
+  const handleSelectDefaultEngine = (value: string) => {
+    if (value.startsWith(CUSTOM_CHIP_PREFIX)) {
+      const customId = value.slice(CUSTOM_CHIP_PREFIX.length);
+      setGeneralConfig({
+        searchEngine: 'custom',
+        activeCustomEngineId: customId,
+      });
+      return;
+    }
+
+    setGeneralConfig({
+      searchEngine: value as BuiltinSearchEngineId,
+      activeCustomEngineId: null,
+    });
   };
 
   const handleSaveEngine = (event: FormEvent) => {
@@ -142,8 +185,12 @@ export function SearchTab() {
   };
 
   const handleDeleteEngine = (id: string) => {
+    const nextEngines = customEngines.filter((engine) => engine.id !== id);
+    const deletingActive =
+      general.searchEngine === 'custom' && general.activeCustomEngineId === id;
     setGeneralConfig({
-      customSearchEngines: customEngines.filter((engine) => engine.id !== id),
+      customSearchEngines: nextEngines,
+      ...(deletingActive ? { searchEngine: 'google', activeCustomEngineId: null } : {}),
     });
     if (editingId === id) {
       closeForm();
@@ -178,36 +225,13 @@ export function SearchTab() {
 
         <SettingsBlock label="默认搜索引擎">
           <ChipGroup
-            value={general.searchEngine}
-            options={ENGINE_OPTIONS}
-            onChange={(value) => setGeneralConfig({ searchEngine: value })}
+            value={activeDefaultEngineValue}
+            options={defaultEngineOptions}
+            onChange={handleSelectDefaultEngine}
             testIdPrefix="search-engine-chip"
             ariaLabel="默认搜索引擎"
           />
         </SettingsBlock>
-
-        {general.searchEngine === 'custom' && (
-          <SettingsBlock
-            label="自定义搜索 URL"
-            htmlFor="custom-search-url"
-            hintTone={customTemplateValid || customTemplateEmpty ? 'muted' : 'warning'}
-            hint={
-              <span>
-                使用 <code>%s</code> 作为关键词占位符，例如{' '}
-                <code>https://www.google.com/search?q=%s</code>
-              </span>
-            }
-          >
-            <input
-              id="custom-search-url"
-              type="text"
-              value={general.customSearchTemplate}
-              onChange={(event) => setGeneralConfig({ customSearchTemplate: event.target.value })}
-              placeholder="https://example.com/search?q=%s"
-              className={inputClass}
-            />
-          </SettingsBlock>
-        )}
       </SettingsSection>
 
       <SettingsSection title="自定义搜索引擎" testId="custom-search-engines-section">
@@ -227,8 +251,9 @@ export function SearchTab() {
         />
 
         <HintText testId="search-prefix-hint">
-          内置前缀：{BUILTIN_PREFIX_SUMMARY}。在搜索框或命令面板输入「前缀 + 空格 +
-          关键词」（支持加 !，如 !b 天气）即可临时切换，自定义前缀优先于内置前缀。
+          内置前缀：{BUILTIN_PREFIX_SUMMARY}。在搜索框或命令面板输入「!前缀 + 空格 +
+          关键词」（如 !b 天气），或在搜索框输入 !前缀 后按 Tab
+          即可临时切换，自定义前缀优先于内置前缀。
         </HintText>
 
         {customEngines.length > 0 && (
@@ -245,7 +270,7 @@ export function SearchTab() {
                       {engine.name}
                     </span>
                     <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
-                      {engine.keyword}
+                      !{engine.keyword}
                     </span>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
@@ -281,6 +306,38 @@ export function SearchTab() {
         {formMode !== null && (
           <SettingsCard testId="custom-engine-form">
             <form onSubmit={handleSaveEngine} className="flex flex-col gap-3">
+              {formMode === 'add' && (
+                <SettingsBlock label="常用预设">
+                  <div
+                    role="group"
+                    aria-label="常用预设"
+                    data-testid="custom-engine-presets"
+                    className="flex flex-wrap gap-2"
+                  >
+                    {POPULAR_CUSTOM_SEARCH_PRESETS.map((preset) => {
+                      const alreadyAdded = customEngines.some(
+                        (engine) => normalizeSearchKeyword(engine.keyword) === preset.keyword,
+                      );
+                      return (
+                        <button
+                          key={preset.keyword}
+                          type="button"
+                          data-testid={`custom-engine-preset-${preset.keyword}`}
+                          disabled={alreadyAdded}
+                          onClick={() => applyPreset(preset)}
+                          className="flex h-8 items-center gap-1.5 rounded-[10px] border border-zinc-200 bg-white px-3 text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-transparent dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:bg-white/10"
+                        >
+                          <span>{preset.name}</span>
+                          <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-400">
+                            !{preset.keyword}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsBlock>
+              )}
+
               <SettingsBlock label="引擎名称" htmlFor="custom-engine-name">
                 <input
                   id="custom-engine-name"

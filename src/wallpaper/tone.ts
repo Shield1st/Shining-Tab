@@ -32,9 +32,6 @@ export interface ResolvedTone {
 }
 
 export function resolveTone(input: ToneInput): ResolvedTone {
-  if (input.labelStyle === 'pill') {
-    return { tone: 'light', pill: true, isDark: true };
-  }
   if (input.labelStyle === 'light' || input.labelStyle === 'dark') {
     return { tone: input.labelStyle, pill: false, isDark: input.labelStyle === 'light' };
   }
@@ -46,5 +43,5 @@ export function resolveTone(input: ToneInput): ResolvedTone {
     const effectiveLuma = (input.lumaCenter ?? DEFAULT_LUMA_CENTER) * (1 - input.dim / 100);
     tone = effectiveLuma > AUTO_DARK_TEXT_LUMA ? 'dark' : 'light';
   }
-  return { tone, pill: false, isDark: tone === 'light' };
+  return { tone, pill: input.labelStyle === 'pill', isDark: tone === 'light' };
 }

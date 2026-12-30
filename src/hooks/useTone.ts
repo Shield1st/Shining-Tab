@@ -13,7 +13,8 @@ export function useTone() {
   const status = useWallpaperRuntime((state) => state.status);
 
   useEffect(() => {
-    if (!current && wallpaper.source !== 'color' && appearance.labelStyle === 'auto') {
+    const isAdaptive = appearance.labelStyle === 'auto' || appearance.labelStyle === 'pill';
+    if (!current && wallpaper.source !== 'color' && isAdaptive) {
       if (status === 'loading') return;
       if (status === 'idle' && document.documentElement.dataset.tone) return;
     }

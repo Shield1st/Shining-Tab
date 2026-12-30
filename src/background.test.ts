@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POMODORO_SETTINGS, DEFAULT_WALLPAPER_SETTINGS } from './store/migrations';
 import { POMODORO_ALARM_NAME } from './widgets/pomodoro/pomodoroTimer';
-import { LAYOUT_STORAGE_KEY } from './widgets/weather/weatherCache';
+import { LAYOUT_STORAGE_KEY } from './utils/storage';
 
 const refillMock = vi.fn();
 const engineConfigFromMock = vi.fn((settings: unknown) => ({ mockedFrom: settings }));

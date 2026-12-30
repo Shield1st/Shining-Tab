@@ -3,7 +3,6 @@ import { useShallow } from 'zustand/react/shallow'
 import { createPortal } from 'react-dom'
 import GridLayout, { type Layout } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
-import 'react-resizable/css/styles.css'
 import clsx from 'clsx'
 import {
   useLayoutStore,
@@ -412,7 +411,6 @@ export function GridWrapper() {
       className={clsx(
         'w-full min-h-screen pb-40',
         visible ? 'opacity-100' : 'opacity-0',
-        animationsEnabled && 'app-loaded',
       )}
     >
       <div className="mx-auto" style={gridStyle}>

@@ -15,6 +15,7 @@ import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelper
 import { Z_INDEX, markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
 import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
 import { openFolderShortcuts } from '../utils/folderBatchOpen'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 
 function getOriginMotion(originElement: HTMLElement | null) {
   if (!originElement || typeof window === 'undefined') {
@@ -356,6 +357,10 @@ export function ShortcutFolderPanel() {
     getVisibleLayout,
     editItem,
     isEditMode,
+    isAddShortcutOpen,
+    isCommandPaletteOpen,
+    isDeletePageDialogOpen,
+    isShortcutHelpOpen,
     general,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
@@ -394,6 +399,11 @@ export function ShortcutFolderPanel() {
 
   useOverlayEscape('shortcut-folder-panel', Boolean(openFolderId), () => {
     setOpenFolderId(null)
+  })
+
+  useDialogFocusTrap(panelRef, Boolean(folderItem), {
+    paused:
+      isAddShortcutOpen || isCommandPaletteOpen || isDeletePageDialogOpen || isShortcutHelpOpen,
   })
 
   useEffect(
@@ -678,7 +688,8 @@ export function ShortcutFolderPanel() {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label={folderTitle}
+              aria-labelledby="shortcut-folder-panel-title"
+              tabIndex={-1}
               data-folder-panel
               data-overlay-surface
               initial={{
@@ -703,7 +714,7 @@ export function ShortcutFolderPanel() {
                 filter: 'blur(8px)',
               }}
               transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
-              className="pointer-events-auto relative w-full max-w-[46rem]"
+              className="pointer-events-auto relative w-full max-w-[46rem] focus:outline-none"
             >
               <div className="absolute inset-x-14 -top-10 h-16 rounded-full bg-white/24 blur-3xl dark:bg-white/8" />
 
@@ -713,7 +724,19 @@ export function ShortcutFolderPanel() {
 
                 <div className="relative px-6 pb-7 pt-6 sm:px-8">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-                    <div className="flex items-center justify-start">
+                    <div className="order-3 flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setOpenFolderId(null)}
+                        className="rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                        title="关闭文件夹"
+                        aria-label="关闭文件夹"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+
+                    <div className="order-1 flex items-center justify-start">
                       {folderItems.length > 0 && (
                         <button
                           type="button"
@@ -733,19 +756,24 @@ export function ShortcutFolderPanel() {
                       )}
                     </div>
 
-                    <div className="flex min-w-0 justify-center text-center">
+                    <div className="order-2 flex min-w-0 justify-center text-center">
                       {showTitleInput ? (
-                        <input
-                          ref={titleInputRef}
-                          key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
-                          defaultValue={folderItem.data?.title ?? ''}
-                          onBlur={handleTitleBlur}
-                          onKeyDown={handleTitleKeyDown}
-                          className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
-                          placeholder="文件夹"
-                          aria-label="文件夹名称"
-                          data-testid="folder-title-input"
-                        />
+                        <>
+                          <span id="shortcut-folder-panel-title" className="sr-only">
+                            {folderTitle}
+                          </span>
+                          <input
+                            ref={titleInputRef}
+                            key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
+                            defaultValue={folderItem.data?.title ?? ''}
+                            onBlur={handleTitleBlur}
+                            onKeyDown={handleTitleKeyDown}
+                            className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
+                            placeholder="文件夹"
+                            aria-label="文件夹名称"
+                            data-testid="folder-title-input"
+                          />
+                        </>
                       ) : (
                         <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
                           <button
@@ -755,7 +783,9 @@ export function ShortcutFolderPanel() {
                             data-testid="folder-title-button"
                             className="group/title inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors hover:bg-white/35 focus:bg-white/45 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/15"
                           >
-                            <span className="truncate">{folderTitle}</span>
+                            <span id="shortcut-folder-panel-title" className="truncate">
+                              {folderTitle}
+                            </span>
                             <Edit2
                               size={14}
                               className="shrink-0 opacity-0 transition-opacity group-hover/title:opacity-65 group-focus/title:opacity-65"
@@ -763,18 +793,6 @@ export function ShortcutFolderPanel() {
                           </button>
                         </h3>
                       )}
-                    </div>
-
-                    <div className="flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setOpenFolderId(null)}
-                        className="rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-200"
-                        title="关闭文件夹"
-                        aria-label="关闭文件夹"
-                      >
-                        <X size={18} />
-                      </button>
                     </div>
                   </div>
 

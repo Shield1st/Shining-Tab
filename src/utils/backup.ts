@@ -1,6 +1,7 @@
 import { del, get, set } from 'idb-keyval';
-import storage, { flushPending } from './storage';
+import storage, { flushPending, LAYOUT_STORAGE_KEY } from './storage';
 import { deleteImage } from './imageStorage';
+import { isRecord } from './record';
 import { wallpaperEngine } from '../wallpaper';
 import { MAX_LOCAL_BYTES } from '../wallpaper/engine';
 import { isRemoteSource, type WallpaperBackup, type WallpaperMeta } from '../wallpaper/types';
@@ -20,7 +21,6 @@ import { isAllowedWallpaperMime, sanitizeHttpUrl } from './safeUrl';
  * and drops the old single `localWallpaper` blob. v1 files are still importable.
  */
 
-export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 export const LAST_BACKUP_AT_KEY = 'shining-last-backup-at';
 export const ROLLBACK_SNAPSHOT_KEY = 'shining-backup-rollback-snapshot';
 /** Maximum allowed backup file / JSON text size (100 MB). */
@@ -182,9 +182,6 @@ const pickPersistedStateSlices = (
   }
   return sanitized;
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isWallpaperOrigin = (value: unknown): value is WallpaperMeta['origin'] =>
   value === 'local' || (typeof value === 'string' && isRemoteSource(value));

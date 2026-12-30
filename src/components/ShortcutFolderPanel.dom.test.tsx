@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
+import { getFocusableElements } from '../hooks/useDialogFocusTrap';
+import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import { ShortcutFolderPanel } from './ShortcutFolderPanel';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -54,11 +56,13 @@ function resetStores() {
 
 describe('ShortcutFolderPanel', () => {
   beforeEach(() => {
+    resetOverlayStackForTests();
     resetStores();
   });
 
   afterEach(() => {
     cleanup();
+    resetOverlayStackForTests();
     resetStores();
     vi.restoreAllMocks();
   });
@@ -368,5 +372,142 @@ describe('ShortcutFolderPanel', () => {
       confirmToast?.onAction?.();
     });
     expect(openSpy).toHaveBeenCalledTimes(9);
+  });
+
+  it('exposes modal dialog ARIA in display and rename modes with 文件夹 fallback, traps Tab/Shift+Tab, pauses for nested modals, and restores trigger focus', () => {
+    function Harness() {
+      const setOpenFolderId = useLayoutStore((state) => state.setOpenFolderId);
+      const isAddShortcutOpen = useLayoutStore((state) => state.isAddShortcutOpen);
+      const isCommandPaletteOpen = useLayoutStore((state) => state.isCommandPaletteOpen);
+
+      return (
+        <div>
+          <button
+            type="button"
+            data-folder-origin-id="folder-1"
+            onClick={() => setOpenFolderId('folder-1')}
+          >
+            打开文件夹
+          </button>
+          <ShortcutFolderPanel />
+          {isAddShortcutOpen && (
+            <div role="dialog" aria-modal="true" data-testid="mock-add-shortcut-modal">
+              <input data-testid="mock-add-shortcut-input" />
+            </div>
+          )}
+          {isCommandPaletteOpen && (
+            <div role="dialog" aria-modal="true" data-testid="mock-command-palette">
+              <input data-testid="mock-command-palette-input" />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = document.querySelector<HTMLButtonElement>('[data-folder-origin-id="folder-1"]')!;
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: '开发工具' });
+    expect(dialog.hasAttribute('data-folder-panel')).toBe(true);
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBe('shortcut-folder-panel-title');
+    expect(dialog.getAttribute('tabindex')).toBe('-1');
+
+    const closeButton = screen.getByRole('button', { name: '关闭文件夹' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(closeButton);
+
+    // Tab and Shift+Tab wrap inside folder panel
+    const focusables = getFocusableElements(dialog);
+    expect(focusables.length).toBeGreaterThan(2);
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+
+    first.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+
+    // Inline rename preserves auto-focus AND keeps non-empty accessible dialog name
+    fireEvent.click(screen.getByTestId('folder-title-button'));
+    const renameInput = screen.getByTestId('folder-title-input') as HTMLInputElement;
+    expect(document.activeElement).toBe(renameInput);
+    expect(screen.getByRole('dialog', { name: '开发工具' })).toBe(dialog);
+    fireEvent.keyDown(renameInput, { key: 'Escape' });
+
+    // Opening AddShortcutModal pauses folder focus trap without restoring focus to trigger
+    fireEvent.click(screen.getByTestId('folder-add-shortcut'));
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
+    expect(document.activeElement).not.toBe(trigger);
+
+    const modalInput = screen.getByTestId('mock-add-shortcut-input');
+    modalInput.focus();
+    const tabDuringAddModal = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(tabDuringAddModal);
+    expect(tabDuringAddModal.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(modalInput);
+
+    // Closing AddShortcutModal resumes folder focus trap
+    act(() => {
+      useLayoutStore.setState({ isAddShortcutOpen: false });
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // Opening CommandPalette also pauses folder focus trap
+    act(() => {
+      useLayoutStore.setState({ isCommandPaletteOpen: true });
+    });
+    const paletteInput = screen.getByTestId('mock-command-palette-input');
+    paletteInput.focus();
+    const tabDuringPalette = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(tabDuringPalette);
+    expect(tabDuringPalette.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(paletteInput);
+
+    act(() => {
+      useLayoutStore.setState({ isCommandPaletteOpen: false });
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // Closing folder restores focus to original [data-folder-origin-id] trigger
+    fireEvent.click(closeButton);
+    expect(useLayoutStore.getState().openFolderId).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('uses Simplified Chinese fallback 文件夹 for aria-labelledby when folder title is blank', () => {
+    useLayoutStore.setState({
+      openFolderId: 'folder-1',
+      pages: [
+        [
+          {
+            i: 'folder-1',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '   ',
+              items: makeFolderShortcuts(),
+            },
+          },
+        ],
+      ],
+    });
+
+    render(<ShortcutFolderPanel />);
+    const dialog = screen.getByRole('dialog', { name: '文件夹' });
+    expect(dialog.getAttribute('aria-labelledby')).toBe('shortcut-folder-panel-title');
+
+    // Still exposes 文件夹 in rename mode
+    fireEvent.click(screen.getByTestId('folder-title-button'));
+    expect(screen.getByRole('dialog', { name: '文件夹' })).toBe(dialog);
   });
 });

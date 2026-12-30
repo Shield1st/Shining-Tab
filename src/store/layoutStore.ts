@@ -1,9 +1,14 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
-import storage, { hasPendingWrites, subscribeStorageChange } from '../utils/storage';
+import storage, {
+  LAYOUT_STORAGE_KEY,
+  hasPendingWrites,
+  subscribeStorageChange,
+} from '../utils/storage';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
+  DEFAULT_ITEM_SIZES,
   DEFAULT_POMODORO_SETTINGS,
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
@@ -13,29 +18,16 @@ import {
   normalizePageMeta,
   sanitizePageIcon,
   sanitizePageName,
-  type AccentColorId,
   type AppearanceSettings,
-  type ClockFontStyle,
-  type ClockFontWeight,
-  type CustomSearchEngine,
   type GeneralConfig,
-  type HabitItem,
   type PageIcon,
   type PageMeta,
-  type PageSwitcherPosition,
-  type PomodoroAmbientSound,
   type PomodoroPhase,
-  type PomodoroSettings,
-  type PomodoroState,
   type ProductivityState,
   type ShortcutLaunchHistory,
   type ShortcutLaunchRecord,
-  type ThemePresetId,
-  type TodoItem,
   type WallpaperSettings,
-  type WidgetRadiusId,
   type WidgetSettings,
-  type WorkspaceIconId,
 } from './migrations';
 import {
   completePomodoroPhase,
@@ -67,6 +59,10 @@ import {
   pruneAndCapLaunchHistory,
   recordLaunchInHistory,
 } from '../utils/shortcutFrecency';
+import {
+  getWorkspaceTemplate,
+  type WorkspaceTemplateId,
+} from '../data/workspaceTemplates';
 
 export {
   DEFAULT_APPEARANCE,
@@ -78,29 +74,12 @@ export {
   MAX_SHORTCUT_LAUNCH_HISTORY,
 };
 export type {
-  AccentColorId,
-  AppearanceSettings,
-  ClockFontStyle,
-  ClockFontWeight,
-  CustomSearchEngine,
-  GeneralConfig,
-  HabitItem,
   PageIcon,
   ShortcutLaunchHistory,
   ShortcutLaunchRecord,
   PageMeta,
-  PageSwitcherPosition,
-  PomodoroAmbientSound,
   PomodoroPhase,
-  PomodoroSettings,
-  PomodoroState,
-  ProductivityState,
-  ThemePresetId,
-  TodoItem,
   WallpaperSettings,
-  WidgetRadiusId,
-  WidgetSettings,
-  WorkspaceIconId,
 };
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'text' | 'emoji' | 'manual';
@@ -269,6 +248,8 @@ interface LayoutState {
 
   setCurrentPage: (page: number) => void;
   addPage: () => void;
+  addPageFromTemplate: (templateId: WorkspaceTemplateId) => boolean;
+  reorderPage: (fromIndex: number, toIndex: number) => boolean;
   removePage: (pageIndex: number) => void;
   updatePageMeta: (pageIndex: number, patch: { name?: string; icon?: PageIcon | null }) => void;
   toggleDeletePageDialog: () => void;
@@ -316,6 +297,8 @@ interface LayoutState {
 }
 
 export const MAX_PAGES = 5;
+
+let templateItemSeq = 0;
 
 function getFolderItems(item: LayoutItem): FolderShortcutItem[] {
   return Array.isArray(item.data?.items) ? item.data.items : [];
@@ -463,8 +446,6 @@ const DEFAULT_PAGE: LayoutItem[] = [
   },
   { i: 'weather', x: 14, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
 ];
-
-export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 const partializeLayoutState = (state: LayoutState) => ({
   pages: state.pages,
@@ -1522,6 +1503,96 @@ export const useLayoutStore = create<LayoutState>()(
         const newPages = [...pages, []];
         const newPageMeta = [...normalizePageMeta(pageMeta, pages.length), { name: '' }];
         set({ pages: newPages, pageMeta: newPageMeta, currentPage: newPages.length - 1 });
+      },
+
+      addPageFromTemplate: (templateId) => {
+        const { pages, pageMeta } = get();
+        if (pages.length >= MAX_PAGES) return false;
+
+        const template = getWorkspaceTemplate(templateId);
+        if (!template) return false;
+
+        const workingPages: LayoutItem[][] = [...pages.map((page) => [...page]), []];
+        const newPageIndex = workingPages.length - 1;
+        const stamp = Date.now();
+
+        template.items.forEach((spec, index) => {
+          const fallbackSize = DEFAULT_ITEM_SIZES[spec.type] ?? { w: 1, h: 1 };
+          const w = spec.w || fallbackSize.w;
+          const h = spec.h || fallbackSize.h;
+          const pos = placeNewItem(workingPages, newPageIndex, w, h, spec.desiredPosition);
+          if (!pos) return;
+
+          templateItemSeq += 1;
+          const item: LayoutItem = {
+            i: `tpl-${template.id}-${spec.type}-${index}-${stamp}-${templateItemSeq}`,
+            x: pos.x,
+            y: pos.y,
+            w,
+            h,
+            type: spec.type,
+            pinned: false,
+            ...(spec.data ? { data: { ...spec.data } } : {}),
+          };
+          workingPages[newPageIndex].push(item);
+        });
+
+        const sanitizedName = sanitizePageName(template.pageMeta.name);
+        const sanitizedIcon = template.pageMeta.icon
+          ? sanitizePageIcon(template.pageMeta.icon)
+          : undefined;
+        const nextMeta: PageMeta = sanitizedIcon
+          ? { name: sanitizedName, icon: sanitizedIcon }
+          : { name: sanitizedName };
+        const newPageMeta = [...normalizePageMeta(pageMeta, pages.length), nextMeta];
+
+        set({
+          pages: workingPages,
+          pageMeta: newPageMeta,
+          currentPage: newPageIndex,
+        });
+        return true;
+      },
+
+      reorderPage: (fromIndex, toIndex) => {
+        const { pages, pageMeta, currentPage } = get();
+        if (
+          !Number.isInteger(fromIndex) ||
+          !Number.isInteger(toIndex) ||
+          fromIndex < 0 ||
+          fromIndex >= pages.length ||
+          toIndex < 0 ||
+          toIndex >= pages.length ||
+          fromIndex === toIndex
+        ) {
+          return false;
+        }
+
+        const pinnedItems = (pages[0] ?? []).filter((item) => item.pinned);
+        const nonPinnedPages = pages.map((page) => page.filter((item) => !item.pinned));
+        const [movedPage] = nonPinnedPages.splice(fromIndex, 1);
+        nonPinnedPages.splice(toIndex, 0, movedPage);
+        nonPinnedPages[0] = [...pinnedItems, ...nonPinnedPages[0]];
+
+        const normalizedMeta = normalizePageMeta(pageMeta, pages.length);
+        const [movedMeta] = normalizedMeta.splice(fromIndex, 1);
+        normalizedMeta.splice(toIndex, 0, movedMeta);
+
+        let nextCurrentPage = currentPage;
+        if (currentPage === fromIndex) {
+          nextCurrentPage = toIndex;
+        } else if (fromIndex < toIndex && currentPage > fromIndex && currentPage <= toIndex) {
+          nextCurrentPage = currentPage - 1;
+        } else if (fromIndex > toIndex && currentPage >= toIndex && currentPage < fromIndex) {
+          nextCurrentPage = currentPage + 1;
+        }
+
+        set({
+          pages: nonPinnedPages,
+          pageMeta: normalizedMeta,
+          currentPage: nextCurrentPage,
+        });
+        return true;
       },
 
       removePage: (pageIndex) => {

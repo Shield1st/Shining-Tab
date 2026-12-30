@@ -163,7 +163,10 @@ export function SearchWidget() {
           className="relative w-full rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.10)] transition-shadow focus-within:shadow-[0_18px_46px_-14px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-white/50"
           style={{ height: pillHeight }}
         >
-          <div className="absolute inset-0 rounded-full border border-white/40 bg-white/60 backdrop-blur-xl dark:border-white/10 dark:bg-black/30" />
+          <div
+            data-testid="search-pill-surface"
+            className="absolute inset-0 rounded-full border border-white/40 bg-white/60 backdrop-blur-xl dark:border-white/10 dark:bg-black/30"
+          />
 
           <div className="relative z-10 flex h-full items-center px-1">
             <div className="relative flex h-full items-center">

@@ -502,6 +502,7 @@ function App() {
               {isEditMode && (
                 <>
                   <button
+                    data-testid="edit-add-widget-button"
                     onClick={() => setIsAddMenuOpen(!isAddMenuOpen)}
                     className="flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500 px-4 py-2 text-white shadow-lg shadow-indigo-500/30 transition-all active:scale-95 hover:bg-indigo-400"
                   >
@@ -557,7 +558,10 @@ function App() {
                 </button>
               )}
 
-              <div className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40">
+              <div
+                data-testid="toolbar-pill"
+                className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40"
+              >
                 <button
                   type="button"
                   data-testid="zen-mode-trigger"

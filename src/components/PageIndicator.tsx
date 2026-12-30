@@ -45,8 +45,12 @@ export function PageIndicator() {
     }
 
     return (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
+        <div
+            data-testid="page-indicator"
+            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50"
+        >
             <motion.div
+                data-testid="page-indicator-pill"
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/60 dark:bg-black/40 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-lg"
@@ -57,6 +61,8 @@ export function PageIndicator() {
                         {Array.from({ length: totalPages }, (_, index) => (
                             <button
                                 key={index}
+                                data-testid={`page-indicator-dot-${index}`}
+                                data-active={currentPage === index ? 'true' : 'false'}
                                 onClick={() => setCurrentPage(index)}
                                 className={clsx(
                                     "w-2.5 h-2.5 rounded-full transition-all duration-300",

@@ -88,6 +88,7 @@ export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
 export type PageSwitcherPosition = 'bottom' | 'top';
 export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
+export type CuratedThemePresetId = Exclude<ThemePresetId, 'custom'>;
 export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
 export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
 
@@ -127,6 +128,7 @@ export interface AppearanceSettings {
   iconSize: IconSize;
   pageSwitcherPosition: PageSwitcherPosition;
   themePreset: ThemePresetId;
+  basePreset: CuratedThemePresetId;
   glassBlur: number;
   widgetRadius: WidgetRadiusId;
   accentColor: AccentColorId;
@@ -243,8 +245,19 @@ export const DEFAULT_WORLD_CLOCK_SETTINGS: WorldClockSettings = {
   cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
 };
 
+export const MAX_CLOCK_GREETING_NAME_LENGTH = 24;
+export const MAX_CLOCK_CUSTOM_MOTTO_LENGTH = 80;
+
 export interface WidgetSettings {
-  clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  clock: {
+    hour24: boolean;
+    showSeconds: boolean;
+    showLunar: boolean;
+    showGreeting: boolean;
+    greetingName: string;
+    showQuote: boolean;
+    customMotto: string;
+  };
   worldClock: WorldClockSettings;
   /**
    * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
@@ -260,7 +273,15 @@ export interface WidgetSettings {
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
-  clock: { hour24: true, showSeconds: false, showLunar: true },
+  clock: {
+    hour24: true,
+    showSeconds: false,
+    showLunar: true,
+    showGreeting: false,
+    greetingName: '',
+    showQuote: false,
+    customMotto: '',
+  },
   worldClock: {
     cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
   },
@@ -279,6 +300,9 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
   'time-progress': { w: 2, h: 2 },
+  todo: { w: 2, h: 2 },
+  note: { w: 2, h: 2 },
+  pomodoro: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -307,6 +331,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   iconSize: 'md',
   pageSwitcherPosition: 'bottom',
   themePreset: 'aurora',
+  basePreset: 'aurora',
   glassBlur: 24,
   widgetRadius: 'pill',
   accentColor: 'indigo',
@@ -363,6 +388,9 @@ const VALID_ITEM_TYPES = new Set([
   'search',
   'calendar',
   'time-progress',
+  'todo',
+  'note',
+  'pomodoro',
   'shortcut',
   'folder',
 ]);
@@ -440,6 +468,7 @@ const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
 export const PAGE_SWITCHER_POSITIONS: readonly PageSwitcherPosition[] = ['bottom', 'top'];
 const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
+const CURATED_THEME_PRESETS: CuratedThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper'];
 const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
 const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
 
@@ -580,6 +609,11 @@ export const migrateWallpaper = (raw: unknown): WallpaperSettings => {
 
 export const migrateAppearance = (raw: unknown): AppearanceSettings => {
   const appearance = isRecord(raw) ? raw : {};
+  const themePreset = pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset);
+  const basePreset: CuratedThemePresetId =
+    themePreset !== 'custom'
+      ? themePreset
+      : pick(appearance.basePreset, CURATED_THEME_PRESETS, DEFAULT_APPEARANCE.basePreset);
   return {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
@@ -589,7 +623,8 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
       PAGE_SWITCHER_POSITIONS,
       DEFAULT_APPEARANCE.pageSwitcherPosition,
     ),
-    themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
+    themePreset,
+    basePreset,
     glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
     widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
     accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),
@@ -684,6 +719,11 @@ const migrateWorldClockCities = (rawWorldClock: unknown): WorldClockCity[] => {
   return cities;
 };
 
+const sanitizeClockText = (value: unknown, maxLength: number): string => {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLength);
+};
+
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
@@ -710,6 +750,10 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
       showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
       showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+      showGreeting: bool(clock.showGreeting, DEFAULT_WIDGET_SETTINGS.clock.showGreeting),
+      greetingName: sanitizeClockText(clock.greetingName, MAX_CLOCK_GREETING_NAME_LENGTH),
+      showQuote: bool(clock.showQuote, DEFAULT_WIDGET_SETTINGS.clock.showQuote),
+      customMotto: sanitizeClockText(clock.customMotto, MAX_CLOCK_CUSTOM_MOTTO_LENGTH),
     },
     worldClock: {
       cities: migrateWorldClockCities(widgets.worldClock),

@@ -63,8 +63,8 @@ export function SourceGrid({
             className={clsx(
               'flex min-w-0 flex-col gap-1 rounded-[10px] px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset',
               active
-                ? 'bg-indigo-500 text-white focus-visible:ring-white/80'
-                : 'bg-white/70 text-zinc-700 hover:bg-white focus-visible:ring-indigo-500 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15',
+                ? 'bg-[var(--accent)] text-white focus-visible:ring-white/80'
+                : 'bg-white/70 text-zinc-700 hover:bg-white focus-visible:ring-[var(--accent)] dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15',
             )}
           >
             <Icon size={16} />

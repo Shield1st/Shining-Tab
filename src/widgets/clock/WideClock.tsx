@@ -1,3 +1,4 @@
+import { formatGreeting } from './clockGreeting';
 import {
   formatClockAriaLabel,
   formatDate,
@@ -6,6 +7,7 @@ import {
   weekdayLong,
   wideClockTimeFontSize,
 } from './clockText';
+import { formatQuoteCopyText, resolveClockQuote } from './dailyQuotes';
 import type { ClockSettings } from './types';
 
 interface WideClockProps {
@@ -17,7 +19,10 @@ interface WideClockProps {
 export function WideClock({ now, settings }: WideClockProps) {
   const text = formatTime(now, settings.hour24);
   const lunar = settings.showLunar ? lunarText(now) : null;
+  const greeting = settings.showGreeting ? formatGreeting(now, settings.greetingName) : null;
+  const quote = settings.showQuote ? resolveClockQuote(now, settings.customMotto) : null;
   const timeFontSize = wideClockTimeFontSize(settings);
+  const compactMeta = Boolean(greeting && quote);
 
   return (
     <div
@@ -62,17 +67,48 @@ export function WideClock({ now, settings }: WideClockProps) {
         </div>
 
         <div
-          className="flex flex-col justify-center"
-          style={{ width: '40%', height: '100%', fontSize: '12cqh', lineHeight: 1.32 }}
+          className="flex min-w-0 flex-col justify-center pr-2"
+          style={{
+            width: '40%',
+            height: '100%',
+            fontSize: compactMeta ? '10.5cqh' : '12cqh',
+            lineHeight: compactMeta ? 1.24 : 1.32,
+          }}
         >
-          <span>{formatDate(now)}</span>
-          <span>{weekdayLong(now)}</span>
+          {greeting && (
+            <span
+              data-testid="clock-wide-greeting"
+              className="truncate"
+              style={{ fontSize: '0.88em', color: 'var(--fg-muted)' }}
+              title={greeting}
+            >
+              {greeting}
+            </span>
+          )}
+          <span className="truncate">{formatDate(now)}</span>
+          <span className="truncate">{weekdayLong(now)}</span>
           {lunar && (
-            <span style={{ fontSize: '0.85em', color: 'var(--fg-muted)' }}>{lunar}</span>
+            <span className="truncate" style={{ fontSize: '0.85em', color: 'var(--fg-muted)' }}>
+              {lunar}
+            </span>
           )}
         </div>
       </div>
 
+      {quote && (
+        <div
+          data-testid="clock-wide-quote"
+          className="w-full shrink-0 truncate px-3 pb-1 text-center"
+          style={{
+            fontSize: '9.5cqh',
+            lineHeight: 1.3,
+            color: 'var(--fg-muted)',
+          }}
+          title={formatQuoteCopyText(quote)}
+        >
+          {quote.text}
+        </div>
+      )}
     </div>
   );
 }

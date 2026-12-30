@@ -105,7 +105,7 @@ export function MonthCalendar({ now, settings, density }: MonthCalendarProps) {
               data-testid="calendar-today-button"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={() => setViewedMonth(null)}
-              className="no-drag cursor-pointer rounded-full bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-600 transition-colors hover:bg-indigo-500 hover:text-white dark:bg-indigo-400/20 dark:text-indigo-300 dark:hover:bg-indigo-500 dark:hover:text-white"
+              className="no-drag cursor-pointer rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
               style={{
                 fontSize: isFull
                   ? 'clamp(0.6875rem, 3.2cqh, 0.75rem)'
@@ -180,7 +180,7 @@ export function MonthCalendar({ now, settings, density }: MonthCalendarProps) {
                 'relative flex min-h-0 flex-col items-center justify-center overflow-hidden px-0.5 transition-colors',
                 isFull ? 'rounded-lg' : 'rounded-md',
                 cell.isToday
-                  ? 'bg-indigo-500 text-white shadow-sm'
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
                   : cell.isCurrentMonth
                     ? 'text-zinc-900 dark:text-zinc-100'
                     : 'text-zinc-400/60 dark:text-zinc-400/75',

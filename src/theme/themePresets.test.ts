@@ -37,6 +37,12 @@ describe('themePresets', () => {
       expect(light.glassBg).toBe(preset.glassBg.light);
       expect(dark.glassBg).toBe(preset.glassBg.dark);
       expect(light.glassBg).not.toBe(dark.glassBg);
+      expect(light.glassBgElevated).toBe(preset.glassBgElevated.light);
+      expect(dark.glassBgElevated).toBe(preset.glassBgElevated.dark);
+      expect(light.glassBgElevated).not.toBe(dark.glassBgElevated);
+      expect(light.glassBorder).toBe(preset.glassBorder.light);
+      expect(dark.glassBorder).toBe(preset.glassBorder.dark);
+      expect(light.glassBorder).not.toBe(dark.glassBorder);
       expect(light.glassBlur).toBe(`${preset.glassBlur}px`);
       expect(dark.glassBlur).toBe(`${preset.glassBlur}px`);
       expect(light.accent).toBe(dark.accent);
@@ -44,7 +50,7 @@ describe('themePresets', () => {
     }
   });
 
-  it('clamps glassBlur and falls back to aurora glass surface when themePreset is custom', () => {
+  it('clamps glassBlur and falls back to aurora glass surface when themePreset is custom without basePreset', () => {
     expect(clampGlassBlur(-10)).toBe(0);
     expect(clampGlassBlur(99)).toBe(32);
     expect(clampGlassBlur(15.6)).toBe(16);
@@ -62,10 +68,46 @@ describe('themePresets', () => {
 
     expect(customTokens).toEqual({
       glassBg: THEME_PRESETS[0].glassBg.dark,
+      glassBgElevated: THEME_PRESETS[0].glassBgElevated.dark,
       glassBlur: '32px',
+      glassBorder: THEME_PRESETS[0].glassBorder.dark,
       widgetRadius: '16px',
       accent: '#f43f5e',
       accentSoft: 'rgba(244, 63, 94, 0.24)',
+    });
+  });
+
+  it('preserves basePreset glass surface tokens when tuning blur, radius, or accent on a curated preset', () => {
+    const jadePreset = THEME_PRESETS.find((preset) => preset.id === 'jade')!;
+    const jadeAppearance = {
+      ...DEFAULT_APPEARANCE,
+      ...resolvePresetPatch('jade'),
+    };
+    expect(jadeAppearance.basePreset).toBe('jade');
+
+    const blurTunedPatch = resolveTunedAppearance(jadeAppearance, { glassBlur: 27 });
+    expect(blurTunedPatch).toMatchObject({
+      glassBlur: 27,
+      themePreset: 'custom',
+      basePreset: 'jade',
+    });
+
+    const blurTunedAppearance = { ...jadeAppearance, ...blurTunedPatch };
+    const lightTokens = resolveThemeTokens(blurTunedAppearance, false);
+    const darkTokens = resolveThemeTokens(blurTunedAppearance, true);
+
+    expect(lightTokens.glassBg).toBe('rgba(236, 246, 242, 0.72)');
+    expect(lightTokens.glassBgElevated).toBe(jadePreset.glassBgElevated.light);
+    expect(lightTokens.glassBorder).toBe(jadePreset.glassBorder.light);
+    expect(lightTokens.glassBlur).toBe('27px');
+    expect(darkTokens.glassBg).toBe(jadePreset.glassBg.dark);
+
+    // Tuning back to the base preset's exact values restores themePreset to 'jade'.
+    const restoredPatch = resolveTunedAppearance(blurTunedAppearance, { glassBlur: 28 });
+    expect(restoredPatch).toMatchObject({
+      glassBlur: 28,
+      themePreset: 'jade',
+      basePreset: 'jade',
     });
   });
 
@@ -78,21 +120,25 @@ describe('themePresets', () => {
     expect(resolveTunedAppearance(jadeAppearance, { glassBlur: 28 })).toMatchObject({
       glassBlur: 28,
       themePreset: 'jade',
+      basePreset: 'jade',
     });
 
     expect(resolveTunedAppearance(jadeAppearance, { glassBlur: 10 })).toMatchObject({
       glassBlur: 10,
       themePreset: 'custom',
+      basePreset: 'jade',
     });
 
     expect(resolveTunedAppearance(jadeAppearance, { widgetRadius: 'sharp' })).toMatchObject({
       widgetRadius: 'sharp',
       themePreset: 'custom',
+      basePreset: 'jade',
     });
 
     expect(resolveTunedAppearance(jadeAppearance, { accentColor: 'rose' })).toMatchObject({
       accentColor: 'rose',
       themePreset: 'custom',
+      basePreset: 'jade',
     });
   });
 });

@@ -150,10 +150,9 @@ describe('SearchWidget and EngineMenu', () => {
     await typeAndLoadSuggestions(input, '天气');
 
     const dropdown = screen.getByTestId('search-suggestions');
-    expect(dropdown.className).toContain('dark:bg-zinc-900/80');
-    expect(dropdown.className).toContain('backdrop-blur-xl');
-    expect(dropdown.className).toContain('bg-white/85');
-    expect(dropdown.className).toContain('border-white/60');
+    expect(dropdown.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(dropdown.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(dropdown.className).toContain('border-[var(--glass-border)]');
 
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     const options = screen.getAllByRole('option');

@@ -144,7 +144,7 @@ export default async function crossTabSync(t) {
     // 2. Adding a shortcut in Tab A automatically appears in Tab B without reload or write-back.
     await t.page.locator('button[title="编辑布局"]').click();
     await t.page.locator('header button', { hasText: '添加' }).click();
-    await t.page.locator('header button', { hasText: '网页快捷方式' }).click();
+    await t.page.getByTestId('add-widget-menu').getByRole('button', { name: '网页快捷方式' }).click();
     const modal = t.page.getByRole('dialog');
     await modal.waitFor({ state: 'visible' });
     const inputs = modal.locator('input[type="text"]');

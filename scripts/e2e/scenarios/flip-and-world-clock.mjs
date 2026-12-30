@@ -101,7 +101,7 @@ export default async function flipAndWorldClock(t) {
 
   const clockBox = t.page.locator('[data-widget-type="clock"]').first();
   await clockBox.getByTestId('widget-appearance').click();
-  const clockMenu = clockBox.getByTestId('widget-appearance-menu');
+  const clockMenu = t.page.getByTestId('widget-appearance-menu');
   await clockMenu.waitFor({ state: 'visible' });
   t.assert((await clockMenu.innerText()).includes('翻页 (4×2)'), '时钟外观菜单应包含 翻页 (4×2)');
   await clockMenu.getByText('翻页 (4×2)', { exact: true }).click();
@@ -134,7 +134,7 @@ export default async function flipAndWorldClock(t) {
 
   // 4. Switch world-clock to 宽幅 (4×2) via appearance popover
   await worldClockBox.getByTestId('widget-appearance').click();
-  const wcMenu = worldClockBox.getByTestId('widget-appearance-menu');
+  const wcMenu = t.page.getByTestId('widget-appearance-menu');
   await wcMenu.waitFor({ state: 'visible' });
   const wcOptions = await wcMenu.innerText();
   t.assert(

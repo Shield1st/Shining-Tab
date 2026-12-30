@@ -177,14 +177,21 @@ export default async function keyboardAndEditMode(t) {
   await t.page.getByTestId('search-engine-button').click();
   const engineMenu = t.page.getByTestId('search-engine-menu');
   await engineMenu.waitFor({ state: 'visible' });
-  // Focus search input while EngineMenu stays open (inside rootRef), then press Escape
-  await searchInput.click();
-  t.assert(await engineMenu.isVisible(), '点击搜索框内部时引擎菜单应保持打开');
-  await searchInput.press('Escape');
+  await t.page.keyboard.press('Escape');
   await engineMenu.waitFor({ state: 'hidden' });
   t.assert(
     (await searchInput.inputValue()) === 'reflex',
     `Escape 关闭 EngineMenu 不应清空查询，实际: ${await searchInput.inputValue()}`,
+  );
+
+  // Clicking search input while EngineMenu is open closes EngineMenu immediately without clearing query
+  await t.page.getByTestId('search-engine-button').click();
+  await engineMenu.waitFor({ state: 'visible' });
+  await searchInput.click();
+  await engineMenu.waitFor({ state: 'hidden' });
+  t.assert(
+    (await searchInput.inputValue()) === 'reflex',
+    `点击搜索框关闭 EngineMenu 不应清空查询，实际: ${await searchInput.inputValue()}`,
   );
 
   // IME isComposing: Enter must NOT submit while composing

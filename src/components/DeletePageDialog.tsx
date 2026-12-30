@@ -2,7 +2,7 @@ import { AlertTriangle, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { getPageDisplayName } from '../utils/workspacePages';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
@@ -46,7 +46,8 @@ export function DeletePageDialog() {
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={toggleDeletePageDialog}
-                        className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100]"
+                        style={{ zIndex: Z_INDEX.dialog }}
+                        className="fixed inset-0 bg-black/50 backdrop-blur-sm"
                     />
 
                     {/* Dialog */}
@@ -57,7 +58,8 @@ export function DeletePageDialog() {
                         initial={{ scale: 0.9, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.9, opacity: 0 }}
-                        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[101] w-[90%] max-w-sm"
+                        style={{ zIndex: Z_INDEX.dialog + 1 }}
+                        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm"
                     >
                         <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
                             {/* Header */}

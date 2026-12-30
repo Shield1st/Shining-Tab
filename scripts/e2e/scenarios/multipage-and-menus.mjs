@@ -301,7 +301,8 @@ export default async function multipageAndMenus(t) {
   const clockCountBefore = await t.page.locator('[data-widget-type="clock"]').count();
   await addMenuTrigger.click();
   await widgetLibraryHeading.waitFor({ state: 'visible' });
-  await t.page.locator('header button', { hasText: /^时钟$/ }).click();
+  const addMenu = t.page.getByTestId('add-widget-menu');
+  await addMenu.getByRole('button', { name: '时钟', exact: true }).click();
   await widgetLibraryHeading.waitFor({ state: 'hidden' });
   await t.page.waitForFunction(
     (expected) => document.querySelectorAll('[data-widget-type="clock"]').length === expected,
@@ -312,7 +313,7 @@ export default async function multipageAndMenus(t) {
   // Reopen AddWidgetMenu and open AddShortcutModal
   await addMenuTrigger.click();
   await widgetLibraryHeading.waitFor({ state: 'visible' });
-  await t.page.locator('header button', { hasText: '网页快捷方式' }).click();
+  await addMenu.getByRole('button', { name: '网页快捷方式' }).click();
   await widgetLibraryHeading.waitFor({ state: 'hidden' });
 
   const shortcutModal = t.page.getByRole('dialog');

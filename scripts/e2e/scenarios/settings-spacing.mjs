@@ -1,6 +1,6 @@
-// E2E：设置抽屉间距与控件规范（DESIGN §7.0）。
-// 1) 逐分栏量取节间距、标题→首控件、行距/行高、块标签间距、说明文字距离、轨道/胶囊/状态行；
-// 2) 外观 / 组件 / 壁纸（Bing、Unsplash 已填 Key、精选 4K）在浅色与深色 UI 下各截一张抽屉裁切图。
+// E2E：设置抽屉间距、字号与控件规范（DESIGN §7.0）。
+// 1) 逐分栏与条件态量取节间距、标题→首控件、行距/行高、块标签间距、说明文字距离、字号/字重、轨道/胶囊/状态行；
+// 2) 全部分栏（外观 / 组件 / 壁纸 / 搜索 / 数据）在浅色与深色 UI 下校验主题计算样式；设置 E2E_SCREENSHOTS=1 时输出抽屉裁切图与拼图。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,7 @@ const FIXTURES = path.resolve(HERE, '../fixtures');
 const LAYOUT_KEY = 'shining-layout-storage';
 const TOLERANCE = 1;
 const THEME_DIR = 'themes';
+const CAPTURE_SCREENSHOTS = process.env.E2E_SCREENSHOTS === '1';
 
 const wallpaper = (overrides = {}) => ({
   source: 'bing',
@@ -31,7 +32,7 @@ const wallpaper = (overrides = {}) => ({
   ...overrides,
 });
 
-const state = (wallpaperSettings) => ({
+const state = (wallpaperSettings, generalOverrides = {}) => ({
   pages: [
     [
       { i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true, data: { variant: 'default' } },
@@ -43,6 +44,7 @@ const state = (wallpaperSettings) => ({
     searchEngine: 'google',
     customSearchTemplate: 'https://www.google.com/search?q=%s',
     openInNewTab: true,
+    ...generalOverrides,
   },
   wallpaper: wallpaperSettings,
   appearance: { labelStyle: 'auto', showLabels: true, iconSize: 'md' },
@@ -53,7 +55,12 @@ const state = (wallpaperSettings) => ({
   },
 });
 
-/** 七个壁纸来源 + 其余四个分栏（离线，用于间距与失败状态行）。 */
+const GEOCODE_RESULTS = [
+  { name: '杭州', latitude: 30.2741, longitude: 120.1551, admin1: '浙江省', country: '中国' },
+  { name: '杭州市', latitude: 30.25, longitude: 120.1667, admin1: '浙江省', country: '中国' },
+];
+
+/** 七个壁纸来源 + 条件态 + 其余四个分栏（离线，用于间距、字号与失败状态行）。 */
 const CASES = [
   { id: 'wallpaper-bing', tab: 'wallpaper', title: '壁纸 · Bing 每日', wallpaper: wallpaper({ source: 'bing' }) },
   {
@@ -67,6 +74,22 @@ const CASES = [
     tab: 'wallpaper',
     title: '壁纸 · Unsplash（已填 Key）',
     wallpaper: wallpaper({ source: 'unsplash', unsplashKey: 'demo-key-1234' }),
+  },
+  {
+    id: 'wallpaper-unsplash-custom-edit',
+    tab: 'wallpaper',
+    title: '壁纸 · Unsplash（自定义关键词+修改 Key）',
+    wallpaper: wallpaper({
+      source: 'unsplash',
+      unsplashKey: 'demo-key-1234',
+      unsplashTopic: 'custom',
+      unsplashCustom: 'mountain lake',
+    }),
+    prepare: async (t) => {
+      await t.page.getByTestId('unsplash-keyword').waitFor({ state: 'visible' });
+      await t.page.getByTestId('unsplash-key-status').getByRole('button', { name: '修改' }).click();
+      await t.page.getByTestId('unsplash-key-input').waitFor({ state: 'visible' });
+    },
   },
   {
     id: 'wallpaper-wallhaven',
@@ -85,8 +108,55 @@ const CASES = [
   },
   { id: 'appearance', tab: 'appearance', title: '外观' },
   { id: 'widgets', tab: 'widgets', title: '组件' },
+  {
+    id: 'widgets-city-results',
+    tab: 'widgets',
+    title: '组件 · 城市搜索结果',
+    geocodeMode: 'results',
+    prepare: async (t) => {
+      await t.page.getByTestId('weather-city-input').fill('杭州');
+      await t.page.getByTestId('weather-city-result-0').waitFor({ state: 'visible', timeout: 10_000 });
+    },
+  },
+  {
+    id: 'widgets-city-error',
+    tab: 'widgets',
+    title: '组件 · 城市搜索失败',
+    geocodeMode: 'error',
+    prepare: async (t) => {
+      await t.page.getByTestId('weather-city-input').fill('杭州');
+      await t.page
+        .getByTestId('settings-panel-widgets')
+        .getByText('搜索失败，请重试')
+        .waitFor({ state: 'visible', timeout: 10_000 });
+    },
+  },
   { id: 'search', tab: 'search', title: '搜索' },
+  {
+    id: 'search-custom',
+    tab: 'search',
+    title: '搜索 · 自定义引擎',
+    general: { searchEngine: 'custom', customSearchTemplate: 'https://www.google.com/search?q=%s' },
+  },
   { id: 'data', tab: 'data', title: '数据' },
+  {
+    id: 'data-status',
+    tab: 'data',
+    title: '数据 · 导入状态提示',
+    prepare: async (t) => {
+      await t.page
+        .locator('[data-testid="settings-panel-data"] input[type="file"]')
+        .setInputFiles({
+          name: 'invalid-backup.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from('{invalid'),
+        });
+      await t.page
+        .getByTestId('settings-panel-data')
+        .getByText(/导入失败/)
+        .waitFor({ state: 'visible', timeout: 10_000 });
+    },
+  },
 ];
 
 // 深色图 → 浅色字 → 浅色抽屉；浅色图 → 深色字 → 深色抽屉。
@@ -109,6 +179,8 @@ const THEME_CASES = [
   },
   // 卡片首行用的是实测图片分辨率（引擎按 blob 分析），fixture 为 1920×1080。
   { id: 'wallpaper-wallhaven', tab: 'wallpaper', title: '壁纸 · 精选 4K', source: 'wallhaven', expect: '1920×1080' },
+  { id: 'search', tab: 'search', title: '搜索', source: 'color', general: { searchEngine: 'custom' } },
+  { id: 'data', tab: 'data', title: '数据', source: 'color' },
 ];
 
 // 计算样式可能是 oklch（Tailwind 4），统一在页面里转成 RGBA 通道再比对。
@@ -301,6 +373,24 @@ const MEASURE = () => {
     tabTrack: tabTrack ? trackMetrics(tabTrack) : null,
     tracks: [...panel.querySelectorAll('[data-settings-segmented]')].map(trackMetrics),
     chips: [...panel.querySelectorAll('[data-settings-chips]')].map(chipMetrics),
+    typography: {
+      headings: [...panel.querySelectorAll('[data-settings-heading]')].map((el) => {
+        const style = getComputedStyle(el);
+        return { text: (el.textContent ?? '').trim().slice(0, 12), fontSize: style.fontSize, fontWeight: style.fontWeight };
+      }),
+      rowLabels: [...panel.querySelectorAll('[data-settings-row] > label:first-child, [data-settings-row] > span:first-child')].map((el) => {
+        const style = getComputedStyle(el);
+        return { text: (el.textContent ?? '').trim().slice(0, 12), fontSize: style.fontSize, fontWeight: style.fontWeight };
+      }),
+      hints: [...panel.querySelectorAll('[data-settings-hint]')].map((el) => {
+        const style = getComputedStyle(el);
+        return { text: (el.textContent ?? '').trim().slice(0, 12), fontSize: style.fontSize, fontWeight: style.fontWeight };
+      }),
+      chips: [...panel.querySelectorAll('[data-settings-chip]')].map((el) => {
+        const style = getComputedStyle(el);
+        return { text: (el.textContent ?? '').trim().slice(0, 12), fontSize: style.fontSize, fontWeight: style.fontWeight };
+      }),
+    },
     statusRows: [...panel.querySelectorAll('[data-settings-status]')].map((row) => {
       const rowRect = rect(row);
       const button = row.querySelector('button');
@@ -439,6 +529,20 @@ export default async function settingsSpacing(t) {
       t.assert(Math.abs(row.button.centerDelta) <= TOLERANCE, `${tag}按钮未垂直居中：偏移 ${row.button.centerDelta}px`);
       check(`${tag}按钮行尾距离`, row.button.rightGap, 0);
     });
+
+    metrics.typography.headings.forEach((entry) => {
+      checkEqual(`${label} / 节标题「${entry.text}」字号`, entry.fontSize, '13px');
+      checkEqual(`${label} / 节标题「${entry.text}」字重`, entry.fontWeight, '600');
+    });
+    metrics.typography.rowLabels.forEach((entry) => {
+      checkEqual(`${label} / 设置行标签「${entry.text}」字号`, entry.fontSize, '14px');
+    });
+    metrics.typography.hints.forEach((entry) => {
+      checkEqual(`${label} / 说明文字「${entry.text}」字号`, entry.fontSize, '12px');
+    });
+    metrics.typography.chips.forEach((entry) => {
+      checkEqual(`${label} / 胶囊「${entry.text}」字号`, entry.fontSize, '13px');
+    });
   };
 
   const assertLayout = (label, metrics) => {
@@ -514,24 +618,44 @@ export default async function settingsSpacing(t) {
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'hidden' });
 
-  const rows = [];
-  for (const item of CASES) {
-    if (item.wallpaper) {
-      await t.seedStorage({
-        [LAYOUT_KEY]: JSON.stringify({ state: state(item.wallpaper), version: 5 }),
-      });
+  let geocodeMode = null;
+  await t.route('https://geocoding-api.open-meteo.com/v1/search*', async (route) => {
+    if (geocodeMode === 'results') {
+      return { contentType: 'application/json', body: JSON.stringify({ results: GEOCODE_RESULTS }) };
     }
+    if (geocodeMode === 'error') {
+      return { status: 500, contentType: 'application/json', body: JSON.stringify({ error: true }) };
+    }
+    await route.abort('internetdisconnected');
+    return null;
+  });
+
+  const rows = [];
+  let lastWallpaper = wallpaper();
+  for (const item of CASES) {
+    if (item.wallpaper) lastWallpaper = item.wallpaper;
+    await t.seedStorage({
+      [LAYOUT_KEY]: JSON.stringify({ state: state(lastWallpaper, item.general), version: 5 }),
+    });
+    geocodeMode = item.geocodeMode ?? null;
     await t.reload();
     await t.page.setViewportSize({ width: 1280, height: 900 });
     await openDrawer(item.tab);
+    if (item.prepare) {
+      await item.prepare(t);
+      await t.page.waitForTimeout(100);
+    }
 
     const metrics = await t.evalExt(MEASURE);
     assertLayout(item.title, metrics);
     assertControls(item.title, metrics);
 
     rows.push({ title: item.title, metrics });
-    await shotDrawer(path.join(t.outDir, `settings-${item.id}.png`));
-    t.log(`截图 settings-${item.id}.png（${metrics.theme}）`);
+    if (CAPTURE_SCREENSHOTS) {
+      await shotDrawer(path.join(t.outDir, `settings-${item.id}.png`));
+      t.log(`截图 settings-${item.id}.png（${metrics.theme}）`);
+    }
+    geocodeMode = null;
   }
 
   // 测量表：分栏 × 指标 × 实测。
@@ -588,7 +712,7 @@ export default async function settingsSpacing(t) {
   await t.route('https://w.wallhaven.cc/**', () => ({ body: currentBody, contentType: 'image/jpeg' }));
 
   const themeDir = path.join(t.outDir, THEME_DIR);
-  fs.mkdirSync(themeDir, { recursive: true });
+  if (CAPTURE_SCREENSHOTS) fs.mkdirSync(themeDir, { recursive: true });
   let shotIndex = 0;
   for (const item of THEME_CASES) {
     for (const theme of ['light', 'dark']) {
@@ -603,7 +727,7 @@ export default async function settingsSpacing(t) {
             });
 
       await t.clearAll();
-      await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: state(settings), version: 5 }) });
+      await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: state(settings, item.general), version: 5 }) });
       await t.reload();
       await t.page.setViewportSize({ width: 1280, height: 900 });
 
@@ -633,10 +757,12 @@ export default async function settingsSpacing(t) {
       checkEqual(`${theme} / ${item.title} 抽屉主题`, metrics.theme, theme);
       assertControls(`${theme} / ${item.title}`, metrics);
 
-      shotIndex += 1;
-      const file = path.join(themeDir, `${String(shotIndex).padStart(2, '0')}-${item.id}-${theme}.png`);
-      await shotDrawer(file);
-      t.log(`截图 ${THEME_DIR}/${path.basename(file)}`);
+      if (CAPTURE_SCREENSHOTS) {
+        shotIndex += 1;
+        const file = path.join(themeDir, `${String(shotIndex).padStart(2, '0')}-${item.id}-${theme}.png`);
+        await shotDrawer(file);
+        t.log(`截图 ${THEME_DIR}/${path.basename(file)}`);
+      }
       t.log(
         `THEME ${theme} / ${item.title}: ` +
           `轨道 ${metrics.tabTrack.height}/${metrics.tabTrack.bg.join('/')} → 选中 ${metrics.tabTrack.activeBg.join('/')}/${metrics.tabTrack.activeColor.join('/')}` +
@@ -654,10 +780,12 @@ export default async function settingsSpacing(t) {
     }
   }
 
-  execFileSync(
-    process.execPath,
-    [path.resolve(HERE, '../montage.mjs'), themeDir, '--cols', '2', '--out', 'themes-montage.png'],
-    { stdio: 'inherit' },
-  );
-  t.log(`${THEME_DIR}/themes-montage.png`);
+  if (CAPTURE_SCREENSHOTS) {
+    execFileSync(
+      process.execPath,
+      [path.resolve(HERE, '../montage.mjs'), themeDir, '--cols', '2', '--out', 'themes-montage.png'],
+      { stdio: 'inherit' },
+    );
+    t.log(`${THEME_DIR}/themes-montage.png`);
+  }
 }

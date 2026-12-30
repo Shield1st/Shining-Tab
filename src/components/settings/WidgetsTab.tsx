@@ -114,7 +114,7 @@ function CitySearch() {
         hint={loading ? '搜索中…' : undefined}
         footer={
           <>
-            {failed && <HintText spaced tone="warning">搜索失败，请重试</HintText>}
+            {failed && <HintText tone="warning">搜索失败，请重试</HintText>}
             {results.length > 0 && (
               <div className="max-h-56 space-y-1 overflow-y-auto">
                 {results.map((result, index) => (

@@ -1,5 +1,5 @@
 import { useRef, useEffect } from 'react';
-import { Globe, Clock, Search, Cloud } from 'lucide-react';
+import { Globe, Clock, Search, Cloud, Calendar } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { useOverlayEscape } from '../utils/overlayGuard';
@@ -63,6 +63,14 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
         >
             <Cloud size={18} className="text-orange-500 group-hover:text-white/80"/>
             <span className="text-sm">天气</span>
+        </button>
+
+        <button 
+          onClick={() => handleAddWidget('calendar')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <Calendar size={18} className="text-rose-500 group-hover:text-white/80"/>
+            <span className="text-sm">日历</span>
         </button>
         
         <div className="my-2 border-t border-zinc-200 dark:border-zinc-800"></div>

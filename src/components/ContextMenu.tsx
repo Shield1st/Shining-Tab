@@ -5,6 +5,7 @@ import {
   Clock,
   Search,
   Cloud,
+  Calendar,
   Plus,
   Settings,
   ChevronRight,
@@ -656,6 +657,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Cloud size={16} className={iconClass} />
               <span>天气</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('calendar')}
+              className={`${itemClass} group`}
+            >
+              <Calendar size={16} className={iconClass} />
+              <span>日历</span>
             </button>
           </div>
         )}

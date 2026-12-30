@@ -19,6 +19,7 @@ import { ClockWidget } from '../widgets/clock/ClockWidget'
 import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
+import { CalendarWidget } from '../widgets/calendar/CalendarWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
 import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
 
@@ -462,6 +463,8 @@ export function GridWrapper() {
         return <FolderWidget id={item.i} data={item.data} />
       case 'weather':
         return <WeatherWidget id={item.i} />
+      case 'calendar':
+        return <CalendarWidget id={item.i} />
       default:
         return (
           <div className="flex h-full items-center justify-center text-zinc-500">

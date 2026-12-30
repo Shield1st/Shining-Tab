@@ -173,6 +173,20 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
   },
 };
 
+export type CalendarWeekStart = 'monday' | 'sunday';
+
+export interface CalendarSettings {
+  weekStartsOn: CalendarWeekStart;
+  showLunar: boolean;
+  showHolidays: boolean;
+}
+
+export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
+  weekStartsOn: 'monday',
+  showLunar: true,
+  showHolidays: true,
+};
+
 export interface WidgetSettings {
   clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
   /**
@@ -183,6 +197,7 @@ export interface WidgetSettings {
    */
   weather: { locationMode: 'city'; city: WeatherCity | null };
   search: { suggest: boolean };
+  calendar: CalendarSettings;
   pomodoro: PomodoroSettings;
   showFocusGlance: boolean;
 }
@@ -191,6 +206,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   clock: { hour24: true, showSeconds: false, showLunar: true },
   weather: { locationMode: 'city', city: null },
   search: { suggest: true },
+  calendar: { ...DEFAULT_CALENDAR_SETTINGS },
   pomodoro: { ...DEFAULT_POMODORO_SETTINGS },
   showFocusGlance: false,
 };
@@ -200,6 +216,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   clock: { w: 2, h: 2 },
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
+  calendar: { w: 2, h: 2 },
   shortcut: { w: 1, h: 1 },
   folder: { w: 1, h: 1 },
 };
@@ -452,11 +469,14 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 
+const CALENDAR_WEEK_STARTS: readonly CalendarWeekStart[] = ['monday', 'sunday'];
+
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
   const weather = isRecord(widgets.weather) ? widgets.weather : {};
   const search = isRecord(widgets.search) ? widgets.search : {};
+  const calendar = isRecord(widgets.calendar) ? widgets.calendar : {};
   const pomodoro = isRecord(widgets.pomodoro) ? widgets.pomodoro : {};
   const city = isRecord(weather.city) ? weather.city : null;
   const validCity =
@@ -483,6 +503,15 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       city: validCity,
     },
     search: { suggest: bool(search.suggest, DEFAULT_WIDGET_SETTINGS.search.suggest) },
+    calendar: {
+      weekStartsOn: pick(
+        calendar.weekStartsOn,
+        CALENDAR_WEEK_STARTS,
+        DEFAULT_CALENDAR_SETTINGS.weekStartsOn,
+      ),
+      showLunar: bool(calendar.showLunar, DEFAULT_CALENDAR_SETTINGS.showLunar),
+      showHolidays: bool(calendar.showHolidays, DEFAULT_CALENDAR_SETTINGS.showHolidays),
+    },
     pomodoro: {
       focusMinutes: clampNumber(pomodoro.focusMinutes, 5, 90, DEFAULT_POMODORO_SETTINGS.focusMinutes),
       shortBreakMinutes: clampNumber(

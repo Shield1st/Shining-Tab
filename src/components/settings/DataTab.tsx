@@ -8,6 +8,7 @@ import {
   formatBackupFreshness,
   getLastBackupAt,
   getRollbackSnapshot,
+  MAX_BACKUP_FILE_BYTES,
   parseBackup,
   recordLastBackupAt,
   restoreBackup,
@@ -297,6 +298,14 @@ export function DataTab() {
     if (!file) return;
 
     setBackupMessage(null);
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      const maxMb = Math.round(MAX_BACKUP_FILE_BYTES / (1024 * 1024));
+      setBackupMessage({
+        tone: 'error',
+        text: `导入失败：备份文件过大（最大支持 ${maxMb} MB）`,
+      });
+      return;
+    }
     try {
       const backup = parseBackup(await file.text());
       setIsPasteOpen(false);

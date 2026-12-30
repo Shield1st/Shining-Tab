@@ -20,6 +20,24 @@ export type SafeRasterIconMimeType = (typeof SAFE_RASTER_ICON_MIME_TYPES)[number
 
 const SAFE_RASTER_ICON_MIME_SET = new Set<string>(SAFE_RASTER_ICON_MIME_TYPES);
 
+export const SAFE_WALLPAPER_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+] as const;
+
+export type SafeWallpaperMimeType = (typeof SAFE_WALLPAPER_MIME_TYPES)[number];
+
+const SAFE_WALLPAPER_MIME_SET = new Set<string>(SAFE_WALLPAPER_MIME_TYPES);
+
+export function isAllowedWallpaperMime(mime: string | null | undefined): mime is SafeWallpaperMimeType {
+  if (typeof mime !== 'string') return false;
+  const normalized = mime.split(';')[0].trim().toLowerCase();
+  return SAFE_WALLPAPER_MIME_SET.has(normalized);
+}
+
 export const SAFE_RASTER_ICON_ACCEPT = SAFE_RASTER_ICON_MIME_TYPES.join(',');
 
 export const MAX_SHORTCUT_ICON_BYTES = 512 * 1024;

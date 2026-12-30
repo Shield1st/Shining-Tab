@@ -44,6 +44,7 @@ import {
   getRollbackSnapshot,
   LAST_BACKUP_AT_KEY,
   LAYOUT_STORAGE_KEY,
+  MAX_BACKUP_FILE_BYTES,
   mergeShortcutPages,
   normalizeShortcutUrl,
   parseBackup,
@@ -273,6 +274,75 @@ describe('parseBackup', () => {
       banned: false,
       hasBlob: true,
     });
+  });
+
+  it('restricts wallpaper data URLs to safe raster MIME types in both v1 and v2 backups', () => {
+    for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']) {
+      const validV2 = v2File();
+      validV2.wallpaperLibrary.local[0].dataUrl = `data:${mime};base64,QUJD`;
+      expect(parseBackup(JSON.stringify(validV2)).wallpaperLibrary.local[0].dataUrl).toBe(
+        `data:${mime};base64,QUJD`,
+      );
+
+      const validV1 = v1File();
+      validV1.localWallpaper = { type: 'text/html', dataUrl: `data:${mime};base64,QUJD` };
+      const parsedV1 = parseBackup(JSON.stringify(validV1));
+      expect(parsedV1.localWallpaper).toEqual({
+        type: mime,
+        dataUrl: `data:${mime};base64,QUJD`,
+      });
+    }
+
+    for (const unsafeUrl of [
+      'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+      'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+',
+      'data:text/html,<script>alert(1)</script>',
+      'data:application/javascript;base64,YWxlcnQoMSk=',
+    ]) {
+      const badV2 = v2File();
+      badV2.wallpaperLibrary.local[0].dataUrl = unsafeUrl;
+      expect(() => parseBackup(JSON.stringify(badV2))).toThrow('备份文件中的图片数据无效');
+
+      const badV1 = v1File();
+      badV1.localWallpaper.dataUrl = unsafeUrl;
+      expect(() => parseBackup(JSON.stringify(badV1))).toThrow('备份文件中的图片数据无效');
+
+      const badV1Str = { ...v1File(), localWallpaper: unsafeUrl };
+      expect(() => parseBackup(JSON.stringify(badV1Str))).toThrow('备份文件中的图片数据无效');
+    }
+  });
+
+  it('strips store action keys and unknown keys from layoutStorage.state and sanitizes WallpaperMeta URLs', () => {
+    const crafted = v2File();
+    Object.assign(crafted.layoutStorage.state, {
+      getVisibleLayout: 'pwned',
+      addItem: 'pwned',
+      setHydrated: false,
+      unknownKey: { evil: true },
+    });
+    Object.assign(crafted.wallpaperLibrary.favorites[0], {
+      pageUrl: 'javascript:alert(1)',
+      downloadUrl: 'https://bing.com/wallpaper.jpg',
+      downloadLocation: 'data:text/html,evil',
+      mimeType: 'image/svg+xml',
+    });
+
+    const parsed = parseBackup(JSON.stringify(crafted));
+    expect(parsed.layoutStorage.state).not.toHaveProperty('getVisibleLayout');
+    expect(parsed.layoutStorage.state).not.toHaveProperty('addItem');
+    expect(parsed.layoutStorage.state).not.toHaveProperty('setHydrated');
+    expect(parsed.layoutStorage.state).not.toHaveProperty('unknownKey');
+
+    const fav = parsed.wallpaperLibrary.favorites[0];
+    expect(fav.pageUrl).toBeUndefined();
+    expect(fav.downloadUrl).toBe('https://bing.com/wallpaper.jpg');
+    expect(fav.downloadLocation).toBeUndefined();
+    expect(fav.mimeType).toBeUndefined();
+  });
+
+  it('rejects backup JSON payloads exceeding MAX_BACKUP_FILE_BYTES', () => {
+    const oversized = 'a'.repeat(MAX_BACKUP_FILE_BYTES + 1);
+    expect(() => parseBackup(oversized)).toThrow('备份文件过大（最大支持 100 MB）');
   });
 });
 

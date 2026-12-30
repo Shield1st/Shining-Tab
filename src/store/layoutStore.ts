@@ -306,6 +306,39 @@ function findItemLocation(pages: LayoutItem[][], itemId: string) {
   return null;
 }
 
+function cloneLayoutItem(item: LayoutItem): LayoutItem {
+  return {
+    ...item,
+    data: item.data
+      ? {
+          ...item.data,
+          items: Array.isArray(item.data.items)
+            ? item.data.items.map((shortcut) => ({ ...shortcut }))
+            : item.data.items,
+        }
+      : undefined,
+  };
+}
+
+function getItemLabel(item: LayoutItem): string {
+  const title = item.data?.title?.trim();
+  if (title) return title;
+  switch (item.type) {
+    case 'clock':
+      return '时钟';
+    case 'search':
+      return '搜索栏';
+    case 'weather':
+      return '天气';
+    case 'folder':
+      return '文件夹';
+    case 'shortcut':
+      return '快捷方式';
+    default:
+      return '组件';
+  }
+}
+
 /** v0.3.1 default page on the 16-column grid (DESIGN §10.1). */
 const DEFAULT_PAGE: LayoutItem[] = [
   { i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
@@ -535,6 +568,11 @@ export const useLayoutStore = create<LayoutState>()(
 
       removeItem: (id) => {
         const { pages } = get();
+        const location = findItemLocation(pages, id);
+        if (!location) return;
+
+        const snapshot = cloneLayoutItem(location.item);
+        const sourcePageIndex = location.pageIndex;
         const newPages = pages.map((page) => page.filter((item) => item.i !== id));
         set((state) => ({
           pages: newPages,
@@ -547,6 +585,53 @@ export const useLayoutStore = create<LayoutState>()(
           draggingFolderShortcut:
             state.draggingFolderShortcut?.folderId === id ? null : state.draggingFolderShortcut,
         }));
+
+        toast(`已删除「${getItemLabel(snapshot)}」`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            const { pages: currentPages } = get();
+            if (currentPages.length === 0) return;
+            if (findItemLocation(currentPages, snapshot.i)) return;
+
+            const targetPageIndex = Math.min(Math.max(0, sourcePageIndex), currentPages.length - 1);
+            const desired = { x: snapshot.x, y: snapshot.y };
+
+            if (snapshot.pinned) {
+              const obstacles = obstaclesFor(currentPages, { i: snapshot.i, pinned: true }, 0);
+              const pinnedPos = findNearestFree(obstacles, snapshot.w, snapshot.h, desired);
+
+              if (pinnedPos) {
+                const nextPages = currentPages.map((page) => [...page]);
+                nextPages[0] = [
+                  ...(nextPages[0] ?? []),
+                  { ...cloneLayoutItem(snapshot), ...pinnedPos, pinned: true },
+                ];
+                set({ pages: nextPages });
+                return;
+              }
+            }
+
+            const position = placeNewItem(
+              currentPages,
+              targetPageIndex,
+              snapshot.w,
+              snapshot.h,
+              desired,
+            );
+
+            if (!position) {
+              toast('当前页已满，无法撤销删除', { tone: 'error' });
+              return;
+            }
+
+            const nextPages = currentPages.map((page) => [...page]);
+            nextPages[targetPageIndex] = [
+              ...(nextPages[targetPageIndex] ?? []),
+              { ...cloneLayoutItem(snapshot), ...position, pinned: false },
+            ];
+            set({ pages: nextPages });
+          },
+        });
       },
 
       removeShortcutFromFolder: (folderId, shortcutId) => {

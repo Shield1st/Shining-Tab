@@ -96,7 +96,7 @@ export interface LayoutItemData {
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'search' | 'weather' | 'shortcut' | 'folder' | string;
+export type WidgetType = 'clock' | 'search' | 'weather' | 'calendar' | 'shortcut' | 'folder' | string;
 
 export interface LayoutItem {
   i: string;
@@ -204,6 +204,7 @@ interface LayoutState {
     clock?: Partial<WidgetSettings['clock']>;
     weather?: Partial<WidgetSettings['weather']>;
     search?: Partial<WidgetSettings['search']>;
+    calendar?: Partial<WidgetSettings['calendar']>;
     pomodoro?: Partial<WidgetSettings['pomodoro']>;
     showFocusGlance?: boolean;
   }) => void;
@@ -333,6 +334,8 @@ function getItemLabel(item: LayoutItem): string {
       return '搜索栏';
     case 'weather':
       return '天气';
+    case 'calendar':
+      return '日历';
     case 'folder':
       return '文件夹';
     case 'shortcut':
@@ -447,6 +450,7 @@ export const useLayoutStore = create<LayoutState>()(
         clock: { ...DEFAULT_WIDGET_SETTINGS.clock },
         weather: { ...DEFAULT_WIDGET_SETTINGS.weather },
         search: { ...DEFAULT_WIDGET_SETTINGS.search },
+        calendar: { ...DEFAULT_WIDGET_SETTINGS.calendar },
         pomodoro: { ...DEFAULT_WIDGET_SETTINGS.pomodoro },
         showFocusGlance: DEFAULT_WIDGET_SETTINGS.showFocusGlance,
       },
@@ -1012,6 +1016,9 @@ export const useLayoutStore = create<LayoutState>()(
               search: config.search
                 ? { ...state.widgets.search, ...config.search }
                 : state.widgets.search,
+              calendar: config.calendar
+                ? { ...state.widgets.calendar, ...config.calendar }
+                : state.widgets.calendar,
               pomodoro: nextPomodoroSettings,
               showFocusGlance:
                 typeof config.showFocusGlance === 'boolean'

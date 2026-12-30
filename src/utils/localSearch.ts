@@ -349,7 +349,7 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       commandId: 'open-settings-widgets',
       title: '打开组件设置',
       subtitle: '设置 · 组件',
-      keywords: ['组件', '时钟', '天气', '设置', 'widgets', 'clock', 'weather', 'settings'],
+      keywords: ['组件', '时钟', '天气', '日历', '设置', 'widgets', 'clock', 'weather', 'calendar', 'settings'],
       settingsTab: 'widgets',
     },
     {

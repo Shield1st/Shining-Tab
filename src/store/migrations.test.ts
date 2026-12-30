@@ -329,4 +329,43 @@ describe('migrateLayoutState', () => {
       },
     ]);
   });
+
+  it('fills default calendar settings for legacy backups and sanitizes invalid calendar values', () => {
+    const legacy = migrateWidgets({
+      clock: { hour24: false, showSeconds: true, showLunar: false },
+      weather: { locationMode: 'city', city: null },
+      search: { suggest: true },
+    });
+    expect(legacy.calendar).toEqual({
+      weekStartsOn: 'monday',
+      showLunar: true,
+      showHolidays: true,
+    });
+
+    const sanitized = migrateWidgets({
+      calendar: {
+        weekStartsOn: 'wednesday',
+        showLunar: 'no',
+        showHolidays: false,
+      },
+    });
+    expect(sanitized.calendar).toEqual({
+      weekStartsOn: 'monday',
+      showLunar: true,
+      showHolidays: false,
+    });
+
+    const custom = migrateWidgets({
+      calendar: {
+        weekStartsOn: 'sunday',
+        showLunar: false,
+        showHolidays: true,
+      },
+    });
+    expect(custom.calendar).toEqual({
+      weekStartsOn: 'sunday',
+      showLunar: false,
+      showHolidays: true,
+    });
+  });
 });

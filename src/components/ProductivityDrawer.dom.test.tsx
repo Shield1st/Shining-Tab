@@ -7,6 +7,8 @@ import {
   useLayoutStore,
 } from '../store/layoutStore';
 import { PRODUCTIVITY_TAB_KEY } from './productivityNavigation';
+import { getFocusableElements } from '../hooks/useDialogFocusTrap';
+import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import App from '../App';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -42,6 +44,7 @@ function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState
 describe('ProductivityDrawer', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetOverlayStackForTests();
     if (typeof window.matchMedia !== 'function') {
       Object.defineProperty(window, 'matchMedia', {
         writable: true,
@@ -72,6 +75,7 @@ describe('ProductivityDrawer', () => {
 
   afterEach(() => {
     cleanup();
+    resetOverlayStackForTests();
     vi.restoreAllMocks();
   });
 
@@ -291,5 +295,68 @@ describe('ProductivityDrawer', () => {
     expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
     expect(useLayoutStore.getState().productivity.pomodoro.completedToday).toBe(2);
     expect(useLayoutStore.getState().productivity.pomodoro.completedDate).toBe('2026-01-01');
+  });
+
+  it('exposes dialog ARIA semantics, traps Tab/Shift+Tab, pauses for CommandPalette, and restores focus to trigger on close', async () => {
+    render(<App />);
+
+    const trigger = screen.getByTestId('productivity-trigger');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    const drawer = await screen.findByTestId('productivity-drawer');
+
+    // Dialog ARIA attributes
+    expect(drawer.getAttribute('role')).toBe('dialog');
+    expect(drawer.getAttribute('aria-modal')).toBe('true');
+    expect(drawer.getAttribute('aria-labelledby')).toBe('productivity-drawer-title');
+    expect(drawer.getAttribute('tabindex')).toBe('-1');
+    expect(screen.getByRole('dialog', { name: '效率面板' })).toBe(drawer);
+
+    // Focus moves inside drawer on open
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    const closeButton = screen.getByRole('button', { name: '关闭效率面板' });
+    expect(document.activeElement).toBe(closeButton);
+
+    const focusables = getFocusableElements(drawer);
+    expect(focusables.length).toBeGreaterThan(2);
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+
+    // Shift+Tab from first wraps to last
+    first.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // Tab from last wraps to first
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+
+    // Opening CommandPalette pauses drawer focus trap without restoring focus to trigger
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const paletteInput = await screen.findByTestId('command-palette-input');
+    expect(document.activeElement).toBe(paletteInput);
+    expect(document.activeElement).not.toBe(trigger);
+
+    const tabWhilePaused = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(tabWhilePaused);
+    expect(tabWhilePaused.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(paletteInput);
+
+    // Closing CommandPalette via Escape keeps ProductivityDrawer open and resumes focus trap
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('command-palette')).toBeNull();
+    });
+    expect(screen.getByTestId('productivity-drawer')).toBeTruthy();
+    expect(drawer.contains(document.activeElement)).toBe(true);
+
+    // Closing ProductivityDrawer via Escape restores focus to productivity-trigger
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('productivity-drawer')).toBeNull();
+    });
+    expect(document.activeElement).toBe(trigger);
   });
 });

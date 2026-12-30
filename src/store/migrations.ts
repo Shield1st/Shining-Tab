@@ -171,6 +171,11 @@ export interface TodoItem {
   createdAt: number;
 }
 
+export interface PomodoroHistoryEntry {
+  count: number;
+  minutes: number;
+}
+
 export interface PomodoroState {
   phase: PomodoroPhase;
   status: PomodoroStatus;
@@ -180,6 +185,7 @@ export interface PomodoroState {
   completedToday: number;
   completedDate: string;
   cycleCount: number;
+  history: Record<string, PomodoroHistoryEntry>;
 }
 
 export interface ProductivityState {
@@ -214,6 +220,7 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
     completedToday: 0,
     completedDate: '',
     cycleCount: 0,
+    history: {},
   },
 };
 
@@ -861,6 +868,59 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
 const POMODORO_AMBIENT_SOUNDS: readonly PomodoroAmbientSound[] = ['off', 'white', 'rain', 'warm'];
 const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
 const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
+export const MAX_POMODORO_HISTORY_DAYS = 7;
+
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const isValidDateKey = (key: string): boolean => {
+  const match = DATE_KEY_RE.exec(key);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
+export const sanitizePomodoroHistory = (
+  raw: unknown,
+): Record<string, PomodoroHistoryEntry> => {
+  if (!isRecord(raw)) return {};
+  const entries: [string, PomodoroHistoryEntry][] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isValidDateKey(key) || !isRecord(value)) continue;
+    const { count, minutes } = value;
+    if (
+      typeof count !== 'number' ||
+      !Number.isFinite(count) ||
+      count < 0 ||
+      typeof minutes !== 'number' ||
+      !Number.isFinite(minutes) ||
+      minutes < 0
+    ) {
+      continue;
+    }
+    entries.push([
+      key,
+      {
+        count: Math.floor(count),
+        minutes: Math.floor(minutes),
+      },
+    ]);
+  }
+  entries.sort((a, b) => b[0].localeCompare(a[0]));
+  const bounded = entries.slice(0, MAX_POMODORO_HISTORY_DAYS).reverse();
+  const result: Record<string, PomodoroHistoryEntry> = {};
+  for (const [key, entry] of bounded) {
+    result[key] = entry;
+  }
+  return result;
+};
 
 const phaseMinutes = (phase: PomodoroPhase, settings: PomodoroSettings): number => {
   switch (phase) {
@@ -935,6 +995,7 @@ export const migrateProductivity = (
       completedDate:
         typeof rawPomodoro.completedDate === 'string' ? rawPomodoro.completedDate : '',
       cycleCount: clampNumber(rawPomodoro.cycleCount, 0, 3, 0),
+      history: sanitizePomodoroHistory(rawPomodoro.history),
     },
   };
 };

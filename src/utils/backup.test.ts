@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WallpaperMeta } from '../wallpaper/types';
 import { fitsInGrid, GRID_COLS, GRID_ROWS, overlaps } from '../layout/placement';
 import type { LayoutItem } from '../store/layoutStore';
+import { migrateLayoutState } from '../store/migrations';
 
 const engineMocks = vi.hoisted(() => ({
   exportForBackup: vi.fn(),
@@ -493,6 +494,10 @@ describe('restoreBackup', () => {
         completedToday: 2,
         completedDate: '2026-12-29',
         cycleCount: 2,
+        history: {
+          '2026-12-28': { count: 1, minutes: 25 },
+          '2026-12-29': { count: 2, minutes: 50 },
+        },
       },
     };
     const storedEnvelope = {
@@ -516,6 +521,40 @@ describe('restoreBackup', () => {
     expect(restoredRaw).toBeTruthy();
     const restored = JSON.parse(restoredRaw!);
     expect(restored.state.productivity).toEqual(productivityState);
+
+    // Legacy v5 backup missing pomodoro.history imports cleanly with history defaulted to {}
+    const legacyBackup = parseBackup(
+      JSON.stringify({
+        ...exported,
+        layoutStorage: {
+          version: 5,
+          state: {
+            pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+            currentPage: 0,
+            productivity: {
+              ...productivityState,
+              pomodoro: {
+                phase: 'focus',
+                status: 'idle',
+                remainingMs: 1_500_000,
+                endAt: null,
+                focusLabel: '',
+                completedToday: 1,
+                completedDate: '2026-12-29',
+                cycleCount: 1,
+              },
+            },
+          },
+        },
+      }),
+    );
+    await restoreBackup(legacyBackup);
+    const legacyRestored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    const rehydrated = migrateLayoutState(legacyRestored.state, legacyRestored.version);
+    expect(
+      (rehydrated.productivity as { pomodoro: { history: Record<string, unknown> } }).pomodoro
+        .history,
+    ).toEqual({});
   });
 });
 

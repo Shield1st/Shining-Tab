@@ -6,7 +6,9 @@ import {
   DEFAULT_PRODUCTIVITY_STATE,
   useLayoutStore,
 } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
 import { PRODUCTIVITY_TAB_KEY } from './productivityNavigation';
+import { getLocalDateKey } from '../widgets/pomodoro/pomodoroTimer';
 import App from '../App';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -67,6 +69,7 @@ describe('ProductivityDrawer', () => {
         },
       );
     }
+    useToastStore.setState({ toasts: [] });
     resetStore();
   });
 
@@ -291,5 +294,130 @@ describe('ProductivityDrawer', () => {
     expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
     expect(useLayoutStore.getState().productivity.pomodoro.completedToday).toBe(2);
     expect(useLayoutStore.getState().productivity.pomodoro.completedDate).toBe('2026-01-01');
+  });
+
+  it('supports inline editing, reordering, undoable delete/clear, and focus/Pomodoro promotion on todos', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByTestId('productivity-trigger'));
+    await screen.findByTestId('productivity-drawer');
+
+    const todoInput = screen.getByTestId('todo-input') as HTMLInputElement;
+    fireEvent.change(todoInput, { target: { value: '第一条任务' } });
+    fireEvent.click(screen.getByTestId('todo-add-btn'));
+    fireEvent.change(todoInput, { target: { value: '第二条任务' } });
+    fireEvent.click(screen.getByTestId('todo-add-btn'));
+
+    const [t1, t2] = useLayoutStore.getState().productivity.todos;
+
+    // Inline edit via edit button + Enter save
+    fireEvent.click(screen.getByTestId(`todo-edit-${t1.id}`));
+    const editInput = screen.getByTestId(`todo-edit-input-${t1.id}`) as HTMLInputElement;
+    fireEvent.change(editInput, { target: { value: '  已编辑的任务一  ' } });
+    fireEvent.keyDown(editInput, { key: 'Enter' });
+    expect(useLayoutStore.getState().productivity.todos[0].text).toBe('已编辑的任务一');
+
+    // Inline edit via double-click + Escape cancels without closing drawer
+    fireEvent.doubleClick(screen.getByTestId(`todo-text-${t1.id}`));
+    const editInput2 = screen.getByTestId(`todo-edit-input-${t1.id}`) as HTMLInputElement;
+    fireEvent.change(editInput2, { target: { value: '不应保存' } });
+    fireEvent.keyDown(editInput2, { key: 'Escape' });
+    expect(useLayoutStore.getState().productivity.todos[0].text).toBe('已编辑的任务一');
+    expect(screen.getByTestId('productivity-drawer')).toBeTruthy();
+
+    // Empty edit does not mutate store
+    fireEvent.click(screen.getByTestId(`todo-edit-${t1.id}`));
+    const editInput3 = screen.getByTestId(`todo-edit-input-${t1.id}`) as HTMLInputElement;
+    fireEvent.change(editInput3, { target: { value: '   ' } });
+    fireEvent.keyDown(editInput3, { key: 'Enter' });
+    expect(useLayoutStore.getState().productivity.todos[0].text).toBe('已编辑的任务一');
+
+    // Reorder second todo up
+    fireEvent.click(screen.getByTestId(`todo-move-up-${t2.id}`));
+    expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([t2.id, t1.id]);
+
+    // Delete todo + undo via toast action restores it at original index
+    fireEvent.click(screen.getByTestId(`todo-delete-${t2.id}`));
+    expect(useLayoutStore.getState().productivity.todos).toHaveLength(1);
+    const undoBtn = await screen.findByTestId('toast-action');
+    expect(undoBtn.textContent).toBe('撤销');
+    fireEvent.click(undoBtn);
+    expect(useLayoutStore.getState().productivity.todos.map((t) => t.id)).toEqual([t2.id, t1.id]);
+
+    // Promote to dailyFocus
+    fireEvent.click(screen.getByTestId(`todo-promote-focus-${t2.id}`));
+    expect(useLayoutStore.getState().productivity.dailyFocus).toBe('第二条任务');
+    expect(useLayoutStore.getState().productivity.dailyFocusCompleted).toBe(false);
+
+    // Promote & start Pomodoro switches to pomodoro tab and starts running
+    fireEvent.click(screen.getByTestId(`todo-start-pomodoro-${t1.id}`));
+    expect(await screen.findByTestId('productivity-panel-pomodoro')).toBeTruthy();
+    expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('已编辑的任务一');
+    expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
+  });
+
+  it('supports copying Quick Notes and undoable clearing via footer buttons', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    resetStore({
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        notes: '临时草稿内容',
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
+      },
+    });
+    localStorage.setItem(PRODUCTIVITY_TAB_KEY, 'notes');
+    render(<App />);
+    fireEvent.click(screen.getByTestId('productivity-trigger'));
+    await screen.findByTestId('productivity-panel-notes');
+
+    // Copy notes
+    fireEvent.click(screen.getByTestId('notes-copy-btn'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('临时草稿内容');
+    });
+    expect(await screen.findByTestId('toaster')).toBeTruthy();
+
+    // Clear notes + undo restores original text
+    useToastStore.setState({ toasts: [] });
+    fireEvent.click(screen.getByTestId('notes-clear-btn'));
+    expect(useLayoutStore.getState().productivity.notes).toBe('');
+    const undoBtn = await screen.findByTestId('toast-action');
+    fireEvent.click(undoBtn);
+    expect(useLayoutStore.getState().productivity.notes).toBe('临时草稿内容');
+  });
+
+  it('renders the 7-day Pomodoro focus history strip and updates on focus completion', async () => {
+    const todayKey = getLocalDateKey(Date.now());
+    const yesterdayKey = getLocalDateKey(Date.now() - 24 * 60 * 60 * 1000);
+    resetStore({
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        pomodoro: {
+          ...DEFAULT_PRODUCTIVITY_STATE.pomodoro,
+          completedToday: 1,
+          completedDate: todayKey,
+          history: {
+            [yesterdayKey]: { count: 2, minutes: 50 },
+            [todayKey]: { count: 1, minutes: 25 },
+          },
+        },
+      },
+    });
+    localStorage.setItem(PRODUCTIVITY_TAB_KEY, 'pomodoro');
+    render(<App />);
+    fireEvent.click(screen.getByTestId('productivity-trigger'));
+    await screen.findByTestId('productivity-panel-pomodoro');
+
+    expect(screen.getByTestId('pomodoro-history-card')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-history-summary').textContent).toBe('3 次 · 75 分钟');
+    expect(screen.getByTestId('pomodoro-history-bars').children).toHaveLength(7);
+
+    // Skipping focus increments today's history entry and 7-day totals
+    fireEvent.click(screen.getByTestId('pomodoro-skip-btn'));
+    expect(screen.getByTestId('pomodoro-history-summary').textContent).toBe('4 次 · 100 分钟');
   });
 });

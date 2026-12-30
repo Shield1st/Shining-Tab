@@ -52,14 +52,9 @@ export function usePomodoroTicker(): number {
 
   return getRemainingMs(
     {
-      phase: 'focus',
       status,
       remainingMs,
       endAt,
-      focusLabel: '',
-      completedToday: 0,
-      completedDate: '',
-      cycleCount: 0,
     },
     nowMs,
   );

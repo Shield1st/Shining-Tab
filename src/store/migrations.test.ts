@@ -336,12 +336,54 @@ describe('migrateLayoutState', () => {
       completedToday: 3,
       completedDate: '2026-12-29',
       cycleCount: 3,
+      history: {},
     });
 
     const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
     expect(migrated).not.toHaveProperty('isProductivityOpen');
     expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
     expect((migrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(false);
+  });
+
+  it('sanitizes pomodoro.history keys, values, and bounds to the 7 most recent days', () => {
+    const productivity = migrateProductivity(
+      {
+        pomodoro: {
+          history: {
+            '2026-12-20': { count: 1, minutes: 25 },
+            '2026-12-21': { count: 2, minutes: 50 },
+            '2026-12-22': { count: 1, minutes: 25 },
+            '2026-12-23': { count: 3.8, minutes: 75.9 },
+            '2026-12-24': { count: 1, minutes: 25 },
+            '2026-12-25': { count: 2, minutes: 50 },
+            '2026-12-26': { count: 1, minutes: 25 },
+            '2026-12-27': { count: 4, minutes: 100 },
+            '2026-12-28': { count: 2, minutes: 50 },
+            '2026-02-30': { count: 5, minutes: 125 }, // invalid calendar date
+            'not-a-date': { count: 1, minutes: 25 },
+            '2026-12-29': { count: -1, minutes: 25 }, // negative count
+            '2026-12-30': { count: 1, minutes: Number.NaN }, // non-finite minutes
+          },
+        },
+      },
+      DEFAULT_POMODORO_SETTINGS,
+    );
+
+    expect(Object.keys(productivity.pomodoro.history)).toEqual([
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+    ]);
+    expect(productivity.pomodoro.history['2026-12-23']).toEqual({ count: 3, minutes: 75 });
+    expect(productivity.pomodoro.history['2026-12-28']).toEqual({ count: 2, minutes: 50 });
+
+    // Missing or malformed history defaults safely to {}
+    expect(migrateProductivity({ pomodoro: {} }).pomodoro.history).toEqual({});
+    expect(migrateProductivity({ pomodoro: { history: ['bad'] } }).pomodoro.history).toEqual({});
   });
 
   it('defaults showFocusGlance to false for legacy snapshots and invalid values, preserving true', () => {

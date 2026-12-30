@@ -43,7 +43,7 @@ export function ShortcutGlyph({
 
   return (
     <div
-      className={twMerge(clsx('flex h-full w-full flex-col items-center justify-center', className))}
+      className={twMerge(clsx('flex w-full flex-col items-center justify-center', className))}
     >
       <div
         data-shortcut-merge-anchor
@@ -82,7 +82,7 @@ export function ShortcutGlyph({
         (labelVariant === 'wallpaper' ? (
           <span
             data-shortcut-label
-            className={twMerge(clsx('shining-label text-center', labelMaxWidthClassName, labelClassName))}
+            className={twMerge(clsx('shining-label shrink-0 text-center', labelMaxWidthClassName, labelClassName))}
             title={displayTitle}
           >
             {displayTitle}

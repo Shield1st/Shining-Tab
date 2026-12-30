@@ -97,6 +97,7 @@ html[data-tone="dark"] {
 
 .shining-label {
   display: block;
+  flex-shrink: 0;
   max-width: var(--label-max);
   overflow: hidden;
   color: var(--fg);

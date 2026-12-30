@@ -361,7 +361,7 @@ describe('localSearch', () => {
     });
     const enterCmd = inactive.find((cmd) => cmd.commandId === 'toggle-zen-mode');
     expect(enterCmd).toMatchObject({
-      title: '进入专注模式',
+      title: '进入纯净壁纸',
       subtitle: '隐藏组件，仅保留壁纸与极简时钟',
     });
 
@@ -370,9 +370,21 @@ describe('localSearch', () => {
       isZenMode: true,
       wallpaperSource: 'bing',
     });
-    expect(active.find((cmd) => cmd.commandId === 'toggle-zen-mode')?.title).toBe('退出专注模式');
+    expect(active.find((cmd) => cmd.commandId === 'toggle-zen-mode')?.title).toBe('退出纯净壁纸');
 
-    for (const query of ['专注', '极简', '禅', '壁纸', 'zen', 'focus', 'minimal', '切换专注模式']) {
+    for (const query of [
+      '纯净壁纸',
+      '切换纯净壁纸',
+      '专注',
+      '极简',
+      '禅',
+      '壁纸',
+      'zen',
+      'focus',
+      'minimal',
+      'ambient',
+      '切换专注模式',
+    ]) {
       const matched = searchLocalItems(query, {
         pages: samplePages,
         isEditMode: false,

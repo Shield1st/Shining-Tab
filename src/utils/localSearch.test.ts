@@ -361,7 +361,7 @@ describe('localSearch', () => {
     });
     const enterCmd = inactive.find((cmd) => cmd.commandId === 'toggle-zen-mode');
     expect(enterCmd).toMatchObject({
-      title: '进入专注模式',
+      title: '进入纯净壁纸',
       subtitle: '隐藏组件，仅保留壁纸与极简时钟',
     });
 
@@ -370,9 +370,21 @@ describe('localSearch', () => {
       isZenMode: true,
       wallpaperSource: 'bing',
     });
-    expect(active.find((cmd) => cmd.commandId === 'toggle-zen-mode')?.title).toBe('退出专注模式');
+    expect(active.find((cmd) => cmd.commandId === 'toggle-zen-mode')?.title).toBe('退出纯净壁纸');
 
-    for (const query of ['专注', '极简', '禅', '壁纸', 'zen', 'focus', 'minimal', '切换专注模式']) {
+    for (const query of [
+      '纯净壁纸',
+      '切换纯净壁纸',
+      '专注',
+      '极简',
+      '禅',
+      '壁纸',
+      'zen',
+      'focus',
+      'minimal',
+      'ambient',
+      '切换专注模式',
+    ]) {
       const matched = searchLocalItems(query, {
         pages: samplePages,
         isEditMode: false,
@@ -381,5 +393,50 @@ describe('localSearch', () => {
       });
       expect(matched.commands.map((cmd) => cmd.commandId)).toContain('toggle-zen-mode');
     }
+  });
+
+  it('indexes workspace names/icons and searches named workspace switch commands', () => {
+    const pageMeta = [
+      { name: '主页', icon: { type: 'lucide' as const, name: 'home' as const } },
+      { name: '开发', icon: { type: 'lucide' as const, name: 'code' as const } },
+      { name: '阅读', icon: { type: 'emoji' as const, value: '📚' } },
+      { name: '' },
+      { name: '设计', icon: { type: 'lucide' as const, name: 'palette' as const } },
+    ];
+
+    const { shortcuts, folders } = indexLayoutItems(samplePages, pageMeta);
+    expect(shortcuts.find((item) => item.title === 'MDN Web Docs')).toMatchObject({
+      pageName: '开发',
+      folderTitle: '开发工具',
+      pageIcon: { type: 'lucide', name: 'code' },
+    });
+    expect(folders.find((item) => item.title === '阅读列表')).toMatchObject({
+      pageName: '阅读',
+      pageIcon: { type: 'emoji', value: '📚' },
+    });
+
+    const devResults = searchLocalItems('开发', {
+      pages: samplePages,
+      pageMeta,
+      currentPage: 0,
+      isEditMode: false,
+      wallpaperSource: 'bing',
+    });
+    const switchDev = devResults.commands.find((cmd) => cmd.commandId === 'switch-page:1');
+    expect(switchDev).toMatchObject({
+      title: '切换到「开发」',
+      pageIndex: 1,
+      pageIcon: { type: 'lucide', name: 'code' },
+    });
+
+    // Unnamed page falls back to numeric title
+    const commands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      pageCount: 5,
+      pageMeta,
+      currentPage: 0,
+    });
+    expect(commands.find((cmd) => cmd.commandId === 'switch-page:3')?.title).toBe('切换到第 4 页');
   });
 });

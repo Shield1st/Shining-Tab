@@ -1,5 +1,6 @@
-import type { LayoutItem, PomodoroPhase, ShortcutIconMode } from '../store/layoutStore';
+import type { LayoutItem, PageIcon, PageMeta, PomodoroPhase, ShortcutIconMode } from '../store/layoutStore';
 import type { PomodoroStatus } from '../store/migrations';
+import { getPageDisplayName } from './workspacePages';
 import type { SettingsTab } from '../components/settings/navigation';
 import type { ProductivityTab } from '../components/productivityNavigation';
 import type { WallpaperSourceId } from '../wallpaper/types';
@@ -44,6 +45,8 @@ export interface ShortcutSearchItem {
   iconEmoji?: string;
   pageIndex: number;
   pageNumber: number;
+  pageName: string;
+  pageIcon?: PageIcon;
   pinned?: boolean;
   folderId?: string;
   folderTitle?: string;
@@ -57,6 +60,8 @@ export interface FolderSearchItem {
   itemCount: number;
   pageIndex: number;
   pageNumber: number;
+  pageName: string;
+  pageIcon?: PageIcon;
   pinned?: boolean;
 }
 
@@ -70,6 +75,7 @@ export interface CommandSearchItem {
   settingsTab?: SettingsTab;
   productivityTab?: ProductivityTab;
   pageIndex?: number;
+  pageIcon?: PageIcon;
 }
 
 export interface QuickCaptureItem {
@@ -94,6 +100,7 @@ export interface WorkspaceCommandOptions {
   isZenMode?: boolean;
   wallpaperSource: WallpaperSourceId;
   pageCount?: number;
+  pageMeta?: readonly PageMeta[];
   currentPage?: number;
   pomodoroStatus?: PomodoroStatus;
   pomodoroPhase?: PomodoroPhase;
@@ -155,7 +162,10 @@ export function extractHostname(url: string): string {
   }
 }
 
-export function indexLayoutItems(pages: LayoutItem[][]): {
+export function indexLayoutItems(
+  pages: LayoutItem[][],
+  pageMeta?: readonly PageMeta[],
+): {
   shortcuts: ShortcutSearchItem[];
   folders: FolderSearchItem[];
 } {
@@ -165,6 +175,8 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
   for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
     const pageItems = pages[pageIndex] ?? [];
     const pageNumber = pageIndex + 1;
+    const pageName = getPageDisplayName(pageIndex, pageMeta);
+    const pageIcon = pageMeta?.[pageIndex]?.icon;
 
     for (const item of pageItems) {
       if (item.type === 'shortcut') {
@@ -186,6 +198,8 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
           iconEmoji: item.data?.iconEmoji,
           pageIndex,
           pageNumber,
+          pageName,
+          pageIcon,
           pinned: item.pinned,
         });
       } else if (item.type === 'folder') {
@@ -200,6 +214,8 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
           itemCount: nestedItems.length,
           pageIndex,
           pageNumber,
+          pageName,
+          pageIcon,
           pinned: item.pinned,
         });
 
@@ -222,6 +238,8 @@ export function indexLayoutItems(pages: LayoutItem[][]): {
             iconEmoji: child.iconEmoji,
             pageIndex,
             pageNumber,
+            pageName,
+            pageIcon,
             pinned: item.pinned,
             folderId: item.i,
             folderTitle,
@@ -251,6 +269,7 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
     isZenMode = false,
     wallpaperSource,
     pageCount = 1,
+    pageMeta,
     currentPage = 0,
     pomodoroStatus = 'idle',
     pomodoroPhase = 'focus',
@@ -325,9 +344,11 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       kind: 'command',
       id: 'command:toggle-zen-mode',
       commandId: 'toggle-zen-mode',
-      title: isZenMode ? '退出专注模式' : '进入专注模式',
+      title: isZenMode ? '退出纯净壁纸' : '进入纯净壁纸',
       subtitle: '隐藏组件，仅保留壁纸与极简时钟',
       keywords: [
+        '纯净壁纸',
+        '切换纯净壁纸',
         '专注',
         '专注模式',
         '切换专注模式',
@@ -337,6 +358,8 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
         'zen',
         'focus',
         'minimal',
+        'ambient',
+        'wallpaper',
       ],
     },
     {
@@ -406,24 +429,31 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
   for (let pageIndex = 0; pageIndex < normalizedPageCount; pageIndex += 1) {
     if (pageIndex === currentPage) continue;
     const pageNumber = pageIndex + 1;
+    const customName = pageMeta?.[pageIndex]?.name?.trim();
+    const pageIcon = pageMeta?.[pageIndex]?.icon;
+    const keywords = [
+      ...(customName ? [customName, `切换到${customName}`, `切换${customName}`] : []),
+      '工作区',
+      'workspace',
+      '页面',
+      '切页',
+      '切换页面',
+      `第${pageNumber}页`,
+      `第 ${pageNumber} 页`,
+      `page ${pageNumber}`,
+      `page${pageNumber}`,
+      'switch',
+      'page',
+    ];
     commands.push({
       kind: 'command',
       id: `command:switch-page:${pageIndex}`,
       commandId: `switch-page:${pageIndex}`,
-      title: `切换到第 ${pageNumber} 页`,
-      subtitle: `跳转到第 ${pageNumber} 页桌面`,
-      keywords: [
-        '页面',
-        '切页',
-        '切换页面',
-        `第${pageNumber}页`,
-        `第 ${pageNumber} 页`,
-        `page ${pageNumber}`,
-        `page${pageNumber}`,
-        'switch',
-        'page',
-      ],
+      title: customName ? `切换到「${customName}」` : `切换到第 ${pageNumber} 页`,
+      subtitle: customName ? `跳转到第 ${pageNumber} 页 · ${customName}` : `跳转到第 ${pageNumber} 页桌面`,
+      keywords,
       pageIndex,
+      pageIcon,
     });
   }
 
@@ -538,12 +568,13 @@ function scoreShortcut(item: ShortcutSearchItem, query: string): number {
     scoreField(bareHost, query, 30),
     scoreField(item.hostname, query, 25),
     scoreField(item.folderTitle, query, 15),
+    scoreField(item.pageName, query, 12),
     scoreField(item.url, query, 10),
   );
 }
 
 function scoreFolder(item: FolderSearchItem, query: string): number {
-  return scoreField(item.title, query, 40);
+  return Math.max(scoreField(item.title, query, 40), scoreField(item.pageName, query, 12));
 }
 
 function scoreCommand(item: CommandSearchItem, query: string): number {
@@ -582,12 +613,13 @@ function rankItems<T extends { title: string }>(
 }
 
 export function searchLocalItems(query: string, options: LocalSearchOptions): LocalSearchResults {
-  const { shortcuts, folders } = indexLayoutItems(options.pages);
+  const { shortcuts, folders } = indexLayoutItems(options.pages, options.pageMeta);
   const commands = getWorkspaceCommands({
     isEditMode: options.isEditMode,
     isZenMode: options.isZenMode,
     wallpaperSource: options.wallpaperSource,
     pageCount: options.pages.length,
+    pageMeta: options.pageMeta,
     currentPage: options.currentPage,
     pomodoroStatus: options.pomodoroStatus,
     pomodoroPhase: options.pomodoroPhase,

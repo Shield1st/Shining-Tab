@@ -10,10 +10,16 @@ import {
   DEFAULT_WIDGET_SETTINGS,
   PERSIST_VERSION,
   migrateLayoutState,
+  normalizePageMeta,
+  sanitizePageIcon,
+  sanitizePageName,
   type AccentColorId,
   type AppearanceSettings,
   type CustomSearchEngine,
   type GeneralConfig,
+  type PageIcon,
+  type PageMeta,
+  type PageSwitcherPosition,
   type PomodoroPhase,
   type PomodoroSettings,
   type PomodoroState,
@@ -23,6 +29,7 @@ import {
   type WallpaperSettings,
   type WidgetRadiusId,
   type WidgetSettings,
+  type WorkspaceIconId,
 } from './migrations';
 import {
   completePomodoroPhase,
@@ -57,6 +64,9 @@ export type {
   AppearanceSettings,
   CustomSearchEngine,
   GeneralConfig,
+  PageIcon,
+  PageMeta,
+  PageSwitcherPosition,
   PomodoroPhase,
   PomodoroSettings,
   PomodoroState,
@@ -66,6 +76,7 @@ export type {
   WallpaperSettings,
   WidgetRadiusId,
   WidgetSettings,
+  WorkspaceIconId,
 };
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'text' | 'emoji' | 'manual';
@@ -148,6 +159,7 @@ interface FolderShortcutEditTarget {
 
 interface LayoutState {
   pages: LayoutItem[][];
+  pageMeta: PageMeta[];
   currentPage: number;
 
   isEditMode: boolean;
@@ -162,6 +174,8 @@ interface LayoutState {
   editingFolderShortcut: FolderShortcutEditTarget | null;
   pendingAddPosition: { x: number; y: number } | null;
   pendingShortcutData: { url: string; title: string } | null;
+  pendingShortcutFolderId: string | null;
+  pendingFolderRenameId: string | null;
   openFolderId: string | null;
   draggingFolderShortcut: FolderShortcutDragState | null;
 
@@ -188,6 +202,8 @@ interface LayoutState {
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
+  setPendingShortcutFolderId: (folderId: string | null) => void;
+  setPendingFolderRenameId: (id: string | null) => void;
   setOpenFolderId: (id: string | null) => void;
   setDraggingFolderShortcut: (dragState: FolderShortcutDragState | null) => void;
   addItem: (item: LayoutItem, targetPageIndex?: number) => boolean;
@@ -213,6 +229,7 @@ interface LayoutState {
   setCurrentPage: (page: number) => void;
   addPage: () => void;
   removePage: (pageIndex: number) => void;
+  updatePageMeta: (pageIndex: number, patch: { name?: string; icon?: PageIcon | null }) => void;
   toggleDeletePageDialog: () => void;
   togglePinned: (itemId: string) => void;
   getVisibleLayout: () => LayoutItem[];
@@ -394,6 +411,7 @@ export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 const partializeLayoutState = (state: LayoutState) => ({
   pages: state.pages,
+  pageMeta: state.pageMeta,
   isZenMode: state.isZenMode,
   wallpaper: state.wallpaper,
   appearance: state.appearance,
@@ -472,6 +490,10 @@ export const mergePersistedLayoutState = (persisted: unknown, current: LayoutSta
   const nextPages = Array.isArray(mergedRecord.pages)
     ? (mergedRecord.pages as LayoutItem[][])
     : current.pages;
+  mergedRecord.pageMeta = normalizePageMeta(
+    migrated.pageMeta ?? current.pageMeta,
+    nextPages.length,
+  );
   const maxPageIndex = Math.max(0, nextPages.length - 1);
   mergedRecord.currentPage = Math.min(Math.max(0, current.currentPage), maxPageIndex);
 
@@ -482,6 +504,7 @@ export const useLayoutStore = create<LayoutState>()(
   persist(
     (set, get) => ({
       pages: [DEFAULT_PAGE],
+      pageMeta: [{ name: '' }],
       currentPage: 0,
       isEditMode: false,
       isZenMode: false,
@@ -495,6 +518,8 @@ export const useLayoutStore = create<LayoutState>()(
       editingFolderShortcut: null,
       pendingAddPosition: null,
       pendingShortcutData: null,
+      pendingShortcutFolderId: null,
+      pendingFolderRenameId: null,
       openFolderId: null,
       draggingFolderShortcut: null,
 
@@ -634,7 +659,14 @@ export const useLayoutStore = create<LayoutState>()(
       setEditingFolderShortcut: (target) => set({ editingFolderShortcut: target }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
       setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
-      setOpenFolderId: (id) => set({ openFolderId: id }),
+      setPendingShortcutFolderId: (folderId) => set({ pendingShortcutFolderId: folderId }),
+      setPendingFolderRenameId: (id) => set({ pendingFolderRenameId: id }),
+      setOpenFolderId: (id) =>
+        set((state) => ({
+          openFolderId: id,
+          pendingFolderRenameId:
+            id && state.pendingFolderRenameId === id ? state.pendingFolderRenameId : null,
+        })),
       setDraggingFolderShortcut: (dragState) => set({ draggingFolderShortcut: dragState }),
 
       addItem: (item, targetPageIndex) => {
@@ -769,6 +801,10 @@ export const useLayoutStore = create<LayoutState>()(
         set((state) => ({
           pages: newPages,
           openFolderId: state.openFolderId === id ? null : state.openFolderId,
+          pendingFolderRenameId:
+            state.pendingFolderRenameId === id ? null : state.pendingFolderRenameId,
+          pendingShortcutFolderId:
+            state.pendingShortcutFolderId === id ? null : state.pendingShortcutFolderId,
           contextMenuTarget:
             state.contextMenuTarget?.type === 'layout-item' && state.contextMenuTarget.itemId === id
               ? null
@@ -1327,19 +1363,49 @@ export const useLayoutStore = create<LayoutState>()(
       },
 
       addPage: () => {
-        const { pages } = get();
+        const { pages, pageMeta } = get();
         if (pages.length >= MAX_PAGES) return;
         const newPages = [...pages, []];
-        set({ pages: newPages, currentPage: newPages.length - 1 });
+        const newPageMeta = [...normalizePageMeta(pageMeta, pages.length), { name: '' }];
+        set({ pages: newPages, pageMeta: newPageMeta, currentPage: newPages.length - 1 });
       },
 
       removePage: (pageIndex) => {
-        const { pages, currentPage } = get();
-        if (pages.length <= 1 || pageIndex === 0) return;
+        const { pages, pageMeta, currentPage } = get();
+        if (pages.length <= 1 || pageIndex === 0 || pageIndex < 0 || pageIndex >= pages.length) return;
 
         const newPages = pages.filter((_, index) => index !== pageIndex);
+        const newPageMeta = normalizePageMeta(pageMeta, pages.length).filter(
+          (_, index) => index !== pageIndex,
+        );
         const newCurrentPage = currentPage >= newPages.length ? newPages.length - 1 : currentPage;
-        set({ pages: newPages, currentPage: newCurrentPage, isDeletePageDialogOpen: false });
+        set({
+          pages: newPages,
+          pageMeta: newPageMeta,
+          currentPage: newCurrentPage,
+          isDeletePageDialogOpen: false,
+        });
+      },
+
+      updatePageMeta: (pageIndex, patch) => {
+        const { pages, pageMeta } = get();
+        if (pageIndex < 0 || pageIndex >= pages.length) return;
+
+        const normalized = normalizePageMeta(pageMeta, pages.length);
+        const existing = normalized[pageIndex] ?? { name: '' };
+        const nextName =
+          Object.prototype.hasOwnProperty.call(patch, 'name')
+            ? sanitizePageName(patch.name)
+            : existing.name;
+        const nextIcon = Object.prototype.hasOwnProperty.call(patch, 'icon')
+          ? patch.icon === null || patch.icon === undefined
+            ? undefined
+            : sanitizePageIcon(patch.icon)
+          : existing.icon;
+
+        const nextEntry: PageMeta = nextIcon ? { name: nextName, icon: nextIcon } : { name: nextName };
+        const nextPageMeta = normalized.map((entry, index) => (index === pageIndex ? nextEntry : entry));
+        set({ pageMeta: nextPageMeta });
       },
 
       togglePinned: (itemId) => {
@@ -1489,7 +1555,14 @@ export const useLayoutStore = create<LayoutState>()(
 
       startPomodoroTimer: (nowMs = Date.now()) => {
         const { productivity, widgets } = get();
-        const next = startPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        const started = startPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        const trimmedDailyFocus = productivity.dailyFocus.trim();
+        const next =
+          started.phase === 'focus' &&
+          started.focusLabel.trim().length === 0 &&
+          trimmedDailyFocus.length > 0
+            ? { ...started, focusLabel: trimmedDailyFocus }
+            : started;
         syncPomodoroAlarm(next.endAt);
         set({ productivity: { ...productivity, pomodoro: next } });
       },

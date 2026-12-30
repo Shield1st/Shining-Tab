@@ -5,7 +5,7 @@ import { wallpaperEngine } from '../wallpaper';
 import { MAX_LOCAL_BYTES } from '../wallpaper/engine';
 import { isRemoteSource, type WallpaperBackup, type WallpaperMeta } from '../wallpaper/types';
 import { GRID_COLS, GRID_ROWS, placeNewItem } from '../layout/placement';
-import { migrateLayoutState, PERSIST_VERSION } from '../store/migrations';
+import { migrateLayoutState, normalizePageMeta, PERSIST_VERSION } from '../store/migrations';
 import type { FolderShortcutItem, LayoutItem } from '../store/layoutStore';
 import { isAllowedWallpaperMime, sanitizeHttpUrl } from './safeUrl';
 
@@ -32,6 +32,7 @@ const MAX_PAGES = 5;
 
 const ALLOWED_PERSISTED_STATE_KEYS = [
   'pages',
+  'pageMeta',
   'currentPage',
   'isZenMode',
   'wallpaper',
@@ -809,7 +810,7 @@ const defaultFallbackEnvelope = (): FallbackPersistedEnvelope => ({
 const normalizeMigratedState = (envelope: PersistedEnvelope): Record<string, unknown> =>
   migrateLayoutState(envelope.state, envelope.version) as Record<string, unknown>;
 
-const LAYOUT_FIELDS = new Set(['pages', 'currentPage']);
+const LAYOUT_FIELDS = new Set(['pages', 'currentPage', 'pageMeta']);
 const WALLPAPER_FIELDS = new Set(['wallpaper']);
 
 const combineSelectiveState = (
@@ -822,6 +823,7 @@ const combineSelectiveState = (
   if (scope.layout) {
     next.pages = incoming.pages;
     next.currentPage = incoming.currentPage;
+    next.pageMeta = incoming.pageMeta;
   }
 
   if (scope.settings) {
@@ -891,6 +893,7 @@ export const restoreBackup = async (
     const nextState: Record<string, unknown> = {
       ...currentMigrated,
       pages: mergedPages,
+      pageMeta: normalizePageMeta(currentMigrated.pageMeta, mergedPages.length),
     };
     await storage.setItem(
       LAYOUT_STORAGE_KEY,

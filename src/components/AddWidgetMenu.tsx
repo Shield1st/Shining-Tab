@@ -1,11 +1,11 @@
 import { useRef, useEffect } from 'react';
-import { Globe, Globe2, Clock, Search, Cloud, Calendar } from 'lucide-react';
+import { Globe, Globe2, Clock, Search, Cloud, Calendar, FolderPlus } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { useOverlayEscape } from '../utils/overlayGuard';
 
 export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
-  const { addItem, toggleAddShortcut } = useLayoutStore();
+  const { addItem, toggleAddShortcut, setOpenFolderId, setPendingFolderRenameId } = useLayoutStore();
   const menuRef = useRef<HTMLDivElement>(null);
 
   useOverlayEscape('add-widget-menu', true, onClose);
@@ -31,6 +31,28 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
       h: size.h,
       type,
     });
+    onClose();
+  };
+
+  const handleAddFolder = () => {
+    const size = DEFAULT_ITEM_SIZES.folder ?? { w: 1, h: 1 };
+    const id = `folder-${Date.now()}`;
+    const added = addItem({
+      i: id,
+      x: 0,
+      y: Infinity,
+      w: size.w,
+      h: size.h,
+      type: 'folder',
+      data: {
+        title: '新建文件夹',
+        items: [],
+      },
+    });
+    if (added) {
+      setPendingFolderRenameId(id);
+      setOpenFolderId(id);
+    }
     onClose();
   };
 
@@ -92,6 +114,16 @@ export function AddWidgetMenu({ onClose }: { onClose: () => void }) {
         >
             <Globe size={18} className="text-green-500 group-hover:text-white/80"/>
             <span className="text-sm">网页快捷方式</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleAddFolder}
+          data-testid="add-folder-button"
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-indigo-500 hover:text-white rounded-lg transition-colors group"
+        >
+            <FolderPlus size={18} className="text-amber-500 group-hover:text-white/80"/>
+            <span className="text-sm">新建文件夹</span>
         </button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, PenLine } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../store/layoutStore';
@@ -6,8 +6,8 @@ import { openProductivityTab } from './productivityNavigation';
 
 /**
  * Opt-in ambient Daily Focus & pending todo glance strip for the New Tab canvas.
- * Stays hidden when disabled, during edit mode, or when there is neither a daily focus
- * nor pending todos to display.
+ * Stays hidden when disabled, during edit mode, or during pure wallpaper mode.
+ * Renders a subtle empty-state prompt pill when enabled with no daily focus or pending todos.
  */
 export function FocusGlanceBar() {
   const {
@@ -35,7 +35,21 @@ export function FocusGlanceBar() {
   const trimmedFocus = dailyFocus.trim();
   const pendingTodoCount = todos.reduce((count, todo) => (todo.completed ? count : count + 1), 0);
 
-  if (trimmedFocus.length === 0 && pendingTodoCount === 0) return null;
+  if (trimmedFocus.length === 0 && pendingTodoCount === 0) {
+    return (
+      <button
+        type="button"
+        data-testid="focus-glance-bar"
+        data-empty="true"
+        onClick={() => openProductivityTab('todo')}
+        title="点击设置今日专注或添加待办"
+        className="flex max-w-[min(460px,55vw)] items-center gap-1.5 rounded-full border border-white/30 bg-white/45 px-3 py-1.5 text-sm text-zinc-600 shadow-sm backdrop-blur-xl transition-colors hover:bg-white/70 hover:text-zinc-800 active:scale-95 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-black/45 dark:hover:text-zinc-100"
+      >
+        <PenLine size={13} className="shrink-0 opacity-75" />
+        <span data-testid="focus-glance-empty-cta">写下今日焦点</span>
+      </button>
+    );
+  }
 
   return (
     <div

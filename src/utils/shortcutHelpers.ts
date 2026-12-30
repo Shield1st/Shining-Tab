@@ -229,6 +229,45 @@ async function isUsableIconBlob(
   }
 }
 
+export function resolveShortcutDisplayTitle(title?: string, url?: string): string {
+  const trimmedTitle = title?.trim();
+  if (trimmedTitle) return trimmedTitle;
+
+  const trimmedUrl = url?.trim();
+  if (!trimmedUrl) return '';
+
+  // Incomplete protocol-only input such as "http://" or "https://"
+  if (/^https?:\/\/?$/i.test(trimmedUrl)) {
+    return '';
+  }
+
+  const withoutProtocol = trimmedUrl.replace(/^https?:\/\//i, '');
+  if (!withoutProtocol) return '';
+
+  const rawHostSegment = withoutProtocol
+    .split(/[/?#]/)[0]
+    ?.replace(/^[^@]*@/, '')
+    .replace(/:\d+$/, '')
+    .replace(/^www\./i, '')
+    .trim();
+
+  try {
+    const normalized = /^https?:\/\//i.test(trimmedUrl) ? trimmedUrl : `https://${trimmedUrl}`;
+    const parsedHost = new URL(normalized).hostname.replace(/^www\./i, '');
+    if (parsedHost) {
+      // Preserve non-ASCII hostnames (e.g. Chinese text) instead of punycode "xn--..."
+      if (parsedHost.startsWith('xn--') && rawHostSegment && !rawHostSegment.toLowerCase().startsWith('xn--')) {
+        return rawHostSegment;
+      }
+      return parsedHost;
+    }
+  } catch {
+    // Fall through to safe string extraction
+  }
+
+  return rawHostSegment || trimmedUrl;
+}
+
 export function getShortcutLetter(title: string): string {
   return title.trim().charAt(0).toUpperCase() || '?';
 }

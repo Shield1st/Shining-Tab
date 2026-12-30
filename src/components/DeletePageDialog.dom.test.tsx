@@ -50,10 +50,29 @@ describe('DeletePageDialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: '删除页面' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(screen.getByText('删除此页面后，该页面上的所有组件都将被永久删除。')).toBeTruthy();
+    expect(screen.getByText('删除「第 2 页」后，该页面上的所有组件都将被永久删除。')).toBeTruthy();
     expect(screen.getByText('此操作无法撤销。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '删除' })).toBeTruthy();
+  });
+
+  it('displays custom workspace name and icon when deleting a named page', () => {
+    useLayoutStore.setState({
+      isDeletePageDialogOpen: true,
+      currentPage: 1,
+      pageMeta: [
+        { name: '主页' },
+        { name: '工作', icon: { type: 'lucide', name: 'briefcase' } },
+        { name: '' },
+      ],
+    });
+
+    render(<DeletePageDialog />);
+
+    expect(screen.getByText('删除「工作」后，该页面上的所有组件都将被永久删除。')).toBeTruthy();
+    const identity = screen.getByTestId('delete-page-identity');
+    expect(identity.textContent).toContain('工作');
+    expect(identity.querySelector('[data-workspace-icon="lucide:briefcase"]')).toBeTruthy();
   });
 
   it('closes without deleting the page when cancelled via 取消 button, header close button, or backdrop', () => {

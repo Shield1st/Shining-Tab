@@ -819,4 +819,64 @@ describe('AddShortcutModal', () => {
       expect(screen.getByText('已选择自定义图片')).toBeTruthy();
     });
   });
+
+  it('pre-selects folder:<folderId> destination when pendingShortcutFolderId is set and saves into that folder', async () => {
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'folder-target',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '工作链接',
+              items: [],
+            },
+          },
+        ],
+      ],
+      pendingShortcutFolderId: 'folder-target',
+      isAddShortcutOpen: true,
+    });
+
+    const { container } = render(<AddShortcutModal />);
+
+    await waitFor(() => {
+      const select = container.querySelector('select') as HTMLSelectElement;
+      expect(select.value).toBe('folder:folder-target');
+    });
+
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+    const titleInput = screen.getByPlaceholderText('网站标题');
+    fireEvent.change(urlInput, { target: { value: 'https://github.com' } });
+    fireEvent.change(titleInput, { target: { value: 'GitHub' } });
+    fireEvent.submit(container.querySelector('form')!);
+
+    const state = useLayoutStore.getState();
+    expect(state.isAddShortcutOpen).toBe(false);
+    expect(state.pendingShortcutFolderId).toBeNull();
+    expect(state.pages[0][0].data?.items).toHaveLength(1);
+    expect(state.pages[0][0].data?.items?.[0].title).toBe('GitHub');
+    expect(state.pages[0][0].data?.items?.[0].url).toBe('https://github.com');
+  });
+
+  it('previews hostname initials G and B instead of H for empty-title URLs in text badge mode', () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+
+    const { container } = render(<AddShortcutModal />);
+    fireEvent.click(screen.getByRole('tab', { name: '文字徽标' }));
+
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com');
+    fireEvent.change(urlInput, { target: { value: 'https://github.com' } });
+    expect(container.querySelector('[data-icon-mode="text"]')?.textContent?.trim()).toBe('G');
+
+    fireEvent.change(urlInput, { target: { value: 'https://www.bilibili.com' } });
+    expect(container.querySelector('[data-icon-mode="text"]')?.textContent?.trim()).toBe('B');
+
+    fireEvent.change(urlInput, { target: { value: 'https://' } });
+    expect(container.querySelector('[data-icon-mode="text"]')?.textContent?.trim()).toBe('?');
+  });
 });

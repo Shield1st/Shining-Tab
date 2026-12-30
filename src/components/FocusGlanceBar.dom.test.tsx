@@ -60,13 +60,42 @@ describe('FocusGlanceBar', () => {
     expect(screen.queryByTestId('focus-glance-bar')).toBeNull();
   });
 
-  it('stays hidden when enabled but dailyFocus is empty and there are no pending todos', () => {
+  it('renders a clickable empty-state pill when enabled with empty dailyFocus and zero pending todos', () => {
     resetStore({
       widgets: { ...DEFAULT_WIDGET_SETTINGS, showFocusGlance: true },
       productivity: {
         ...DEFAULT_PRODUCTIVITY_STATE,
         dailyFocus: '   ',
         todos: [{ id: 't1', text: '已完成任务', completed: true, createdAt: 1 }],
+      },
+    });
+
+    const dispatchedTabs: string[] = [];
+    const listener = (event: Event) => {
+      dispatchedTabs.push((event as CustomEvent<string>).detail);
+    };
+    window.addEventListener(PRODUCTIVITY_TAB_EVENT, listener);
+
+    render(<FocusGlanceBar />);
+    const bar = screen.getByTestId('focus-glance-bar');
+    expect(bar.getAttribute('data-empty')).toBe('true');
+    expect(screen.getByTestId('focus-glance-empty-cta').textContent).toBe('写下今日焦点');
+
+    fireEvent.click(bar);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(localStorage.getItem(PRODUCTIVITY_TAB_KEY)).toBe('todo');
+    expect(dispatchedTabs).toEqual(['todo']);
+
+    window.removeEventListener(PRODUCTIVITY_TAB_EVENT, listener);
+  });
+
+  it('stays hidden during pure wallpaper mode (isZenMode)', () => {
+    resetStore({
+      isZenMode: true,
+      widgets: { ...DEFAULT_WIDGET_SETTINGS, showFocusGlance: true },
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        dailyFocus: '',
       },
     });
 

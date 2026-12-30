@@ -51,12 +51,12 @@ describe('GlassModal', () => {
 
     const panel = dialog.querySelector('[data-glass-modal-panel]') as HTMLElement;
     expect(panel).toBeTruthy();
-    expect(panel.className).toContain('bg-white/85');
-    expect(panel.className).toContain('backdrop-blur-2xl');
-    expect(panel.className).toContain('border-white/60');
-    expect(panel.className).toContain('rounded-[20px]');
-    expect(panel.className).toContain('dark:bg-zinc-900/80');
-    expect(panel.className).toContain('dark:border-white/10');
+    expect(panel.className).toContain('bg-[var(--glass-bg-elevated)]');
+    expect(panel.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(panel.className).toContain('border-[var(--glass-border)]');
+    expect(panel.className).toContain('rounded-[min(var(--widget-radius),24px)]');
+    expect(panel.className).not.toContain('bg-white/85');
+    expect(panel.className).not.toContain('dark:bg-zinc-900/80');
 
     // Escape closes modal
     fireEvent.keyDown(window, { key: 'Escape' });

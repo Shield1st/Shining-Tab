@@ -5,15 +5,13 @@ import { useDismissibleLayer } from '../../hooks/useDismissibleLayer';
 import { OVERLAY_Z_INDEX, type OverlayLayer } from '../../utils/overlayGuard';
 
 /**
- * Shared floating glassmorphism surface tokens from docs/redesign/DESIGN.md §7.1.
- * Light: bg-white/85 backdrop-blur-2xl border-white/60 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)]
- * Dark:  bg-zinc-900/80 border-white/10
+ * Shared floating glassmorphism surface tokens bound to active theme CSS variables.
  */
 export const FLOATING_GLASS_SURFACE_CLASS =
-  'border border-white/60 bg-white/85 backdrop-blur-2xl shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] dark:border-white/10 dark:bg-zinc-900/80';
+  'border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] backdrop-blur-[length:var(--glass-blur)] shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)]';
 
-/** Floating glass panel surface with unified 20px border radius (DESIGN.md §7.1). */
-export const FLOATING_GLASS_PANEL_CLASS = `${FLOATING_GLASS_SURFACE_CLASS} rounded-[20px]`;
+/** Floating glass panel surface with theme-aware radius capped at 24px. */
+export const FLOATING_GLASS_PANEL_CLASS = `${FLOATING_GLASS_SURFACE_CLASS} rounded-[min(var(--widget-radius),24px)]`;
 
 /** Translucent frosted footer bar for modal dialogs. */
 export const FLOATING_GLASS_FOOTER_CLASS =

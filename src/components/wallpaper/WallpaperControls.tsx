@@ -6,6 +6,7 @@ import { useWallpaperRuntime } from '../../wallpaper/runtime';
 import { controlInfo, dislikeLabel } from '../../wallpaper/presentation';
 import { Z_INDEX } from '../../utils/overlayGuard';
 import { AnchoredPopover } from '../AnchoredPopover';
+import { FLOATING_GLASS_SURFACE_CLASS } from '../ui/GlassModal';
 import { openSettingsTab } from '../settings/navigation';
 import { useZenChromeVisibility } from '../../hooks/useZenChromeVisibility';
 
@@ -179,7 +180,7 @@ export function WallpaperControls() {
               role="menu"
               ariaLabel="壁纸更多操作"
               testId="wallpaper-controls-menu"
-              className="w-44 rounded-xl border border-white/60 bg-white/85 p-1 text-sm text-zinc-700 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-100"
+              className={`w-44 rounded-xl p-1 text-sm text-zinc-700 dark:text-zinc-100 ${FLOATING_GLASS_SURFACE_CLASS}`}
             >
               <button
                 type="button"

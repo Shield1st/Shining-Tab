@@ -61,6 +61,9 @@ export const GLASS_OPACITY_MAX = 150;
 export const GLASS_OPACITY_DEFAULT = 100;
 export const GLASS_BG_ALPHA_MIN = 0.08;
 export const GLASS_BG_ALPHA_MAX = 0.96;
+export const GLASS_BG_ELEVATED_ALPHA_MIN = 0.68;
+export const GLASS_BG_ELEVATED_ALPHA_MAX = 0.98;
+export const GLASS_BG_ELEVATED_MIN_GAP = 0.06;
 
 export const WIDGET_RADIUS_OPTIONS: readonly WidgetRadiusOption[] = [
   { id: 'sharp', name: '微圆', px: '16px' },
@@ -228,6 +231,14 @@ export function clampGlassOpacity(value: number): number {
 }
 
 const RGBA_PATTERN = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9]*\.?[0-9]+)\s*\)$/i;
+const ELEVATED_OPACITY_DAMPING = 0.25;
+
+function parseRgbaAlpha(rgba: string): number | null {
+  const match = RGBA_PATTERN.exec(rgba.trim());
+  if (!match) return null;
+  const alpha = Number(match[4]);
+  return Number.isFinite(alpha) ? alpha : null;
+}
 
 export function scaleRgbaAlpha(rgba: string, opacityPercent: number): string {
   const clampedOpacity = clampGlassOpacity(opacityPercent);
@@ -240,6 +251,37 @@ export function scaleRgbaAlpha(rgba: string, opacityPercent: number): string {
   const scaled = Math.min(
     GLASS_BG_ALPHA_MAX,
     Math.max(GLASS_BG_ALPHA_MIN, baseAlpha * (clampedOpacity / 100)),
+  );
+  const formattedAlpha = Number(scaled.toFixed(3));
+  return `rgba(${r}, ${g}, ${b}, ${formattedAlpha})`;
+}
+
+export function scaleElevatedRgbaAlpha(
+  rgba: string,
+  opacityPercent: number,
+  scaledGlassBg?: string,
+): string {
+  const clampedOpacity = clampGlassOpacity(opacityPercent);
+  const match = RGBA_PATTERN.exec(rgba.trim());
+  if (!match) return rgba;
+  const [, r, g, b, rawAlpha] = match;
+  const baseAlpha = Number(rawAlpha);
+  if (!Number.isFinite(baseAlpha)) return rgba;
+
+  const scaledBgAlpha = scaledGlassBg ? parseRgbaAlpha(scaledGlassBg) : null;
+  const minRequiredAlpha =
+    scaledBgAlpha !== null
+      ? Math.max(GLASS_BG_ELEVATED_ALPHA_MIN, scaledBgAlpha + GLASS_BG_ELEVATED_MIN_GAP)
+      : GLASS_BG_ELEVATED_ALPHA_MIN;
+
+  if (clampedOpacity === GLASS_OPACITY_DEFAULT && baseAlpha >= minRequiredAlpha) {
+    return rgba;
+  }
+
+  const gentleFactor = 1 + ((clampedOpacity - GLASS_OPACITY_DEFAULT) / 100) * ELEVATED_OPACITY_DAMPING;
+  const scaled = Math.min(
+    GLASS_BG_ELEVATED_ALPHA_MAX,
+    Math.max(minRequiredAlpha, baseAlpha * gentleFactor),
   );
   const formattedAlpha = Number(scaled.toFixed(3));
   return `rgba(${r}, ${g}, ${b}, ${formattedAlpha})`;
@@ -260,10 +302,12 @@ export function resolveThemeTokens(
   const blurPx = clampGlassBlur(appearance.glassBlur);
   const opacityPercent = clampGlassOpacity(appearance.glassOpacity ?? GLASS_OPACITY_DEFAULT);
   const baseGlassBg = isDark ? preset.glassBg.dark : preset.glassBg.light;
+  const baseGlassBgElevated = isDark ? preset.glassBgElevated.dark : preset.glassBgElevated.light;
+  const glassBg = scaleRgbaAlpha(baseGlassBg, opacityPercent);
 
   return {
-    glassBg: scaleRgbaAlpha(baseGlassBg, opacityPercent),
-    glassBgElevated: isDark ? preset.glassBgElevated.dark : preset.glassBgElevated.light,
+    glassBg,
+    glassBgElevated: scaleElevatedRgbaAlpha(baseGlassBgElevated, opacityPercent, glassBg),
     glassBlur: `${blurPx}px`,
     glassBorder: isDark ? preset.glassBorder.dark : preset.glassBorder.light,
     widgetRadius: getWidgetRadiusPx(appearance.widgetRadius),

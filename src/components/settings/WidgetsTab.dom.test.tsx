@@ -152,4 +152,30 @@ describe('WidgetsTab CitySearch', () => {
     expect(useLayoutStore.getState().widgets.pomodoro.longBreakMinutes).toBe(30);
     expect(longBreak30.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('defaults 时段问候 and 每日一言 to off, reveals optional inputs when enabled, and updates clock settings', () => {
+    render(<WidgetsTab />);
+
+    const greetingSwitch = screen.getByTestId('clock-show-greeting-switch') as HTMLInputElement;
+    const quoteSwitch = screen.getByTestId('clock-show-quote-switch') as HTMLInputElement;
+    expect(greetingSwitch.checked).toBe(false);
+    expect(quoteSwitch.checked).toBe(false);
+    expect(screen.queryByTestId('clock-greeting-name-input')).toBeNull();
+    expect(screen.queryByTestId('clock-custom-motto-input')).toBeNull();
+
+    fireEvent.click(greetingSwitch);
+    expect(useLayoutStore.getState().widgets.clock.showGreeting).toBe(true);
+    const nameInput = screen.getByTestId('clock-greeting-name-input') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: '林深' } });
+    expect(useLayoutStore.getState().widgets.clock.greetingName).toBe('林深');
+
+    fireEvent.click(quoteSwitch);
+    expect(useLayoutStore.getState().widgets.clock.showQuote).toBe(true);
+    const mottoInput = screen.getByTestId('clock-custom-motto-input') as HTMLInputElement;
+    fireEvent.change(mottoInput, { target: { value: '专注当下，稳步前行' } });
+    expect(useLayoutStore.getState().widgets.clock.customMotto).toBe('专注当下，稳步前行');
+
+    fireEvent.change(mottoInput, { target: { value: '' } });
+    expect(useLayoutStore.getState().widgets.clock.customMotto).toBe('');
+  });
 });

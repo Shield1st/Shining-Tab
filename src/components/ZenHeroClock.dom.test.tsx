@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WIDGET_SETTINGS,
   useLayoutStore,
 } from '../store/layoutStore';
+import { useToastStore } from '../store/toastStore';
 import { formatDate, lunarText, weekdayShort } from '../widgets/clock/clockText';
+import { formatQuoteCopyText, getDailyQuote } from '../widgets/clock/dailyQuotes';
 
 const reducedMotionMock = vi.fn<() => boolean>(() => false);
 const motionDivPropsSpy = vi.fn();
@@ -78,6 +80,7 @@ describe('ZenHeroClock', () => {
     reducedMotionMock.mockReset();
     reducedMotionMock.mockReturnValue(false);
     motionDivPropsSpy.mockClear();
+    useToastStore.setState({ toasts: [] });
     resetStore();
   });
 
@@ -245,5 +248,69 @@ describe('ZenHeroClock', () => {
       useLayoutStore.getState().pausePomodoroTimer(Date.now());
     });
     expect(screen.getByTestId('zen-hero-pomodoro-countdown').textContent).toContain('专注已暂停 25m');
+  });
+
+  it('hides greeting and quote by default and renders greeting, cycling quote, copy toast, and custom motto when enabled', async () => {
+    const fixedDate = new Date(2026, 10, 16, 15, 4, 5);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<ZenHeroClock visible={true} />);
+    expect(screen.queryByTestId('zen-hero-greeting')).toBeNull();
+    expect(screen.queryByTestId('zen-hero-quote')).toBeNull();
+
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({
+        clock: { showGreeting: true, greetingName: '林深', showQuote: true },
+      });
+    });
+
+    expect(screen.getByTestId('zen-hero-greeting').textContent).toBe('下午好，林深');
+    expect(screen.getByTestId('zen-hero-clock').className).toContain('pointer-events-none');
+    expect(screen.getByTestId('zen-hero-quote').className).toContain('pointer-events-auto');
+
+    const firstQuote = getDailyQuote(fixedDate, 0);
+    const secondQuote = getDailyQuote(fixedDate, 1);
+    expect(screen.getByTestId('zen-hero-quote-text').textContent).toContain(firstQuote.text);
+
+    // Cycle to next quote offline
+    fireEvent.click(screen.getByTestId('zen-quote-next'));
+    expect(screen.getByTestId('zen-hero-quote-text').textContent).toContain(secondQuote.text);
+
+    // Copy quote to clipboard and emit toast
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('zen-quote-copy'));
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith(formatQuoteCopyText(secondQuote));
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已复制一言');
+
+    // Setting custom motto overrides daily quote and hides cycle button
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({
+        clock: { customMotto: '慢慢来，比较快' },
+      });
+    });
+    expect(screen.getByTestId('zen-hero-quote-text').textContent).toBe('慢慢来，比较快');
+    expect(screen.queryByTestId('zen-quote-next')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('zen-quote-copy'));
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('慢慢来，比较快');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已复制座右铭');
+
+    // Clearing custom motto immediately restores daily quote
+    act(() => {
+      useLayoutStore.getState().setWidgetSettings({
+        clock: { customMotto: '' },
+      });
+    });
+    expect(screen.getByTestId('zen-quote-next')).toBeTruthy();
+    expect(screen.getByTestId('zen-hero-quote-text').textContent).toContain(secondQuote.text);
   });
 });

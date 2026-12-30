@@ -570,6 +570,50 @@ describe('migrateLayoutState', () => {
     expect(migratedV4.currentPage).toBe(0);
   });
 
+  it('defaults clock greeting and quote fields to off and sanitizes string values in migrateWidgets', () => {
+    const legacy = migrateWidgets({
+      clock: { hour24: false, showSeconds: true, showLunar: false },
+    });
+    expect(legacy.clock).toEqual({
+      hour24: false,
+      showSeconds: true,
+      showLunar: false,
+      showGreeting: false,
+      greetingName: '',
+      showQuote: false,
+      customMotto: '',
+    });
+
+    const sanitized = migrateWidgets({
+      clock: {
+        showGreeting: true,
+        greetingName: `  林\n深\t${'测'.repeat(40)}  `,
+        showQuote: true,
+        customMotto: `  专注\r\n当下${'字'.repeat(100)}  `,
+      },
+    });
+    expect(sanitized.clock.showGreeting).toBe(true);
+    expect(sanitized.clock.greetingName.length).toBe(24);
+    expect(sanitized.clock.greetingName).not.toContain('\n');
+    expect(sanitized.clock.greetingName).not.toContain('\t');
+    expect(sanitized.clock.showQuote).toBe(true);
+    expect(sanitized.clock.customMotto.length).toBe(80);
+    expect(sanitized.clock.customMotto).not.toContain('\n');
+
+    const invalidTypes = migrateWidgets({
+      clock: {
+        showGreeting: 'yes',
+        greetingName: 123,
+        showQuote: 1,
+        customMotto: null,
+      },
+    });
+    expect(invalidTypes.clock.showGreeting).toBe(false);
+    expect(invalidTypes.clock.greetingName).toBe('');
+    expect(invalidTypes.clock.showQuote).toBe(false);
+    expect(invalidTypes.clock.customMotto).toBe('');
+  });
+
   it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {
     const migrated = migrateLayoutState(
       {

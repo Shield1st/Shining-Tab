@@ -6,7 +6,8 @@ import { useWallpaperRuntime } from '../../wallpaper/runtime';
 import { controlInfo, dislikeLabel } from '../../wallpaper/presentation';
 import { openSettingsTab } from '../settings/navigation';
 
-const idle = 'opacity-60 transition-opacity duration-200 group-hover:opacity-100';
+const idle =
+  'opacity-60 transition-opacity duration-200 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100';
 
 export function WallpaperControls() {
   const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
@@ -31,8 +32,15 @@ export function WallpaperControls() {
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setMenuOpen(false);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [menuOpen]);
 
   if (isEditMode || wallpaperSource === 'color') return null;
@@ -145,14 +153,14 @@ export function WallpaperControls() {
               <MoreHorizontal size={16} />
             </button>
             {menuOpen && (
-              <div className="absolute bottom-full right-0 mb-2 w-44 rounded-xl border border-white/10 bg-zinc-900/90 p-1 text-sm text-zinc-100 shadow-2xl backdrop-blur-xl">
+              <div className="absolute bottom-full right-0 mb-2 w-44 rounded-xl border border-white/60 bg-white/85 p-1 text-sm text-zinc-700 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-100">
                 <button
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
                     void downloadOriginal();
                   }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-white/10"
+                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
                 >
                   下载原图
                 </button>
@@ -162,7 +170,7 @@ export function WallpaperControls() {
                     setMenuOpen(false);
                     void dislikeCurrent();
                   }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-white/10"
+                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
                 >
                   {dislikeLabel(wallpaperSource)}
                 </button>
@@ -172,7 +180,7 @@ export function WallpaperControls() {
                     setMenuOpen(false);
                     openSettingsTab('wallpaper');
                   }}
-                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-white/10"
+                  className="block w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10"
                 >
                   壁纸设置…
                 </button>

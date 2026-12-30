@@ -8,7 +8,7 @@ export const selectClass =
   'rounded-[10px] border-none bg-white/80 px-3 py-1.5 text-sm text-zinc-700 focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200';
 
 export const smallButtonClass =
-  'flex items-center gap-1.5 rounded-[10px] bg-white/80 px-3 py-1.5 text-xs text-zinc-700 hover:bg-white dark:bg-white/10 dark:text-zinc-200';
+  'flex items-center gap-1.5 rounded-[10px] bg-white/80 px-3 py-1.5 text-xs text-zinc-700 hover:bg-white dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15';
 
 /**
  * DESIGN §7.0: thumbnail frame (wallpaper previews, colour tiles). The border is drawn as an

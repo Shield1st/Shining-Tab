@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutStore } from '../../store/layoutStore';
+import { useWallpaperRuntime } from '../../wallpaper/runtime';
+import type { WallpaperMeta } from '../../wallpaper/types';
+import { WallpaperControls } from './WallpaperControls';
+
+const initialLayoutState = useLayoutStore.getState();
+
+const sampleMeta: WallpaperMeta = {
+  id: 'bing:20261116',
+  origin: 'bing',
+  sourceKey: 'bing:zh-cn',
+  title: '雪山清晨',
+  addedAt: 1,
+  lastShownAt: 1,
+  favorite: false,
+  banned: false,
+  hasBlob: true,
+  avgColor: '#334455',
+};
+
+describe('WallpaperControls', () => {
+  beforeEach(() => {
+    useLayoutStore.setState(
+      {
+        ...initialLayoutState,
+        isEditMode: false,
+        wallpaper: {
+          ...initialLayoutState.wallpaper,
+          source: 'bing',
+          paused: false,
+        },
+      },
+      true,
+    );
+    useWallpaperRuntime.setState({
+      current: sampleMeta,
+      status: 'ready',
+      error: null,
+      busy: false,
+      canGoBack: true,
+      next: vi.fn().mockResolvedValue(undefined),
+      previous: vi.fn().mockResolvedValue(undefined),
+      togglePaused: vi.fn().mockResolvedValue(undefined),
+      toggleFavorite: vi.fn().mockResolvedValue(undefined),
+      dislikeCurrent: vi.fn().mockResolvedValue(undefined),
+      downloadOriginal: vi.fn().mockResolvedValue(undefined),
+      refillSource: vi.fn().mockResolvedValue(undefined),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('reveals idle controls on keyboard focus (focus-visible)', () => {
+    render(<WallpaperControls />);
+
+    const info = screen.getByTestId('wallpaper-info');
+    const prevButton = screen.getByTitle('上一张');
+    const nextButton = screen.getByTitle('下一张');
+    const lockButton = screen.getByTestId('wallpaper-lock');
+    const favButton = screen.getByTitle('收藏');
+    const moreButton = screen.getByTitle('更多');
+
+    for (const el of [info, prevButton, nextButton, lockButton, favButton, moreButton]) {
+      expect(el.className).toContain('group-has-[:focus-visible]:opacity-100');
+    }
+  });
+
+  it('applies light and dark glass menu classes and closes on Escape and outside click', () => {
+    render(
+      <div>
+        <div data-testid="outside">outside</div>
+        <WallpaperControls />
+      </div>,
+    );
+
+    const moreButton = screen.getByTitle('更多');
+    fireEvent.click(moreButton);
+
+    const downloadItem = screen.getByRole('button', { name: '下载原图' });
+    const dislikeItem = screen.getByRole('button', { name: '不喜欢这张' });
+    const settingsItem = screen.getByRole('button', { name: '壁纸设置…' });
+    const menu = downloadItem.parentElement!;
+
+    expect(menu.className).toContain('border-white/60');
+    expect(menu.className).toContain('bg-white/85');
+    expect(menu.className).toContain('text-zinc-700');
+    expect(menu.className).toContain('backdrop-blur-2xl');
+    expect(menu.className).toContain('dark:border-white/10');
+    expect(menu.className).toContain('dark:bg-zinc-900/80');
+    expect(menu.className).toContain('dark:text-zinc-100');
+
+    for (const item of [downloadItem, dislikeItem, settingsItem]) {
+      expect(item.className).toContain('hover:bg-black/5');
+      expect(item.className).toContain('dark:hover:bg-white/10');
+    }
+
+    // Escape closes the menu.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: '下载原图' })).toBeNull();
+
+    // Reopen and close via outside mousedown.
+    fireEvent.click(moreButton);
+    expect(screen.getByRole('button', { name: '下载原图' })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByTestId('outside'));
+    expect(screen.queryByRole('button', { name: '下载原图' })).toBeNull();
+  });
+
+  it('renders error retry button and switches to loading copy when status becomes loading', () => {
+    const refillSource = vi.fn().mockImplementation(async () => {
+      useWallpaperRuntime.setState({ status: 'loading', error: null });
+    });
+    useWallpaperRuntime.setState({
+      current: null,
+      status: 'error',
+      error: '网络不可用',
+      refillSource,
+    });
+
+    render(<WallpaperControls />);
+    expect(screen.getByText('壁纸获取失败')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('wallpaper-retry'));
+    expect(refillSource).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('壁纸下载中…')).toBeTruthy();
+  });
+});

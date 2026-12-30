@@ -63,7 +63,7 @@ export function SourceGrid({
               'flex min-w-0 flex-col gap-1 rounded-[10px] px-3 py-2.5 text-left transition-colors',
               active
                 ? 'bg-indigo-500 text-white'
-                : 'bg-white/70 text-zinc-700 hover:bg-white dark:bg-white/10 dark:text-zinc-200',
+                : 'bg-white/70 text-zinc-700 hover:bg-white dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15',
             )}
           >
             <Icon size={16} />

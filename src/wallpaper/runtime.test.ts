@@ -201,6 +201,122 @@ describe('wallpaper runtime', () => {
     expect(useToastStore.getState().toasts.at(-1)?.message).toBe('壁纸正在更新中，请稍后再试');
   });
 
+  it('refillSource transitions empty-state retry to loading and recovers to ready when items are added', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+    store.setState({ current: null, url: null, status: 'error', error: '网络不可用' });
+
+    const deferred = Promise.withResolvers<{ status: string; added: string[]; message?: string }>();
+    engineMock.refill.mockImplementationOnce(() => deferred.promise);
+    engineMock.showFromSource.mockResolvedValueOnce({
+      meta: meta('bing:recovered', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['ok']),
+    });
+
+    const retryPromise = store.getState().refillSource();
+    expect(store.getState().status).toBe('loading');
+    expect(store.getState().error).toBeNull();
+
+    deferred.resolve({ status: 'ok', added: ['bing:recovered'] });
+    await retryPromise;
+
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().current?.id).toBe('bing:recovered');
+    expect(store.getState().error).toBeNull();
+  });
+
+  it('refillSource rolls back empty-state retry to error on zero added items or thrown error', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+
+    // Zero added items with explicit failure message.
+    store.setState({ current: null, url: null, status: 'error', error: '旧错误' });
+    engineMock.refill.mockResolvedValueOnce({ status: 'failed', added: [], message: '网络不可用' });
+    await store.getState().refillSource();
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().error).toBe('网络不可用');
+
+    // Zero added items with no message falls back to stats/empty pool message.
+    store.setState({ current: null, url: null, status: 'error', error: null });
+    engineMock.refill.mockResolvedValueOnce({ status: 'ok', added: [] });
+    await store.getState().refillSource();
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().error).toBe('没有可用的壁纸');
+
+    // Thrown error restores error status.
+    store.setState({ current: null, url: null, status: 'error', error: null });
+    engineMock.refill.mockRejectedValueOnce(new Error('连接超时'));
+    await store.getState().refillSource();
+    expect(store.getState().status).toBe('error');
+    expect(store.getState().error).toBe('连接超时');
+  });
+
+  it('refillSource ignores stale empty-state retry results after source switch', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+    store.setState({ current: null, url: null, status: 'error', error: '网络不可用' });
+
+    const staleRefill = Promise.withResolvers<{ status: string; added: string[]; message?: string }>();
+    engineMock.refill.mockImplementationOnce(() => staleRefill.promise);
+
+    const retryPromise = store.getState().refillSource();
+    expect(store.getState().status).toBe('loading');
+
+    // User switches to wallhaven while bing retry is in flight.
+    useLayoutStore.getState().setWallpaperSettings({ source: 'wallhaven', wallhavenTopic: 'landscape' });
+    engineMock.showFromSource.mockResolvedValueOnce({
+      meta: meta('wh:fresh'),
+      blob: new Blob(['wh']),
+    });
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'bing', query: 'zh-CN' }, { source: 'wallhaven', query: 'landscape|1M' });
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().current?.id).toBe('wh:fresh');
+
+    // Stale bing retry fails later and must not overwrite wallhaven ready state.
+    staleRefill.resolve({ status: 'failed', added: [], message: '网络不可用' });
+    await retryPromise;
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().current?.id).toBe('wh:fresh');
+
+    // Also test stale rejection after switching to color.
+    store.setState({ current: null, url: null, status: 'error', error: '网络不可用' });
+    const staleReject = Promise.withResolvers<{ status: string; added: string[]; message?: string }>();
+    engineMock.refill.mockImplementationOnce(() => staleReject.promise);
+    const secondRetry = store.getState().refillSource();
+    expect(store.getState().status).toBe('loading');
+
+    useLayoutStore.getState().setWallpaperSettings({ source: 'color' });
+    await store
+      .getState()
+      .onSettingsChanged({ source: 'wallhaven', query: 'landscape|1M' }, { source: 'color', query: '' });
+    expect(store.getState().status).toBe('ready');
+
+    staleReject.reject(new Error('stale error'));
+    await secondRetry;
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().error).toBeNull();
+  });
+
+  it('refillSource preserves ready status when an active wallpaper is already displayed', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', bingMarket: 'zh-CN' });
+    const activeMeta = meta('bing:active', { origin: 'bing', sourceKey: 'bing:zh-cn' });
+    store.setState({ current: activeMeta, url: 'blob:active', status: 'ready', error: null });
+
+    const deferred = Promise.withResolvers<{ status: string; added: string[]; message?: string }>();
+    engineMock.refill.mockImplementationOnce(() => deferred.promise);
+
+    const refillPromise = store.getState().refillSource();
+    expect(store.getState().status).toBe('ready');
+
+    deferred.resolve({ status: 'failed', added: [], message: '网络不可用' });
+    await refillPromise;
+    expect(store.getState().status).toBe('ready');
+    expect(store.getState().current?.id).toBe('bing:active');
+  });
+
   it('deduplicates concurrent init() calls and resolves color source cleanly', async () => {
     const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
     useLayoutStore.getState().setWallpaperSettings({ source: 'bing' });

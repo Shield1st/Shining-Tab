@@ -1,5 +1,5 @@
 import { thumbFrameClass } from '../ui/styles';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Heart, Lock, LockOpen, MoreHorizontal } from 'lucide-react';
 import { useLayoutStore } from '../../../store/layoutStore';
 import { useWallpaperRuntime } from '../../../wallpaper/runtime';
@@ -9,7 +9,7 @@ import { SettingsSection } from '../ui/SettingsSection';
 import { WallpaperThumb } from '../WallpaperThumb';
 
 const buttonClass =
-  'flex items-center gap-1.5 rounded-[10px] bg-white/70 px-3 py-2 text-xs text-zinc-700 hover:bg-white disabled:cursor-default disabled:opacity-40 dark:bg-white/10 dark:text-zinc-200';
+  'flex items-center gap-1.5 rounded-[10px] bg-white/70 px-3 py-2 text-xs text-zinc-700 hover:bg-white disabled:cursor-default disabled:opacity-40 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15';
 
 export function CurrentWallpaperCard() {
   const wallpaper = useLayoutStore((state) => state.wallpaper);
@@ -23,6 +23,26 @@ export function CurrentWallpaperCard() {
     dislikeCurrent,
   } = useWallpaperRuntime();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [menuOpen]);
 
   if (wallpaper.source === 'color') {
     const custom = wallpaper.customColor.trim();
@@ -94,7 +114,7 @@ export function CurrentWallpaperCard() {
               <ChevronRight size={14} />
               下一张
             </button>
-            <div className="relative">
+            <div ref={menuRef} className="relative">
               <button
                 type="button"
                 title="更多"

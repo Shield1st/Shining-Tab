@@ -7,13 +7,14 @@ import { getRemainingMs } from '../widgets/pomodoro/pomodoroTimer';
 
 function syncProductivityFromRaw(raw: unknown): boolean {
   if (typeof raw !== 'string') return false;
+  const current = useLayoutStore.getState();
+  if (!current.hasHydrated) return false;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null || !('state' in parsed)) return false;
     const state = (parsed as { state?: unknown }).state;
     if (typeof state !== 'object' || state === null || !('productivity' in state)) return false;
 
-    const current = useLayoutStore.getState();
     const next = migrateProductivity(
       (state as { productivity?: unknown }).productivity,
       current.widgets.pomodoro,
@@ -31,6 +32,7 @@ function syncProductivityFromRaw(raw: unknown): boolean {
  * and syncs productivity state when another tab updates extension storage.
  */
 export function usePomodoroTicker(): number {
+  const hasHydrated = useLayoutStore((state) => state.hasHydrated);
   const status = useLayoutStore((state) => state.productivity.pomodoro.status);
   const endAt = useLayoutStore((state) => state.productivity.pomodoro.endAt);
   const remainingMs = useLayoutStore((state) => state.productivity.pomodoro.remainingMs);
@@ -38,6 +40,8 @@ export function usePomodoroTicker(): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    if (!hasHydrated) return;
+
     const checkCompletion = () => {
       const now = Date.now();
       setNowMs(now);
@@ -61,7 +65,7 @@ export function usePomodoroTicker(): number {
       if (interval !== null) window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [status, endAt, reconcilePomodoroTimer]);
+  }, [hasHydrated, status, endAt, reconcilePomodoroTimer]);
 
   useEffect(() => {
     const onWindowStorage = (event: StorageEvent) => {

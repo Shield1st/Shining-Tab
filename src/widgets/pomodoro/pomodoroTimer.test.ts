@@ -98,6 +98,10 @@ describe('pomodoroTimer', () => {
   });
 
   it('reconciles expired running timers and rolls over daily counts on a new date', () => {
+    const freshIdle = reconcilePomodoro(BASE_STATE, SETTINGS, T0);
+    expect(freshIdle.completedPhase).toBeNull();
+    expect(freshIdle.state).toBe(BASE_STATE);
+
     const started = startPomodoro(BASE_STATE, SETTINGS, T0);
     const beforeEnd = reconcilePomodoro(started, SETTINGS, T0 + 24 * 60_000);
     expect(beforeEnd.completedPhase).toBeNull();

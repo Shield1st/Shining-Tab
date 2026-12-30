@@ -206,4 +206,27 @@ describe('ProductivityDrawer', () => {
     fireEvent.contextMenu(drawer);
     expect(screen.queryByTestId('context-menu')).toBeNull();
   });
+
+  it('does not reconcile or mutate pomodoro state before store hydration completes', () => {
+    resetStore({
+      hasHydrated: false,
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        pomodoro: {
+          ...DEFAULT_PRODUCTIVITY_STATE.pomodoro,
+          status: 'running',
+          endAt: Date.now() - 10_000,
+          completedToday: 2,
+          completedDate: '2026-01-01',
+        },
+      },
+    });
+
+    render(<App />);
+
+    // Must remain untouched while hasHydrated is false so pre-hydration state never clobbers storage
+    expect(useLayoutStore.getState().productivity.pomodoro.status).toBe('running');
+    expect(useLayoutStore.getState().productivity.pomodoro.completedToday).toBe(2);
+    expect(useLayoutStore.getState().productivity.pomodoro.completedDate).toBe('2026-01-01');
+  });
 });

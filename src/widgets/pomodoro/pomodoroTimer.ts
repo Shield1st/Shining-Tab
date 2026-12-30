@@ -180,6 +180,10 @@ export function reconcilePomodoro(
     return { state: next, completedPhase };
   }
 
+  if (pomodoro.completedToday === 0 && pomodoro.completedDate === '') {
+    return { state: pomodoro, completedPhase: null };
+  }
+
   const rolled = rollOverDailyCount(pomodoro, nowMs);
   return { state: rolled, completedPhase: null };
 }

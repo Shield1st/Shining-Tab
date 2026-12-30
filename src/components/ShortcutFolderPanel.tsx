@@ -7,13 +7,14 @@ import {
   type MouseEvent,
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Edit2, Plus, X } from 'lucide-react'
+import { Edit2, ExternalLink, Plus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
 import { Z_INDEX, markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
 import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
+import { openFolderShortcuts } from '../utils/folderBatchOpen'
 
 function getOriginMotion(originElement: HTMLElement | null) {
   if (!originElement || typeof window === 'undefined') {
@@ -131,6 +132,7 @@ function FolderShortcutButton({
   const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId)
   const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut)
   const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut)
+  const recordShortcutLaunch = useLayoutStore((state) => state.recordShortcutLaunch)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const didTriggerLongPressRef = useRef(false)
 
@@ -187,7 +189,9 @@ function FolderShortcutButton({
 
     if (!openExternalUrl(item.url, openInNewTab)) {
       event.preventDefault()
+      return
     }
+    recordShortcutLaunch(item.id)
   }
 
   const handleDelete = (event: MouseEvent<HTMLButtonElement>) => {
@@ -707,47 +711,71 @@ export function ShortcutFolderPanel() {
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.22),transparent_40%)]" />
                 <div className="absolute inset-x-10 top-0 h-24 rounded-full bg-white/16 blur-3xl dark:bg-white/[0.05]" />
 
-                <button
-                  type="button"
-                  onClick={() => setOpenFolderId(null)}
-                  className="absolute right-5 top-5 z-10 rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-200"
-                  title="关闭文件夹"
-                  aria-label="关闭文件夹"
-                >
-                  <X size={18} />
-                </button>
-
-                <div className="relative px-6 pb-7 pt-7 sm:px-8">
-                  <div className="flex justify-center text-center">
-                    {showTitleInput ? (
-                      <input
-                        ref={titleInputRef}
-                        key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
-                        defaultValue={folderItem.data?.title ?? ''}
-                        onBlur={handleTitleBlur}
-                        onKeyDown={handleTitleKeyDown}
-                        className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
-                        placeholder="文件夹"
-                        aria-label="文件夹名称"
-                        data-testid="folder-title-input"
-                      />
-                    ) : (
-                      <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
+                <div className="relative px-6 pb-7 pt-6 sm:px-8">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                    <div className="flex items-center justify-start">
+                      {folderItems.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setRenamingFolderId(folderItem.i)}
-                          title="点击重命名"
-                          data-testid="folder-title-button"
-                          className="group/title inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors hover:bg-white/35 focus:bg-white/45 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/15"
+                          onClick={() =>
+                            openFolderShortcuts(folderItems, {
+                              onLaunch: (shortcutId) =>
+                                useLayoutStore.getState().recordShortcutLaunch(shortcutId),
+                            })
+                          }
+                          data-testid="folder-open-all"
+                          title="在新标签页打开全部链接"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/38 px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-900 dark:border-white/10 dark:bg-black/30 dark:text-zinc-200 dark:hover:bg-white/12 dark:hover:text-white"
                         >
-                          <span className="truncate">{folderTitle}</span>
-                          <Edit2
-                            size={14}
-                            className="shrink-0 opacity-0 transition-opacity group-hover/title:opacity-65 group-focus/title:opacity-65"
-                          />
+                          <ExternalLink size={13} aria-hidden="true" />
+                          <span>全部打开</span>
                         </button>
-                      </h3>
-                    )}
+                      )}
+                    </div>
+
+                    <div className="flex min-w-0 justify-center text-center">
+                      {showTitleInput ? (
+                        <input
+                          ref={titleInputRef}
+                          key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
+                          defaultValue={folderItem.data?.title ?? ''}
+                          onBlur={handleTitleBlur}
+                          onKeyDown={handleTitleKeyDown}
+                          className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
+                          placeholder="文件夹"
+                          aria-label="文件夹名称"
+                          data-testid="folder-title-input"
+                        />
+                      ) : (
+                        <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => setRenamingFolderId(folderItem.i)}
+                            title="点击重命名"
+                            data-testid="folder-title-button"
+                            className="group/title inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors hover:bg-white/35 focus:bg-white/45 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/15"
+                          >
+                            <span className="truncate">{folderTitle}</span>
+                            <Edit2
+                              size={14}
+                              className="shrink-0 opacity-0 transition-opacity group-hover/title:opacity-65 group-focus/title:opacity-65"
+                            />
+                          </button>
+                        </h3>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setOpenFolderId(null)}
+                        className="rounded-full border border-white/20 bg-white/38 p-2 text-zinc-500 shadow-sm backdrop-blur-md transition-colors hover:bg-white/65 hover:text-zinc-700 dark:border-white/10 dark:bg-black/30 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                        title="关闭文件夹"
+                        aria-label="关闭文件夹"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-6 h-px bg-white/12 dark:bg-white/8" />

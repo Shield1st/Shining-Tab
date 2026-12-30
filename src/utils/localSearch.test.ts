@@ -353,6 +353,128 @@ describe('localSearch', () => {
     expect(parseQuickCapture('todoist')).toBeNull();
   });
 
+  it('parses note and 便签 quick-capture prefixes with space or colon separators', () => {
+    expect(parseQuickCapture('便签 下午三点同步设计稿')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:note',
+      captureType: 'note',
+      text: '下午三点同步设计稿',
+    });
+    expect(parseQuickCapture('便签：核对发布清单')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:note',
+      captureType: 'note',
+      text: '核对发布清单',
+    });
+    expect(parseQuickCapture('note: check release notes')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:note',
+      captureType: 'note',
+      text: 'check release notes',
+    });
+    expect(parseQuickCapture('NOTE  会议纪要')).toMatchObject({
+      kind: 'quick-capture',
+      id: 'quick-capture:note',
+      captureType: 'note',
+      text: '会议纪要',
+    });
+
+    expect(parseQuickCapture('note')).toBeNull();
+    expect(parseQuickCapture('note:   ')).toBeNull();
+    expect(parseQuickCapture('便签')).toBeNull();
+    expect(parseQuickCapture('便签：')).toBeNull();
+    expect(parseQuickCapture('notebook test')).toBeNull();
+  });
+
+  it('surfaces up to 5 recentShortcuts in frecency order on empty query and hides when history is empty', () => {
+    const emptyHistory = searchLocalItems('', {
+      pages: samplePages,
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      launchHistory: {},
+    });
+    expect(emptyHistory.recentShortcuts).toEqual([]);
+    expect(emptyHistory.shortcuts.length).toBeGreaterThan(0);
+
+    const nowMs = 1_700_000_000_000;
+    const withHistory = searchLocalItems('', {
+      pages: samplePages,
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      launchHistory: {
+        'sc-github': { count: 2, lastUsedAt: nowMs - 2 * 24 * 60 * 60 * 1000 },
+        'child-mdn': { count: 8, lastUsedAt: nowMs - 10_000 },
+        'child-vite': { count: 1, lastUsedAt: nowMs - 60_000 },
+      },
+      nowMs,
+    });
+
+    expect(withHistory.recentShortcuts.map((item) => item.shortcutId)).toEqual([
+      'child-mdn',
+      'sc-github',
+      'child-vite',
+    ]);
+    // Recent items should not be duplicated in the remaining shortcuts list
+    const remainingIds = new Set(withHistory.shortcuts.map((item) => item.shortcutId));
+    expect(remainingIds.has('child-mdn')).toBe(false);
+    expect(remainingIds.has('sc-github')).toBe(false);
+    expect(remainingIds.has('child-vite')).toBe(false);
+  });
+
+  it('applies bounded frecency boost to break filtered ties without overriding exact title matches', () => {
+    const nowMs = 1_700_000_000_000;
+    const tiePages: LayoutItem[][] = [
+      [
+        {
+          i: 'sc-exact',
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Dev', url: 'https://dev.example.com' },
+        },
+        {
+          i: 'sc-prefix-a',
+          x: 1,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Dev Portal', url: 'https://portal.example.com' },
+        },
+        {
+          i: 'sc-prefix-b',
+          x: 2,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Dev Console', url: 'https://console.example.com' },
+        },
+      ],
+    ];
+
+    const results = searchLocalItems('dev', {
+      pages: tiePages,
+      isEditMode: false,
+      wallpaperSource: 'bing',
+      launchHistory: {
+        // Heavily used prefix match must still rank below unused exact title match 'Dev',
+        // but must rank above the equal-tier unused prefix match 'Dev Portal'.
+        'sc-prefix-b': { count: 50, lastUsedAt: nowMs },
+      },
+      nowMs,
+    });
+
+    expect(results.recentShortcuts).toEqual([]);
+    expect(results.shortcuts.map((item) => item.shortcutId)).toEqual([
+      'sc-exact',
+      'sc-prefix-b',
+      'sc-prefix-a',
+    ]);
+  });
+
   it('includes state-aware toggle-zen-mode command and matches Chinese and English keywords', () => {
     const inactive = getWorkspaceCommands({
       isEditMode: false,

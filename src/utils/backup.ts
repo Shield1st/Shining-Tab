@@ -40,6 +40,7 @@ const ALLOWED_PERSISTED_STATE_KEYS = [
   'widgets',
   'productivity',
   'general',
+  'shortcutLaunchHistory',
 ] as const;
 
 // Re-downloadable image caches; dropped to keep backups small.
@@ -810,7 +811,7 @@ const defaultFallbackEnvelope = (): FallbackPersistedEnvelope => ({
 const normalizeMigratedState = (envelope: PersistedEnvelope): Record<string, unknown> =>
   migrateLayoutState(envelope.state, envelope.version) as Record<string, unknown>;
 
-const LAYOUT_FIELDS = new Set(['pages', 'currentPage', 'pageMeta']);
+const LAYOUT_FIELDS = new Set(['pages', 'currentPage', 'pageMeta', 'shortcutLaunchHistory']);
 const WALLPAPER_FIELDS = new Set(['wallpaper']);
 
 const combineSelectiveState = (
@@ -824,6 +825,7 @@ const combineSelectiveState = (
     next.pages = incoming.pages;
     next.currentPage = incoming.currentPage;
     next.pageMeta = incoming.pageMeta;
+    next.shortcutLaunchHistory = incoming.shortcutLaunchHistory;
   }
 
   if (scope.settings) {

@@ -652,4 +652,42 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
     expect(badge).not.toBeNull();
     expect(badge?.className).toContain('truncate');
   });
+
+  it('exposes 全部打开 in the folder context menu and opens valid links in new tabs', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const onClose = vi.fn();
+    useLayoutStore.setState({
+      pages: [
+        [
+          {
+            i: 'folder-batch',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '研发集合',
+              items: [
+                { id: 'f-1', title: 'GitHub', url: 'https://github.com' },
+                { id: 'f-2', title: 'Invalid', url: 'javascript:alert(1)' },
+                { id: 'f-3', title: 'Vite', url: 'https://vite.dev' },
+              ],
+            },
+          },
+        ],
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'folder-batch' },
+    });
+
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+    const openAllItem = screen.getByRole('menuitem', { name: '全部打开' });
+    fireEvent.click(openAllItem);
+
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank', 'noopener,noreferrer');
+    expect(openSpy).toHaveBeenCalledWith('https://vite.dev', '_blank', 'noopener,noreferrer');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().shortcutLaunchHistory['f-1']?.count).toBe(1);
+  });
 });

@@ -3,6 +3,7 @@ import { ShortcutGlyph } from '../components/ShortcutGlyph'
 import { sanitizeHttpUrl } from '../utils/safeUrl'
 
 interface ShortcutWidgetProps {
+  id?: string
   data?: {
     title?: string
     url?: string
@@ -15,7 +16,7 @@ interface ShortcutWidgetProps {
   }
 }
 
-export function ShortcutWidget({ data }: ShortcutWidgetProps) {
+export function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
   const {
     title = '新快捷方式',
     url = '',
@@ -26,7 +27,9 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
     iconBgColor,
     iconEmoji,
   } = data || {}
-  const { isEditMode, general } = useLayoutStore()
+  const isEditMode = useLayoutStore((state) => state.isEditMode)
+  const general = useLayoutStore((state) => state.general)
+  const recordShortcutLaunch = useLayoutStore((state) => state.recordShortcutLaunch)
   const safeUrl = sanitizeHttpUrl(url)
 
   const handleClick = (event: React.MouseEvent) => {
@@ -35,6 +38,10 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
       if (isEditMode) {
         event.stopPropagation()
       }
+      return
+    }
+    if (id) {
+      recordShortcutLaunch(id)
     }
   }
 

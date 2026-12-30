@@ -4,6 +4,12 @@ import { getPageDisplayName } from './workspacePages';
 import type { SettingsTab } from '../components/settings/navigation';
 import type { ProductivityTab } from '../components/productivityNavigation';
 import type { WallpaperSourceId } from '../wallpaper/types';
+import {
+  MAX_RECENT_SHORTCUTS,
+  computeFrecencyBoost,
+  computeFrecencyScore,
+  type ShortcutLaunchHistory,
+} from './shortcutFrecency';
 
 const MAX_PAGES = 5;
 
@@ -35,6 +41,7 @@ export type WorkspaceCommandId =
 export interface ShortcutSearchItem {
   kind: 'shortcut';
   id: string;
+  shortcutId: string;
   title: string;
   url: string;
   hostname: string;
@@ -81,8 +88,8 @@ export interface CommandSearchItem {
 
 export interface QuickCaptureItem {
   kind: 'quick-capture';
-  id: 'quick-capture:todo' | 'quick-capture:focus';
-  captureType: 'todo' | 'focus';
+  id: 'quick-capture:todo' | 'quick-capture:focus' | 'quick-capture:note';
+  captureType: 'todo' | 'focus' | 'note';
   text: string;
   title: string;
   subtitle: string;
@@ -91,6 +98,7 @@ export interface QuickCaptureItem {
 export type LocalSearchItem = ShortcutSearchItem | FolderSearchItem | CommandSearchItem;
 
 export interface LocalSearchResults {
+  recentShortcuts: ShortcutSearchItem[];
   shortcuts: ShortcutSearchItem[];
   folders: FolderSearchItem[];
   commands: CommandSearchItem[];
@@ -112,10 +120,13 @@ export interface WorkspaceCommandOptions {
 
 export interface LocalSearchOptions extends Omit<WorkspaceCommandOptions, 'pageCount'> {
   pages: LayoutItem[][];
+  launchHistory?: ShortcutLaunchHistory;
+  nowMs?: number;
 }
 
 const TODO_PREFIX_PATTERN = /^(?:todo|待办)\s+(.+)$/i;
 const FOCUS_PREFIX_PATTERN = /^(?:focus|专注)\s+(.+)$/i;
+const NOTE_PREFIX_PATTERN = /^(?:note|便签)(?:\s*[:：]\s*|\s+)(.+)$/i;
 
 export function parseQuickCapture(query: string): QuickCaptureItem | null {
   const trimmed = query.trim();
@@ -146,6 +157,20 @@ export function parseQuickCapture(query: string): QuickCaptureItem | null {
       text,
       title: `设为今日专注「${text}」`,
       subtitle: '更新今天最重要的一件事',
+    };
+  }
+
+  const noteMatch = NOTE_PREFIX_PATTERN.exec(trimmed);
+  if (noteMatch) {
+    const text = noteMatch[1].trim();
+    if (!text) return null;
+    return {
+      kind: 'quick-capture',
+      id: 'quick-capture:note',
+      captureType: 'note',
+      text,
+      title: `追加便签「${text}」`,
+      subtitle: '快速追加到效率面板的随手便签',
     };
   }
 
@@ -188,6 +213,7 @@ export function indexLayoutItems(
         shortcuts.push({
           kind: 'shortcut',
           id: `shortcut:${item.i}`,
+          shortcutId: item.i,
           title,
           url,
           hostname,
@@ -228,6 +254,7 @@ export function indexLayoutItems(
           shortcuts.push({
             kind: 'shortcut',
             id: `folder-shortcut:${item.i}:${child.id}`,
+            shortcutId: child.id,
             title,
             url,
             hostname,
@@ -584,9 +611,14 @@ function scoreField(rawField: string | undefined, normalizedQuery: string, weigh
   return 100 + weight;
 }
 
-function scoreShortcut(item: ShortcutSearchItem, query: string): number {
+function scoreShortcut(
+  item: ShortcutSearchItem,
+  query: string,
+  launchHistory?: ShortcutLaunchHistory,
+  nowMs?: number,
+): number {
   const bareHost = item.hostname.replace(/^www\./i, '');
-  return Math.max(
+  const baseScore = Math.max(
     scoreField(item.title, query, 40),
     scoreField(bareHost, query, 30),
     scoreField(item.hostname, query, 25),
@@ -594,6 +626,8 @@ function scoreShortcut(item: ShortcutSearchItem, query: string): number {
     scoreField(item.pageName, query, 12),
     scoreField(item.url, query, 10),
   );
+  if (baseScore <= 0) return 0;
+  return baseScore + computeFrecencyBoost(launchHistory?.[item.shortcutId], nowMs);
 }
 
 function scoreFolder(item: FolderSearchItem, query: string): number {
@@ -635,6 +669,32 @@ function rankItems<T extends { title: string }>(
     .map((entry) => entry.item);
 }
 
+function getRecentShortcuts(
+  shortcuts: readonly ShortcutSearchItem[],
+  launchHistory: ShortcutLaunchHistory | undefined,
+  nowMs: number,
+): ShortcutSearchItem[] {
+  if (!launchHistory) return [];
+
+  const ranked = shortcuts
+    .map((item, originalIndex) => {
+      const record = launchHistory[item.shortcutId];
+      const score = computeFrecencyScore(record, nowMs);
+      return { item, record, score, originalIndex };
+    })
+    .filter((entry) => entry.score > 0 && entry.record)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const lastUsedDiff = (b.record?.lastUsedAt ?? 0) - (a.record?.lastUsedAt ?? 0);
+      if (lastUsedDiff !== 0) return lastUsedDiff;
+      const countDiff = (b.record?.count ?? 0) - (a.record?.count ?? 0);
+      if (countDiff !== 0) return countDiff;
+      return a.originalIndex - b.originalIndex;
+    });
+
+  return ranked.slice(0, MAX_RECENT_SHORTCUTS).map((entry) => entry.item);
+}
+
 export function searchLocalItems(query: string, options: LocalSearchOptions): LocalSearchResults {
   const { shortcuts, folders } = indexLayoutItems(options.pages, options.pageMeta);
   const commands = getWorkspaceCommands({
@@ -651,13 +711,27 @@ export function searchLocalItems(query: string, options: LocalSearchOptions): Lo
     hasCurrentWallpaper: options.hasCurrentWallpaper,
   });
 
+  const nowMs = options.nowMs ?? Date.now();
   const normalizedQuery = query.trim().toLowerCase();
   if (!normalizedQuery) {
-    return { shortcuts, folders, commands };
+    const recentShortcuts = getRecentShortcuts(shortcuts, options.launchHistory, nowMs);
+    if (recentShortcuts.length === 0) {
+      return { recentShortcuts: [], shortcuts, folders, commands };
+    }
+    const recentIds = new Set(recentShortcuts.map((item) => item.id));
+    return {
+      recentShortcuts,
+      shortcuts: shortcuts.filter((item) => !recentIds.has(item.id)),
+      folders,
+      commands,
+    };
   }
 
   return {
-    shortcuts: rankItems(shortcuts, (item) => scoreShortcut(item, normalizedQuery)),
+    recentShortcuts: [],
+    shortcuts: rankItems(shortcuts, (item) =>
+      scoreShortcut(item, normalizedQuery, options.launchHistory, nowMs),
+    ),
     folders: rankItems(folders, (item) => scoreFolder(item, normalizedQuery)),
     commands: rankItems(commands, (item) => scoreCommand(item, normalizedQuery)),
   };

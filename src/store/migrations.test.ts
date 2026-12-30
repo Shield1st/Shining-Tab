@@ -740,6 +740,7 @@ describe('migrateLayoutState', () => {
       'pageMeta',
       'pages',
       'productivity',
+      'shortcutLaunchHistory',
       'wallpaper',
       'widgets',
     ]);
@@ -1000,6 +1001,73 @@ describe('migrateLayoutState', () => {
       w: 4,
       h: 2,
       data: { variant: 'wide' },
+    });
+  });
+
+  it('normalizes shortcutLaunchHistory, prunes stale/invalid entries, and defaults missing maps to {}', () => {
+    const legacy = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'sc-github',
+              x: 0,
+              y: 0,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              data: { title: 'GitHub', url: 'https://github.com' },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      6,
+    );
+    expect(legacy.shortcutLaunchHistory).toEqual({});
+
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'sc-github',
+              x: 0,
+              y: 0,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              data: { title: 'GitHub', url: 'https://github.com' },
+            },
+            {
+              i: 'folder-1',
+              x: 1,
+              y: 0,
+              w: 1,
+              h: 1,
+              type: 'folder',
+              data: {
+                title: '工具',
+                items: [{ id: 'sc-mdn', title: 'MDN', url: 'https://developer.mozilla.org' }],
+              },
+            },
+          ],
+        ],
+        shortcutLaunchHistory: {
+          'sc-github': { count: 3.9, lastUsedAt: 1700000000000 },
+          'sc-mdn': { count: 2, lastUsedAt: 1700000005000 },
+          'stale-id': { count: 10, lastUsedAt: 1700000009000 },
+          'bad-count': { count: 0, lastUsedAt: 1700000009000 },
+          'bad-shape': 'corrupt',
+        },
+        currentPage: 0,
+      },
+      6,
+    );
+
+    expect(migrated.shortcutLaunchHistory).toEqual({
+      'sc-github': { count: 3, lastUsedAt: 1700000000000 },
+      'sc-mdn': { count: 2, lastUsedAt: 1700000005000 },
     });
   });
 });

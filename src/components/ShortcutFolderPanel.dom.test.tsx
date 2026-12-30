@@ -314,4 +314,59 @@ describe('ShortcutFolderPanel', () => {
     expect(state.editingFolderShortcut).toBeNull();
     expect(state.editingWidgetId).toBeNull();
   });
+
+  it('opens all valid folder links via 全部打开 header button and guards folders with more than 8 links', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    useLayoutStore.setState({ openFolderId: 'folder-1' });
+
+    render(<ShortcutFolderPanel />);
+    fireEvent.click(screen.getByTestId('folder-open-all'));
+
+    expect(openSpy).toHaveBeenCalledTimes(3);
+    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_blank', 'noopener,noreferrer');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://developer.mozilla.org',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(openSpy).toHaveBeenCalledWith('https://vite.dev', '_blank', 'noopener,noreferrer');
+    expect(useLayoutStore.getState().shortcutLaunchHistory['sc-1']?.count).toBe(1);
+
+    // Replace folder with 9 valid links -> clicking 全部打开 shows confirmation toast first
+    openSpy.mockClear();
+    const nineItems: FolderShortcutItem[] = Array.from({ length: 9 }, (_, i) => ({
+      id: `bulk-${i + 1}`,
+      title: `Link ${i + 1}`,
+      url: `https://link-${i + 1}.example.com`,
+      iconMode: 'letter',
+    }));
+    act(() => {
+      useLayoutStore.setState({
+        pages: [
+          [
+            {
+              i: 'folder-1',
+              x: 2,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'folder',
+              data: { title: '大文件夹', items: nineItems },
+            },
+          ],
+        ],
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('folder-open-all'));
+    expect(openSpy).not.toHaveBeenCalled();
+    const confirmToast = useToastStore.getState().toasts.at(-1);
+    expect(confirmToast?.message).toBe('该文件夹包含 9 个链接，确认全部打开？');
+    expect(confirmToast?.actionLabel).toBe('确认打开');
+
+    act(() => {
+      confirmToast?.onAction?.();
+    });
+    expect(openSpy).toHaveBeenCalledTimes(9);
+  });
 });

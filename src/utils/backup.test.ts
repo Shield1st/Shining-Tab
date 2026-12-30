@@ -1208,4 +1208,58 @@ describe('selective overwrite and rollback snapshot', () => {
     expect(flushPendingMock).toHaveBeenCalled();
     warnSpy.mockRestore();
   });
+
+  it('preserves shortcutLaunchHistory across backup round-trips and restores pre-change backups cleanly', async () => {
+    const pages = [
+      [
+        {
+          i: 'sc-github',
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'GitHub', url: 'https://github.com' },
+        },
+      ],
+    ];
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages,
+          currentPage: 0,
+          shortcutLaunchHistory: {
+            'sc-github': { count: 4, lastUsedAt: 1700000000000 },
+          },
+        },
+        version: 6,
+      }),
+    );
+
+    const exported = await createBackup(() => ({ state: { pages: [[]] }, version: 6 }));
+    const parsed = parseBackup(JSON.stringify(exported));
+    expect(parsed.layoutStorage.state.shortcutLaunchHistory).toEqual({
+      'sc-github': { count: 4, lastUsedAt: 1700000000000 },
+    });
+
+    storageMock.values.clear();
+    await restoreBackup(parsed, { mode: 'overwrite', saveSnapshot: false });
+    const restored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(restored.state.shortcutLaunchHistory).toEqual({
+      'sc-github': { count: 4, lastUsedAt: 1700000000000 },
+    });
+
+    // Pre-change backup without shortcutLaunchHistory restores cleanly via selective restore
+    const legacyBackup = parseBackup(JSON.stringify(v2File()));
+    await expect(
+      restoreBackup(legacyBackup, {
+        mode: 'overwrite',
+        scope: { layout: true, settings: false, wallpapers: false },
+        saveSnapshot: false,
+      }),
+    ).resolves.toBeNull();
+    const afterLegacy = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(afterLegacy.state.shortcutLaunchHistory).toEqual({});
+  });
 });

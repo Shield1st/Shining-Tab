@@ -562,7 +562,7 @@ describe('CommandPalette', () => {
     expect(screen.getByTestId('command-palette')).toBeTruthy();
 
     const input = screen.getByTestId('command-palette-input') as HTMLInputElement;
-    expect(input.placeholder).toBe('搜索快捷方式、命令，或输入 待办 / 专注 / 算式…');
+    expect(input.placeholder).toBe('搜索快捷方式、命令，或输入 待办 / 专注 / 便签 / 算式…');
     expect(input.placeholder).not.toContain('todo');
     expect(input.placeholder).not.toContain('focus');
 
@@ -646,5 +646,70 @@ describe('CommandPalette', () => {
     expect(engineBadge.className).toContain('text-[var(--accent)]');
     expect(engineBadge.className).toContain('border-[var(--accent)]');
     expect(engineBadge.className).not.toMatch(/\bindigo-/);
+  });
+
+  it('promotes launched shortcuts into 最近常用 on empty query and hides the section when history is empty', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    resetStores();
+    render(<App />);
+
+    // Empty launch history hides 最近常用
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.queryByText('最近常用')).toBeNull();
+
+    // Launch GitHub from the palette -> records launch history
+    fireEvent.click(screen.getByTestId('palette-item-shortcut:sc-github'));
+    expect(openSpy).toHaveBeenCalledWith('https://github.com', '_self', 'noopener,noreferrer');
+    expect(useLayoutStore.getState().shortcutLaunchHistory['sc-github']?.count).toBe(1);
+
+    // Reopen with empty query -> 最近常用 section appears with GitHub at the top
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.getByText('最近常用')).toBeTruthy();
+    const options = screen.getByTestId('command-palette-list').querySelectorAll('[role="option"]');
+    expect(options[0]?.getAttribute('data-testid')).toBe('palette-item-shortcut:sc-github');
+  });
+
+  it('captures quick notes via 便签 and note: prefixes and shows 已追加到便签 toast', () => {
+    resetStores();
+    render(<App />);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '便签 下午三点同步设计稿' } });
+    expect(screen.getByTestId('palette-item-quick-capture:note')).toBeTruthy();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    expect(useLayoutStore.getState().productivity.notes).toBe('下午三点同步设计稿');
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已追加到便签');
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input2 = screen.getByTestId('command-palette-input');
+    fireEvent.change(input2, { target: { value: 'note: check release notes' } });
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    expect(useLayoutStore.getState().productivity.notes).toBe(
+      '下午三点同步设计稿\ncheck release notes',
+    );
+  });
+
+  it('batch opens folder links on Ctrl+Enter in CommandPalette instead of opening the folder panel', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    resetStores();
+    render(<App />);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '工作区' } });
+    const folderOption = screen.getByTestId('palette-item-folder:folder-work');
+    expect(folderOption).toBeTruthy();
+
+    // Hover selects the folder option, then Ctrl+Enter triggers batch open
+    fireEvent.mouseEnter(folderOption);
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    expect(useLayoutStore.getState().openFolderId).toBeNull();
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(openSpy).toHaveBeenCalledWith('https://linear.app', '_blank', 'noopener,noreferrer');
+    expect(openSpy).toHaveBeenCalledWith('https://figma.com', '_blank', 'noopener,noreferrer');
   });
 });

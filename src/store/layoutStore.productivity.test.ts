@@ -201,6 +201,23 @@ describe('layoutStore productivity actions', () => {
         '会议纪要\n- [x] 检查存储\n- [ ] 核对样式',
       );
     });
+
+    it('appends trimmed lines via appendNote and ignores empty input', () => {
+      const store = useLayoutStore.getState();
+
+      store.appendNote('   ');
+      expect(useLayoutStore.getState().productivity.notes).toBe('');
+
+      store.appendNote('  第一条便签  ');
+      expect(useLayoutStore.getState().productivity.notes).toBe('第一条便签');
+
+      store.appendNote('第二条便签');
+      expect(useLayoutStore.getState().productivity.notes).toBe('第一条便签\n第二条便签');
+
+      store.setNotes('已有换行\n');
+      store.appendNote('第三条便签');
+      expect(useLayoutStore.getState().productivity.notes).toBe('已有换行\n第三条便签');
+    });
   });
 
   describe('pomodoro actions and chrome.alarms sync', () => {

@@ -17,8 +17,15 @@ import {
 import { isValidTimeZone } from '../widgets/clock/clockText';
 import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 import { DEFAULT_HABIT_ICON, pruneOldCheckIns } from '../widgets/habit/habitUtils';
+import {
+  MAX_SHORTCUT_LAUNCH_HISTORY,
+  pruneAndCapLaunchHistory,
+  type ShortcutLaunchHistory,
+  type ShortcutLaunchRecord,
+} from '../utils/shortcutFrecency';
 
-export type { CustomSearchEngine };
+export type { CustomSearchEngine, ShortcutLaunchHistory, ShortcutLaunchRecord };
+export { MAX_SHORTCUT_LAUNCH_HISTORY };
 
 export const PERSIST_VERSION = 6;
 /** v5 widened the grid from 12 to 16 columns; older layouts are shifted right to stay centred. */
@@ -1059,6 +1066,56 @@ const upgradeToV5Pages = (pages: unknown[]): unknown[] =>
     }),
   );
 
+const UNSAFE_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const collectShortcutIdsFromPages = (pages: unknown[]): Set<string> => {
+  const ids = new Set<string>();
+  for (const page of pages) {
+    if (!Array.isArray(page)) continue;
+    for (const item of page) {
+      if (!isRecord(item)) continue;
+      if (item.type === 'shortcut' && typeof item.i === 'string' && item.i.trim().length > 0) {
+        ids.add(item.i);
+      } else if (item.type === 'folder' && isRecord(item.data) && Array.isArray(item.data.items)) {
+        for (const child of item.data.items) {
+          if (isRecord(child) && typeof child.id === 'string' && child.id.trim().length > 0) {
+            ids.add(child.id);
+          }
+        }
+      }
+    }
+  }
+  return ids;
+};
+
+export const migrateShortcutLaunchHistory = (
+  raw: unknown,
+  pages?: unknown[],
+): ShortcutLaunchHistory => {
+  if (!isRecord(raw)) return {};
+
+  const sanitized: ShortcutLaunchHistory = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (!id.trim() || UNSAFE_RECORD_KEYS.has(id)) continue;
+    if (!isRecord(entry)) continue;
+    if (typeof entry.count !== 'number' || !Number.isFinite(entry.count) || entry.count < 1) {
+      continue;
+    }
+    const count = Math.floor(entry.count);
+    if (count < 1) continue;
+    const lastUsedAt =
+      typeof entry.lastUsedAt === 'number' &&
+      Number.isFinite(entry.lastUsedAt) &&
+      entry.lastUsedAt >= 0
+        ? entry.lastUsedAt
+        : 0;
+    sanitized[id] = { count, lastUsedAt };
+  }
+
+  const validIds = Array.isArray(pages) ? collectShortcutIdsFromPages(pages) : undefined;
+  return pruneAndCapLaunchHistory(sanitized, validIds, MAX_SHORTCUT_LAUNCH_HISTORY);
+};
+
 /**
  * zustand persist `migrate`. Accepts any older version (0–3) and returns the v4 persisted shape.
  * Pages are preserved item-for-item (v1 `layout` is converted to a single page).
@@ -1087,9 +1144,11 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
     widgets,
     productivity: migrateProductivity(state.productivity, widgets.pomodoro),
   };
+  let normalizedPages: unknown[][] | undefined;
   if (Array.isArray(pages)) {
     const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;
     const normalized = upgraded.length > 0 ? normalizePages(upgraded) : [[]];
+    normalizedPages = normalized;
     result.pages = normalized;
     result.pageMeta = normalizePageMeta(state.pageMeta, normalized.length);
     const currentPage =
@@ -1098,5 +1157,9 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
         : 0;
     result.currentPage = Math.min(Math.max(0, currentPage), Math.max(0, normalized.length - 1));
   }
+  result.shortcutLaunchHistory = migrateShortcutLaunchHistory(
+    state.shortcutLaunchHistory,
+    normalizedPages,
+  );
   return result;
 };

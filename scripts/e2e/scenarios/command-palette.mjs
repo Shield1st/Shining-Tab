@@ -78,29 +78,87 @@ export default async function commandPalette(t) {
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
   const placeholder = await t.page.getByTestId('command-palette-input').getAttribute('placeholder');
   t.assert(
-    placeholder === '搜索快捷方式、命令，或输入 待办 / 专注 / 算式…',
+    placeholder === '搜索快捷方式、命令，或输入 待办 / 专注 / 便签 / 算式…',
     `预期中文占位提示，实际: ${placeholder}`,
+  );
+  // Empty launch history should not show 最近常用 section
+  t.assert(
+    (await t.page.getByTestId('command-palette').getByText('最近常用').count()) === 0,
+    '无启动历史时不应显示「最近常用」分组',
   );
   await t.shot('palette-open-toolbar');
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+
+  // Stub window.open so offline launch & batch-open tests can verify opened URLs without external navigation
+  await t.page.evaluate(() => {
+    window.__e2eOpened = [];
+    window.open = (url, target) => {
+      window.__e2eOpened.push({ url: String(url), target: String(target ?? '') });
+      return null;
+    };
+  });
 
   // Open via Ctrl+K
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
   await t.shot('palette-open');
 
-  // Filter cross-page nested folder shortcut
+  // Filter cross-page nested folder shortcut and launch it in new tab to record frecency
   await t.page.getByTestId('command-palette-input').fill('mdn');
   const mdnItem = t.page.getByTestId('palette-item-folder-shortcut:folder-dev:sc-mdn');
   await mdnItem.waitFor({ state: 'visible' });
   const mdnText = await mdnItem.textContent();
   t.assert(mdnText?.includes('第 2 页 · 常用工具'), `预期显示跨页与文件夹标签，实际: ${mdnText}`);
   await t.shot('palette-filtered');
-
-  // Dismiss via Escape
-  await t.page.keyboard.press('Escape');
+  await t.page.keyboard.press('Control+Enter');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+  const openedAfterMdn = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedAfterMdn.some(
+      (entry) => entry.url.replace(/\/$/, '') === 'https://developer.mozilla.org' && entry.target === '_blank',
+    ),
+    `预期 Ctrl+Enter 在新标签页打开 MDN，实际: ${JSON.stringify(openedAfterMdn)}`,
+  );
+
+  // Reopen with empty query: 最近常用 should now promote MDN 文档 to the top
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
+  await t.page.getByTestId('palette-item-folder-shortcut:folder-dev:sc-mdn').waitFor({ state: 'visible' });
+  const firstOptionTestId = await t.page
+    .getByTestId('command-palette')
+    .locator('[role="option"]')
+    .first()
+    .getAttribute('data-testid');
+  t.assert(
+    firstOptionTestId === 'palette-item-folder-shortcut:folder-dev:sc-mdn',
+    `预期最近启动的 MDN 文档置顶于「最近常用」，实际首项: ${firstOptionTestId}`,
+  );
+  const paletteTextWithRecent = await t.page.getByTestId('command-palette').textContent();
+  t.assert(paletteTextWithRecent?.includes('最近常用'), '启动快捷方式后空查询应显示「最近常用」分组');
+  t.assert(
+    paletteTextWithRecent?.includes('新标签页 / 全部打开'),
+    '命令面板底部快捷键提示应包含「新标签页 / 全部打开」',
+  );
+  await t.shot('palette-recent');
+
+  // Folder batch open via Ctrl+Enter on folder result
+  await t.page.evaluate(() => {
+    window.__e2eOpened = [];
+  });
+  await t.page.getByTestId('command-palette-input').fill('常用工具');
+  const folderItem = t.page.getByTestId('palette-item-folder:folder-dev');
+  await folderItem.waitFor({ state: 'visible' });
+  await folderItem.hover();
+  await t.page.keyboard.press('Control+Enter');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+  const openedFolderLinks = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedFolderLinks.length === 2 &&
+      openedFolderLinks.some((entry) => entry.url.replace(/\/$/, '') === 'https://developer.mozilla.org') &&
+      openedFolderLinks.some((entry) => entry.url.replace(/\/$/, '') === 'https://vite.dev'),
+    `预期 Ctrl+Enter 批量打开文件夹全部链接，实际: ${JSON.stringify(openedFolderLinks)}`,
+  );
 
   // Open via Ctrl+Space and run workspace command to open Appearance settings
   await t.page.keyboard.press('Control+Space');
@@ -134,6 +192,28 @@ export default async function commandPalette(t) {
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
   const focusToast = await t.page.getByTestId('toaster').textContent();
   t.assert(focusToast?.includes('已更新今日专注：完成评审'), `预期显示专注更新提示，实际: ${focusToast}`);
+
+  // Quick-capture note via Chinese prefix and verify persistence in Notes tab
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByTestId('command-palette-input').fill('便签 下午三点同步设计稿');
+  await t.page.getByTestId('palette-item-quick-capture:note').waitFor({ state: 'visible' });
+  await t.shot('palette-quick-note');
+  await t.page.keyboard.press('Enter');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+  await t.page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="toaster"]');
+    return el?.textContent?.includes('已追加到便签');
+  });
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByTestId('command-palette-input').fill('打开随手便签');
+  await t.page.getByTestId('palette-item-command:open-productivity-notes').waitFor({ state: 'visible' });
+  await t.page.keyboard.press('Enter');
+  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'visible' });
+  await t.page.getByTestId('productivity-panel-notes').waitFor({ state: 'visible' });
+  const notesValue = await t.page.getByTestId('productivity-panel-notes').locator('textarea').inputValue();
+  t.assert(notesValue.includes('下午三点同步设计稿'), `预期便签面板包含已追加内容，实际: ${notesValue}`);
+  await t.page.keyboard.press('Escape');
+  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'hidden' });
 
   // Inline math evaluation & copy toast
   await t.page.keyboard.press('Control+k');

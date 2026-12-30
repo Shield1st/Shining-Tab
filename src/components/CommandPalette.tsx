@@ -70,6 +70,7 @@ import {
 import { evaluateSafeMath } from '../utils/safeMath';
 import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { normalizeShortcutUrl, openExternalUrl } from '../utils/safeUrl';
+import { openFolderShortcuts } from '../utils/folderBatchOpen';
 
 interface CalculatorItem {
   kind: 'calculator';
@@ -209,6 +210,7 @@ export function CommandPalette() {
     pomodoroStatus,
     pomodoroPhase,
     general,
+    shortcutLaunchHistory,
     setCommandPaletteOpen,
     setShortcutHelpOpen,
     setCurrentPage,
@@ -223,6 +225,8 @@ export function CommandPalette() {
     setPendingShortcutData,
     addTodo,
     setDailyFocus,
+    appendNote,
+    recordShortcutLaunch,
     startPomodoroTimer,
     pausePomodoroTimer,
     resetPomodoroTimer,
@@ -239,6 +243,7 @@ export function CommandPalette() {
       pomodoroStatus: state.productivity.pomodoro.status,
       pomodoroPhase: state.productivity.pomodoro.phase,
       general: state.general,
+      shortcutLaunchHistory: state.shortcutLaunchHistory,
       setCommandPaletteOpen: state.setCommandPaletteOpen,
       setShortcutHelpOpen: state.setShortcutHelpOpen,
       setCurrentPage: state.setCurrentPage,
@@ -253,6 +258,8 @@ export function CommandPalette() {
       setPendingShortcutData: state.setPendingShortcutData,
       addTodo: state.addTodo,
       setDailyFocus: state.setDailyFocus,
+      appendNote: state.appendNote,
+      recordShortcutLaunch: state.recordShortcutLaunch,
       startPomodoroTimer: state.startPomodoroTimer,
       pausePomodoroTimer: state.pausePomodoroTimer,
       resetPomodoroTimer: state.resetPomodoroTimer,
@@ -331,6 +338,7 @@ export function CommandPalette() {
         wallpaperPaused,
         wallpaperFavorite,
         hasCurrentWallpaper,
+        launchHistory: shortcutLaunchHistory,
       }),
     [
       query,
@@ -345,6 +353,7 @@ export function CommandPalette() {
       wallpaperPaused,
       wallpaperFavorite,
       hasCurrentWallpaper,
+      shortcutLaunchHistory,
     ],
   );
 
@@ -414,6 +423,13 @@ export function CommandPalette() {
     if (calculatorEntry) {
       result.push({ key: 'calculator', label: '计算结果', items: [calculatorEntry] });
     }
+    if (localResults.recentShortcuts.length > 0) {
+      result.push({
+        key: 'recent-shortcuts',
+        label: '最近常用',
+        items: localResults.recentShortcuts,
+      });
+    }
     if (localResults.shortcuts.length > 0) {
       result.push({ key: 'shortcuts', label: '快捷方式', items: localResults.shortcuts });
     }
@@ -451,10 +467,10 @@ export function CommandPalette() {
   }, [activeIndex, flatItems]);
 
   const openUrl = useCallback(
-    (url: string, forceNewTab: boolean) => {
+    (url: string, forceNewTab: boolean): boolean => {
       const normalized = normalizeShortcutUrl(url);
-      if (!normalized) return;
-      openExternalUrl(normalized, forceNewTab || general.openInNewTab);
+      if (!normalized) return false;
+      return openExternalUrl(normalized, forceNewTab || general.openInNewTab);
     },
     [general.openInNewTab],
   );
@@ -467,6 +483,9 @@ export function CommandPalette() {
           if (entry.captureType === 'todo') {
             addTodo(entry.text);
             toast(`已添加待办：${entry.text}`);
+          } else if (entry.captureType === 'note') {
+            appendNote(entry.text);
+            toast('已追加到便签');
           } else {
             setDailyFocus(entry.text);
             toast(`已更新今日专注：${entry.text}`);
@@ -486,13 +505,22 @@ export function CommandPalette() {
         }
         case 'shortcut': {
           setCommandPaletteOpen(false);
-          if (entry.url) {
-            openUrl(entry.url, forceNewTab);
+          if (entry.url && openUrl(entry.url, forceNewTab)) {
+            recordShortcutLaunch(entry.shortcutId);
           }
           return;
         }
         case 'folder': {
           setCommandPaletteOpen(false);
+          if (forceNewTab) {
+            const folderItem = pages
+              .flat()
+              .find((item) => item.type === 'folder' && item.i === entry.folderId);
+            openFolderShortcuts(folderItem?.data?.items, {
+              onLaunch: recordShortcutLaunch,
+            });
+            return;
+          }
           setCurrentPage(entry.pageIndex);
           setOpenFolderId(entry.folderId);
           return;
@@ -581,8 +609,11 @@ export function CommandPalette() {
     [
       setCommandPaletteOpen,
       setShortcutHelpOpen,
+      pages,
       addTodo,
       setDailyFocus,
+      appendNote,
+      recordShortcutLaunch,
       openUrl,
       setCurrentPage,
       addPage,
@@ -671,7 +702,7 @@ export function CommandPalette() {
             aria-controls={listboxId}
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             value={query}
-            placeholder="搜索快捷方式、命令，或输入 待办 / 专注 / 算式…"
+            placeholder="搜索快捷方式、命令，或输入 待办 / 专注 / 便签 / 算式…"
             autoComplete="off"
             spellCheck={false}
             onCompositionStart={() => {
@@ -720,7 +751,7 @@ export function CommandPalette() {
               data-testid="command-palette-empty"
               className="px-4 py-8 text-center text-sm text-zinc-500 dark:text-zinc-400"
             >
-              没有匹配的结果，可输入「待办 事项」「专注 目标」或算式
+              没有匹配的结果，可输入「待办 事项」「专注 目标」「便签 内容」或算式
             </div>
           ) : (
             groups.map((group) => (
@@ -758,6 +789,8 @@ export function CommandPalette() {
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300">
                               {item.captureType === 'todo' ? (
                                 <CheckSquare size={16} />
+                              ) : item.captureType === 'note' ? (
+                                <StickyNote size={16} />
                               ) : (
                                 <Target size={16} />
                               )}
@@ -769,7 +802,11 @@ export function CommandPalette() {
                               </div>
                             </div>
                             <span className="shrink-0 rounded-md bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-                              {item.captureType === 'todo' ? '添加待办' : '今日专注'}
+                              {item.captureType === 'todo'
+                                ? '添加待办'
+                                : item.captureType === 'note'
+                                  ? '追加便签'
+                                  : '今日专注'}
                             </span>
                           </>
                         )}
@@ -907,7 +944,7 @@ export function CommandPalette() {
           <div className="flex items-center gap-3">
             <span>↑↓ 选择</span>
             <span>Enter 打开</span>
-            <span>⌘/Ctrl+Enter 新标签页</span>
+            <span>⌘/Ctrl+Enter 新标签页 / 全部打开</span>
           </div>
           <div className="flex items-center gap-2.5">
             <button

@@ -43,6 +43,7 @@ import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { openExternalUrl } from '../utils/safeUrl';
+import { openFolderShortcuts } from '../utils/folderBatchOpen';
 import { getPageDisplayName } from '../utils/workspacePages';
 
 type SubmenuId = 'appearance' | 'add-widget' | 'move';
@@ -432,18 +433,32 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
   };
 
   const handleOpen = () => {
-    if (folderShortcutTarget?.url) {
-      openExternalUrl(folderShortcutTarget.url, openInNewTab);
+    if (folderShortcutTarget?.url && openExternalUrl(folderShortcutTarget.url, openInNewTab)) {
+      useLayoutStore.getState().recordShortcutLaunch(folderShortcutTarget.id);
     }
 
-    if (targetItem?.type === 'shortcut' && targetItem.data?.url) {
-      openExternalUrl(targetItem.data.url, openInNewTab);
+    if (
+      targetItem?.type === 'shortcut' &&
+      targetItem.data?.url &&
+      openExternalUrl(targetItem.data.url, openInNewTab)
+    ) {
+      useLayoutStore.getState().recordShortcutLaunch(targetItem.i);
     }
 
     if (targetItem?.type === 'folder') {
       setOpenFolderId(targetItem.i);
     }
 
+    setContextMenuTarget(null);
+    onClose();
+  };
+
+  const handleOpenAllFolderLinks = () => {
+    if (targetItem?.type === 'folder') {
+      openFolderShortcuts(targetItem.data?.items, {
+        onLaunch: (shortcutId) => useLayoutStore.getState().recordShortcutLaunch(shortcutId),
+      });
+    }
     setContextMenuTarget(null);
     onClose();
   };
@@ -585,10 +600,21 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
               <span>{targetItem?.type === 'folder' ? '打开文件夹' : '打开'}</span>
             </button>
             {targetItem?.type === 'folder' && (
-              <button type="button" role="menuitem" onClick={handleRenameFolder} className={`${itemClass} group`}>
-                <Edit2 size={16} className={iconClass} />
-                <span>重命名</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleOpenAllFolderLinks}
+                  className={`${itemClass} group`}
+                >
+                  <ExternalLink size={16} className={iconClass} />
+                  <span>全部打开</span>
+                </button>
+                <button type="button" role="menuitem" onClick={handleRenameFolder} className={`${itemClass} group`}>
+                  <Edit2 size={16} className={iconClass} />
+                  <span>重命名</span>
+                </button>
+              </>
             )}
             {(folderShortcutTarget || targetItem?.type === 'shortcut') && (
               <button type="button" role="menuitem" onClick={handleEdit} className={`${itemClass} group`}>

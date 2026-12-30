@@ -28,6 +28,8 @@ import {
   type PomodoroSettings,
   type PomodoroState,
   type ProductivityState,
+  type ShortcutLaunchHistory,
+  type ShortcutLaunchRecord,
   type ThemePresetId,
   type TodoItem,
   type WallpaperSettings,
@@ -60,6 +62,11 @@ import {
   togglePinned as togglePinnedInPages,
 } from '../layout/placement';
 import { toast } from './toastStore';
+import {
+  MAX_SHORTCUT_LAUNCH_HISTORY,
+  pruneAndCapLaunchHistory,
+  recordLaunchInHistory,
+} from '../utils/shortcutFrecency';
 
 export {
   DEFAULT_APPEARANCE,
@@ -68,6 +75,7 @@ export {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
+  MAX_SHORTCUT_LAUNCH_HISTORY,
 };
 export type {
   AccentColorId,
@@ -78,6 +86,8 @@ export type {
   GeneralConfig,
   HabitItem,
   PageIcon,
+  ShortcutLaunchHistory,
+  ShortcutLaunchRecord,
   PageMeta,
   PageSwitcherPosition,
   PomodoroAmbientSound,
@@ -211,6 +221,7 @@ interface LayoutState {
   appearance: AppearanceSettings;
   widgets: WidgetSettings;
   productivity: ProductivityState;
+  shortcutLaunchHistory: ShortcutLaunchHistory;
 
   general: GeneralConfig;
 
@@ -288,7 +299,9 @@ interface LayoutState {
   renameHabit: (id: string, name: string, icon?: string) => void;
   removeHabit: (id: string) => void;
   setNotes: (notes: string) => void;
+  appendNote: (text: string) => void;
   toggleNoteCheckbox: (lineIndex: number) => void;
+  recordShortcutLaunch: (shortcutId: string, nowMs?: number) => void;
   startPomodoroTimer: (nowMs?: number) => void;
   pausePomodoroTimer: (nowMs?: number) => void;
   resetPomodoroTimer: (nowMs?: number) => void;
@@ -461,8 +474,53 @@ const partializeLayoutState = (state: LayoutState) => ({
   appearance: state.appearance,
   widgets: state.widgets,
   productivity: state.productivity,
+  shortcutLaunchHistory: state.shortcutLaunchHistory,
   general: state.general,
 });
+
+function collectShortcutIds(pages: readonly (readonly LayoutItem[])[]): Set<string> {
+  const ids = new Set<string>();
+  for (const page of pages) {
+    for (const item of page) {
+      if (item.type === 'shortcut') {
+        ids.add(item.i);
+      } else if (item.type === 'folder') {
+        for (const child of getFolderItems(item)) {
+          ids.add(child.id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+function removeHistoryIds(
+  history: ShortcutLaunchHistory,
+  idsToRemove: readonly string[],
+): { nextHistory: ShortcutLaunchHistory; removed: ShortcutLaunchHistory } {
+  if (idsToRemove.length === 0) {
+    return { nextHistory: history, removed: {} };
+  }
+  let changed = false;
+  const removed: ShortcutLaunchHistory = {};
+  for (const id of idsToRemove) {
+    if (Object.prototype.hasOwnProperty.call(history, id)) {
+      removed[id] = history[id];
+      changed = true;
+    }
+  }
+  if (!changed) {
+    return { nextHistory: history, removed };
+  }
+  const removeSet = new Set(idsToRemove);
+  const nextHistory: ShortcutLaunchHistory = {};
+  for (const [id, record] of Object.entries(history)) {
+    if (!removeSet.has(id)) {
+      nextHistory[id] = record;
+    }
+  }
+  return { nextHistory, removed };
+}
 
 /**
  * Snapshot of the canonical serialized persisted slice from the most recent rehydration.
@@ -586,6 +644,7 @@ export const useLayoutStore = create<LayoutState>()(
         todos: [],
         pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro },
       },
+      shortcutLaunchHistory: {},
       hasHydrated: false,
 
       general: DEFAULT_GENERAL_CONFIG,
@@ -864,15 +923,26 @@ export const useLayoutStore = create<LayoutState>()(
       },
 
       removeItem: (id) => {
-        const { pages } = get();
+        const { pages, shortcutLaunchHistory } = get();
         const location = findItemLocation(pages, id);
         if (!location) return;
 
         const snapshot = cloneLayoutItem(location.item);
         const sourcePageIndex = location.pageIndex;
         const newPages = pages.map((page) => page.filter((item) => item.i !== id));
+        const deletedShortcutIds =
+          snapshot.type === 'shortcut'
+            ? [snapshot.i]
+            : snapshot.type === 'folder'
+              ? getFolderItems(snapshot).map((child) => child.id)
+              : [];
+        const { nextHistory, removed: removedHistory } = removeHistoryIds(
+          shortcutLaunchHistory,
+          deletedShortcutIds,
+        );
         set((state) => ({
           pages: newPages,
+          shortcutLaunchHistory: nextHistory,
           openFolderId: state.openFolderId === id ? null : state.openFolderId,
           pendingFolderRenameId:
             state.pendingFolderRenameId === id ? null : state.pendingFolderRenameId,
@@ -890,9 +960,18 @@ export const useLayoutStore = create<LayoutState>()(
         toast(`已删除「${getItemLabel(snapshot)}」`, {
           actionLabel: '撤销',
           onAction: () => {
-            const { pages: currentPages } = get();
+            const { pages: currentPages, shortcutLaunchHistory: currentHistory } = get();
             if (currentPages.length === 0) return;
             if (findItemLocation(currentPages, snapshot.i)) return;
+
+            const restoredHistory =
+              Object.keys(removedHistory).length > 0
+                ? pruneAndCapLaunchHistory(
+                    { ...removedHistory, ...currentHistory },
+                    undefined,
+                    MAX_SHORTCUT_LAUNCH_HISTORY,
+                  )
+                : currentHistory;
 
             const targetPageIndex = Math.min(Math.max(0, sourcePageIndex), currentPages.length - 1);
             const desired = { x: snapshot.x, y: snapshot.y };
@@ -907,7 +986,7 @@ export const useLayoutStore = create<LayoutState>()(
                   ...(nextPages[0] ?? []),
                   { ...cloneLayoutItem(snapshot), ...pinnedPos, pinned: true },
                 ];
-                set({ pages: nextPages });
+                set({ pages: nextPages, shortcutLaunchHistory: restoredHistory });
                 return;
               }
             }
@@ -930,7 +1009,7 @@ export const useLayoutStore = create<LayoutState>()(
               ...(nextPages[targetPageIndex] ?? []),
               { ...cloneLayoutItem(snapshot), ...position, pinned: false },
             ];
-            set({ pages: nextPages });
+            set({ pages: nextPages, shortcutLaunchHistory: restoredHistory });
           },
         });
       },
@@ -953,7 +1032,9 @@ export const useLayoutStore = create<LayoutState>()(
           const pageIndex = folderLocation.pageIndex;
           const nextPages = [...state.pages];
           const pageWithoutFolder = nextPages[pageIndex].filter((item) => item.i !== folderId);
+          const { nextHistory } = removeHistoryIds(state.shortcutLaunchHistory, [shortcutId]);
           const nextState: Partial<LayoutState> = {
+            shortcutLaunchHistory: nextHistory,
             contextMenuTarget:
               state.contextMenuTarget?.type === 'folder-shortcut' &&
               state.contextMenuTarget.folderId === folderId &&
@@ -1444,7 +1525,7 @@ export const useLayoutStore = create<LayoutState>()(
       },
 
       removePage: (pageIndex) => {
-        const { pages, pageMeta, currentPage } = get();
+        const { pages, pageMeta, currentPage, shortcutLaunchHistory } = get();
         if (pages.length <= 1 || pageIndex === 0 || pageIndex < 0 || pageIndex >= pages.length) return;
 
         const newPages = pages.filter((_, index) => index !== pageIndex);
@@ -1452,10 +1533,17 @@ export const useLayoutStore = create<LayoutState>()(
           (_, index) => index !== pageIndex,
         );
         const newCurrentPage = currentPage >= newPages.length ? newPages.length - 1 : currentPage;
+        const survivingShortcutIds = collectShortcutIds(newPages);
+        const nextHistory = pruneAndCapLaunchHistory(
+          shortcutLaunchHistory,
+          survivingShortcutIds,
+          MAX_SHORTCUT_LAUNCH_HISTORY,
+        );
         set({
           pages: newPages,
           pageMeta: newPageMeta,
           currentPage: newCurrentPage,
+          shortcutLaunchHistory: nextHistory,
           isDeletePageDialogOpen: false,
         });
       },
@@ -1699,6 +1787,23 @@ export const useLayoutStore = create<LayoutState>()(
           productivity: { ...state.productivity, notes },
         })),
 
+      appendNote: (text) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        set((state) => {
+          const existing = state.productivity.notes;
+          const nextNotes =
+            existing.length === 0
+              ? trimmed
+              : existing.endsWith('\n')
+                ? `${existing}${trimmed}`
+                : `${existing}\n${trimmed}`;
+          return {
+            productivity: { ...state.productivity, notes: nextNotes },
+          };
+        });
+      },
+
       toggleNoteCheckbox: (lineIndex) =>
         set((state) => ({
           productivity: {
@@ -1706,6 +1811,19 @@ export const useLayoutStore = create<LayoutState>()(
             notes: toggleChecklistLine(state.productivity.notes, lineIndex),
           },
         })),
+
+      recordShortcutLaunch: (shortcutId, nowMs = Date.now()) => {
+        const id = shortcutId.trim();
+        if (!id) return;
+        set((state) => ({
+          shortcutLaunchHistory: recordLaunchInHistory(
+            state.shortcutLaunchHistory,
+            id,
+            nowMs,
+            MAX_SHORTCUT_LAUNCH_HISTORY,
+          ),
+        }));
+      },
 
       startPomodoroTimer: (nowMs = Date.now()) => {
         const { productivity, widgets } = get();

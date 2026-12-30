@@ -381,7 +381,7 @@ export function GridWrapper() {
       case 'world-clock':
         return <WorldClockWidget id={item.i} />
       case 'shortcut':
-        return <ShortcutWidget data={item.data} />
+        return <ShortcutWidget id={item.i} data={item.data} />
       case 'folder':
         return <FolderWidget id={item.i} data={item.data} />
       case 'weather':

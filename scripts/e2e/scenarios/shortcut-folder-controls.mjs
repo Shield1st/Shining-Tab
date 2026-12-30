@@ -233,8 +233,42 @@ export default async function shortcutFolderControls(t) {
     '点击标题直接重命名保存',
   );
 
+  // Stub window.open to verify folder batch open offline
+  await t.page.evaluate(() => {
+    window.__e2eOpened = [];
+    window.open = (url, target) => {
+      window.__e2eOpened.push({ url: String(url), target: String(target ?? '') });
+      return null;
+    };
+  });
+
+  // Verify 全部打开 button in open folder header
+  const openAllBtn = folderPanel.getByTestId('folder-open-all');
+  await openAllBtn.waitFor({ state: 'visible' });
+  await t.shot('03-folder-panel-open-all');
+  await openAllBtn.click();
+  const openedFromHeader = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedFromHeader.length === 2 &&
+      openedFromHeader.every((entry) => entry.target === '_blank'),
+    `预期点击文件夹头部「全部打开」打开 2 个链接，实际: ${JSON.stringify(openedFromHeader)}`,
+  );
   await folderPanel.locator('button[title="关闭文件夹"]').click();
   await folderPanel.waitFor({ state: 'hidden' });
+
+  // Verify 全部打开 in folder context menu
+  await t.page.evaluate(() => {
+    window.__e2eOpened = [];
+  });
+  await t.page.locator('[data-widget-id="folder-existing"]').click({ button: 'right' });
+  await contextMenu.waitFor({ state: 'visible' });
+  await contextMenu.getByRole('menuitem', { name: '全部打开' }).click();
+  const openedFromMenu = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedFromMenu.length === 2 &&
+      openedFromMenu.every((entry) => entry.target === '_blank'),
+    `预期右键菜单「全部打开」打开 2 个链接，实际: ${JSON.stringify(openedFromMenu)}`,
+  );
 
   // -------------------------------------------------------------------------
   // 4. AddWidgetMenu 新建文件夹 + in-folder + 添加快捷方式 + monogram preview
@@ -295,6 +329,84 @@ export default async function shortcutFolderControls(t) {
       return folder?.data?.items?.some((item) => item.url === 'https://www.bilibili.com');
     },
     '文件夹内添加快捷方式保存',
+  );
+
+  // -------------------------------------------------------------------------
+  // 5. Guarded batch open (> 8 valid links shows confirmation toast)
+  // -------------------------------------------------------------------------
+  const largeFolderItems = [
+    ...Array.from({ length: 9 }, (_, i) => ({
+      id: `bulk-${i + 1}`,
+      title: `研发站点 ${i + 1}`,
+      url: `https://bulk-${i + 1}.example.com`,
+      iconMode: 'text',
+      iconBgColor: 'indigo',
+    })),
+    {
+      id: 'bulk-invalid',
+      title: '无效链接',
+      url: 'javascript:alert(1)',
+      iconMode: 'text',
+      iconBgColor: 'slate',
+    },
+  ];
+  await t.clearAll();
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({
+      state: makeState([
+        [
+          {
+            i: 'folder-large',
+            x: 4,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: { title: '大型工作集', items: largeFolderItems },
+          },
+        ],
+      ]),
+      version: 5,
+    }),
+  });
+  await t.reload();
+  await t.page.waitForSelector('.layout', { state: 'visible' });
+  await t.page.evaluate(() => {
+    window.__e2eOpened = [];
+    window.open = (url, target) => {
+      window.__e2eOpened.push({ url: String(url), target: String(target ?? '') });
+      return null;
+    };
+  });
+
+  await t.page.locator('[data-folder-origin-id="folder-large"]').click();
+  await folderPanel.waitFor({ state: 'visible' });
+  await folderPanel.getByTestId('folder-open-all').click();
+
+  // Nothing should open before confirming the > 8 link toast
+  const openedBeforeConfirm = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedBeforeConfirm.length === 0,
+    `超过 8 个链接确认前不应直接打开标签页，实际打开: ${openedBeforeConfirm.length}`,
+  );
+  const toaster = t.page.getByTestId('toaster');
+  await toaster.waitFor({ state: 'visible' });
+  const guardToastText = await toaster.textContent();
+  t.assert(
+    guardToastText?.includes('该文件夹包含 9 个链接，确认全部打开？'),
+    `预期显示 9 个链接确认提示，实际: ${guardToastText}`,
+  );
+  const confirmAction = toaster.getByTestId('toast-action');
+  await confirmAction.waitFor({ state: 'visible' });
+  t.assert((await confirmAction.textContent())?.trim() === '确认打开', '确认按钮文案应为「确认打开」');
+  await t.shot('05-folder-batch-confirm-toast');
+
+  await confirmAction.click();
+  const openedAfterConfirm = await t.page.evaluate(() => window.__e2eOpened);
+  t.assert(
+    openedAfterConfirm.length === 9 &&
+      openedAfterConfirm.every((entry) => entry.url.startsWith('https://bulk-') && entry.target === '_blank'),
+    `确认后应打开全部 9 个合法链接并过滤无效链接，实际: ${JSON.stringify(openedAfterConfirm)}`,
   );
 
   await t.shot('shortcut-folder-controls-final');

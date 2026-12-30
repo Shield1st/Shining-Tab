@@ -14,6 +14,8 @@ import { ShortcutGlyph } from './components/ShortcutGlyph'
 import { WallpaperLayer } from './components/wallpaper/WallpaperLayer'
 import { WallpaperControls } from './components/wallpaper/WallpaperControls'
 import { Toaster } from './components/Toaster'
+import { toast } from './store/toastStore'
+import { onStorageWriteError } from './utils/storage'
 import { useWallpaperRuntime } from './wallpaper/runtime'
 import { useTone } from './hooks/useTone'
 import { usePomodoroTicker } from './hooks/usePomodoroTicker'
@@ -55,6 +57,8 @@ const ShortcutFolderPanel = lazy(() =>
 const DeletePageDialog = lazy(() =>
   import('./components/DeletePageDialog').then((module) => ({ default: module.DeletePageDialog })),
 )
+
+const STORAGE_ERROR_TOAST_THROTTLE_MS = 5000
 
 interface FolderDragRectCache {
   layoutRect: LayoutRect | null
@@ -174,6 +178,16 @@ function App() {
         (item) => item.id === draggingFolderShortcut.shortcutId,
       )
     : undefined
+
+  useEffect(() => {
+    let lastShownAt = -Infinity
+    return onStorageWriteError(() => {
+      const now = Date.now()
+      if (now - lastShownAt < STORAGE_ERROR_TOAST_THROTTLE_MS) return
+      lastShownAt = now
+      toast('保存更改失败，请检查浏览器存储空间后重试', { tone: 'error' })
+    })
+  }, [])
 
   useEffect(() => {
     if (!hasHydrated) return

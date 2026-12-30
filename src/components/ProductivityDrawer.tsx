@@ -477,6 +477,7 @@ export function ProductivityDrawer() {
         aria-modal="true"
         aria-label="效率面板"
         data-testid="productivity-drawer"
+        data-overlay-surface
         className="flex h-full w-[440px] flex-col border-l border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)]"
       >
         <div className="mb-5 flex items-center justify-between">

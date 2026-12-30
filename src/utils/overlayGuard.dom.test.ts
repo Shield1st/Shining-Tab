@@ -6,10 +6,12 @@ import {
   getActiveOverlayLayers,
   hasBlockingOverlay,
   isEditableTarget,
+  isEventInsideOverlaySurface,
   isEventInsideScrollableAncestor,
   isImeComposingEvent,
   registerOverlay,
   resetOverlayStackForTests,
+  shouldBlockDesktopWheel,
 } from './overlayGuard';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -142,6 +144,43 @@ describe('overlayGuard', () => {
     expect(hasBlockingOverlay()).toBe(true);
     menu.remove();
     expect(hasBlockingOverlay()).toBe(false);
+
+    const surface = document.createElement('div');
+    surface.setAttribute('data-overlay-surface', '');
+    document.body.appendChild(surface);
+    expect(hasBlockingOverlay()).toBe(true);
+    surface.remove();
+    expect(hasBlockingOverlay()).toBe(false);
+  });
+
+  it('detects overlay surfaces and combines overlay/scroll guards in shouldBlockDesktopWheel()', () => {
+    const surface = document.createElement('div');
+    surface.setAttribute('data-overlay-surface', '');
+    const inner = document.createElement('span');
+    const text = document.createTextNode('label');
+    inner.appendChild(text);
+    surface.appendChild(inner);
+    document.body.appendChild(surface);
+
+    expect(isEventInsideOverlaySurface(surface)).toBe(true);
+    expect(isEventInsideOverlaySurface(inner)).toBe(true);
+    expect(isEventInsideOverlaySurface(text)).toBe(true);
+    expect(shouldBlockDesktopWheel(inner)).toBe(true);
+
+    surface.remove();
+    expect(isEventInsideOverlaySurface(document.body)).toBe(false);
+    expect(isEventInsideOverlaySurface(null)).toBe(false);
+    expect(shouldBlockDesktopWheel(document.body)).toBe(false);
+
+    // Blocks when a scrollable container is targeted even without overlays
+    const scrollContainer = document.createElement('div');
+    scrollContainer.style.overflowY = 'auto';
+    Object.defineProperty(scrollContainer, 'scrollHeight', { configurable: true, value: 500 });
+    Object.defineProperty(scrollContainer, 'clientHeight', { configurable: true, value: 200 });
+    document.body.appendChild(scrollContainer);
+    expect(shouldBlockDesktopWheel(scrollContainer)).toBe(true);
+    scrollContainer.remove();
+    expect(shouldBlockDesktopWheel(document.body)).toBe(false);
   });
 
   it('detects scrollable ancestors accurately in isEventInsideScrollableAncestor()', () => {

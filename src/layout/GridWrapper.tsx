@@ -25,7 +25,7 @@ import { TodoWidget } from '../widgets/todo/TodoWidget'
 import { NoteWidget } from '../widgets/notes/NoteWidget'
 import { PomodoroWidget } from '../widgets/pomodoro/PomodoroWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
-import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
+import { shouldBlockDesktopWheel } from '../utils/overlayGuard'
 import {
   captureMergeTargetCache,
   resolveMergePreviewTargetIdFromCache,
@@ -149,8 +149,7 @@ export function GridWrapper() {
     const handleWheel = (event: WheelEvent) => {
       if (isEditMode || useLayoutStore.getState().isZenMode) return
       if (isScrolling) return
-      if (hasBlockingOverlay()) return
-      if (isEventInsideScrollableAncestor(event.target)) return
+      if (shouldBlockDesktopWheel(event.target)) return
 
       const delta = event.deltaY
       const threshold = 50

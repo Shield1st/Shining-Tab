@@ -6,8 +6,11 @@ import { CurrentWeather } from './CurrentWeather';
 import { WeatherWidget } from './WeatherWidget';
 import { CityLabel } from './weatherParts';
 import {
+  LEGACY_WEATHER_CACHE_KEY,
+  LEGACY_WEATHER_MIGRATED_KEY,
   WEATHER_MIN_RETRY_GAP_MS,
   WEATHER_REQUEST_TIMEOUT_MS,
+  legacyWeatherCacheKey,
   oldDataSuffix,
   prefetchWeatherForStoredCity,
   weatherCacheKey,
@@ -463,6 +466,123 @@ describe('useWeather cache', () => {
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
+    unmount();
+  });
+
+  it('cold mount with migration marker set reads only the active city key before rendering and never scans storage', async () => {
+    const data = new Map<string, unknown>([
+      [CACHE_KEY, JSON.stringify(snapshot(NOW - 10 * MINUTE, 18))],
+      [LEGACY_WEATHER_MIGRATED_KEY, '1'],
+      ['shining-layout-storage', '{"large":"payload"}'],
+    ]);
+    const getSpy = vi.fn(async (keys?: string | string[] | null) => {
+      if (keys === null || keys === undefined) return Object.fromEntries(data);
+      const list = Array.isArray(keys) ? keys : [keys];
+      return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, data.get(key)]));
+    });
+    const getKeysSpy = vi.fn(async () => [...data.keys()]);
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: getSpy,
+          getKeys: getKeysSpy,
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            for (const [k, v] of Object.entries(items)) data.set(k, v);
+          }),
+          remove: vi.fn(async (keys: string | string[]) => {
+            for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
+          }),
+        },
+      },
+    });
+    const fetchMock = vi.fn(async () => jsonResponse(payload()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result, unmount } = renderHook(() => useWeather());
+    await settle();
+
+    expect(result.current.status).toBe('ready');
+    expect(result.current.snapshot?.current.temperature).toBe(18);
+    expect(getSpy.mock.calls).toEqual([[CACHE_KEY]]);
+    expect(getKeysSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Even after the deferred idle migration runs, storage.keys() / get(null) is never called.
+    await advance(2000);
+    expect(getKeysSpy).not.toHaveBeenCalled();
+    expect(getSpy).not.toHaveBeenCalledWith(null);
+    unmount();
+  });
+
+  it('first-time upgrade displays shining_weather_v2 snapshot immediately and migrates all legacy keys on idle', async () => {
+    const legacyHangzhouKey = legacyWeatherCacheKey(HANGZHOU.latitude, HANGZHOU.longitude);
+    const legacyShanghaiKey = legacyWeatherCacheKey(SHANGHAI.latitude, SHANGHAI.longitude);
+    const shanghaiCacheKey = weatherCacheKey(SHANGHAI.latitude, SHANGHAI.longitude);
+    const hangzhouLegacy = JSON.stringify(snapshot(NOW - 10 * MINUTE, 19));
+    const shanghaiLegacy = JSON.stringify(snapshot(NOW - 20 * MINUTE, 23));
+
+    const data = new Map<string, unknown>([
+      [legacyHangzhouKey, hangzhouLegacy],
+      [legacyShanghaiKey, shanghaiLegacy],
+      [LEGACY_WEATHER_CACHE_KEY, '{"pre_v03":true}'],
+    ]);
+    const getSpy = vi.fn(async (keys?: string | string[] | null) => {
+      if (keys === null || keys === undefined) return Object.fromEntries(data);
+      const list = Array.isArray(keys) ? keys : [keys];
+      return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, data.get(key)]));
+    });
+    const getKeysSpy = vi.fn(async () => [...data.keys()]);
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: getSpy,
+          getKeys: getKeysSpy,
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            for (const [k, v] of Object.entries(items)) data.set(k, v);
+          }),
+          remove: vi.fn(async (keys: string | string[]) => {
+            for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
+          }),
+        },
+      },
+    });
+
+    let idleCallback: (() => void) | null = null;
+    const requestIdleCallback = vi.fn((cb: () => void) => {
+      idleCallback = cb;
+      return 1;
+    });
+    const cancelIdleCallback = vi.fn();
+    vi.stubGlobal('requestIdleCallback', requestIdleCallback);
+    vi.stubGlobal('cancelIdleCallback', cancelIdleCallback);
+
+    const fetchMock = vi.fn(async () => jsonResponse(payload()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result, unmount } = renderHook(() => useWeather());
+    await settle();
+
+    // Renders legacy snapshot immediately without scanning all storage keys.
+    expect(result.current.status).toBe('ready');
+    expect(result.current.snapshot?.current.temperature).toBe(19);
+    expect(getKeysSpy).not.toHaveBeenCalled();
+    expect(getSpy).not.toHaveBeenCalledWith(null);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(requestIdleCallback).toHaveBeenCalledTimes(1);
+
+    // Trigger deferred background migration.
+    await act(async () => {
+      idleCallback?.();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(getKeysSpy).toHaveBeenCalledTimes(1);
+    expect(data.get(CACHE_KEY)).toBe(hangzhouLegacy);
+    expect(data.get(shanghaiCacheKey)).toBe(shanghaiLegacy);
+    expect(data.has(legacyHangzhouKey)).toBe(false);
+    expect(data.has(legacyShanghaiKey)).toBe(false);
+    expect(data.has(LEGACY_WEATHER_CACHE_KEY)).toBe(false);
+    expect(data.get(LEGACY_WEATHER_MIGRATED_KEY)).toBe('1');
     unmount();
   });
 });

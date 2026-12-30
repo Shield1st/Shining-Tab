@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LAYOUT_STORAGE_KEY,
+  LEGACY_WEATHER_CACHE_KEY,
+  LEGACY_WEATHER_MIGRATED_KEY,
   WeatherRequestError,
+  createBrowserWeatherStorage,
   createMemoryWeatherStorage,
   migrateLegacyWeatherCache,
   parseForecast,
@@ -129,6 +132,102 @@ describe('weatherCache migration', () => {
 
     expect(await storage.get(key)).toBe(newer);
     expect(await storage.get('shining_weather_v2:30.29,120.16')).toBeNull();
+  });
+
+  it('persists completion marker on success and skips storage.keys() on subsequent calls', async () => {
+    const storage = createMemoryWeatherStorage({
+      'shining_weather_v2:30.29,120.16': JSON.stringify(snapshot(1000, 18)),
+    });
+    const keysSpy = vi.spyOn(storage, 'keys');
+
+    await migrateLegacyWeatherCache(storage);
+
+    expect(keysSpy).toHaveBeenCalledTimes(1);
+    expect(await storage.get(LEGACY_WEATHER_MIGRATED_KEY)).toBe('1');
+
+    await migrateLegacyWeatherCache(storage);
+    expect(keysSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists completion marker even when no legacy keys exist', async () => {
+    const storage = createMemoryWeatherStorage();
+    const keysSpy = vi.spyOn(storage, 'keys');
+
+    await migrateLegacyWeatherCache(storage);
+    expect(keysSpy).toHaveBeenCalledTimes(1);
+    expect(await storage.get(LEGACY_WEATHER_MIGRATED_KEY)).toBe('1');
+
+    await migrateLegacyWeatherCache(storage);
+    expect(keysSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps completion marker unset when migrating or deleting a legacy key fails, then retries', async () => {
+    const base = createMemoryWeatherStorage({
+      'shining_weather_v2:30.29,120.16': JSON.stringify(snapshot(1000, 18)),
+      [LEGACY_WEATHER_CACHE_KEY]: '{"old":true}',
+    });
+    let failSet = true;
+    let failRemoveLegacy = false;
+    const flakyStorage = {
+      get: (key: string) => base.get(key),
+      set: async (key: string, value: string) => {
+        if (failSet && key === weatherCacheKey(HANGZHOU.latitude, HANGZHOU.longitude)) {
+          throw new Error('quota');
+        }
+        return base.set(key, value);
+      },
+      remove: async (key: string) => {
+        if (failRemoveLegacy && key === LEGACY_WEATHER_CACHE_KEY) {
+          throw new Error('remove-failed');
+        }
+        return base.remove(key);
+      },
+      keys: () => base.keys(),
+    };
+
+    // 1. Failure migrating a shining_weather_v2:* key leaves marker unset.
+    await migrateLegacyWeatherCache(flakyStorage);
+    expect(await base.get(LEGACY_WEATHER_MIGRATED_KEY)).toBeNull();
+    expect(await base.get('shining_weather_v2:30.29,120.16')).not.toBeNull();
+
+    // 2. Failure deleting shining_weather also leaves marker unset.
+    failSet = false;
+    failRemoveLegacy = true;
+    await base.set(LEGACY_WEATHER_CACHE_KEY, '{"old":true}');
+    await migrateLegacyWeatherCache(flakyStorage);
+    expect(await base.get(LEGACY_WEATHER_MIGRATED_KEY)).toBeNull();
+    expect(await base.get(weatherCacheKey(HANGZHOU.latitude, HANGZHOU.longitude))).not.toBeNull();
+
+    // 3. Subsequent retry succeeds and writes the marker.
+    failRemoveLegacy = false;
+    await migrateLegacyWeatherCache(flakyStorage);
+    expect(await base.get(LEGACY_WEATHER_CACHE_KEY)).toBeNull();
+    expect(await base.get(LEGACY_WEATHER_MIGRATED_KEY)).toBe('1');
+  });
+
+  it('createBrowserWeatherStorage().keys() prefers chrome.storage.local.getKeys() and falls back to get(null)', async () => {
+    const getKeys = vi.fn(async () => ['weather_cache:30.29,120.16', 'shining-layout-storage']);
+    const get = vi.fn(async () => ({ shouldNotBeCalled: '1' }));
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: { getKeys, get, set: vi.fn(), remove: vi.fn() },
+      },
+    });
+
+    const storage = createBrowserWeatherStorage();
+    expect(await storage.keys()).toEqual(['weather_cache:30.29,120.16', 'shining-layout-storage']);
+    expect(getKeys).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+
+    const fallbackGet = vi.fn(async () => ({ a: '1', b: '2' }));
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: { get: fallbackGet, set: vi.fn(), remove: vi.fn() },
+      },
+    });
+
+    expect(await storage.keys()).toEqual(['a', 'b']);
+    expect(fallbackGet).toHaveBeenCalledWith(null);
   });
 });
 

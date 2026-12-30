@@ -6,7 +6,9 @@ import {
   WEATHER_TICK_MS,
   WeatherRequestError,
   createBrowserWeatherStorage,
+  hasLegacyWeatherMigrated,
   isWeatherCacheFresh,
+  legacyWeatherCacheKey,
   migrateLegacyWeatherCache,
   parseWeatherSnapshot,
   readWeatherCache,
@@ -45,6 +47,19 @@ const isVisible = () => typeof document === 'undefined' || document.visibilitySt
 
 const hasChromeStorageEvents = () =>
   typeof chrome !== 'undefined' && Boolean(chrome.storage?.onChanged);
+
+const scheduleIdle = (task: () => void): (() => void) => {
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    const id = win.requestIdleCallback(task, { timeout: 2000 });
+    return () => win.cancelIdleCallback?.(id);
+  }
+  const id = window.setTimeout(task, 1500);
+  return () => window.clearTimeout(id);
+};
 
 /**
  * DESIGN §10.4.1. Per city, the open page:
@@ -133,9 +148,10 @@ export function useWeather(): WeatherState & { retry: () => void } {
     };
 
     const onTick = () => {
+      if (!isVisible()) return;
       setTick((value) => value + 1);
       // A pending backoff timer owns the next attempt; otherwise refresh once the cache ages out.
-      if (retryTimer === undefined && isVisible() && needsRefresh()) void refresh();
+      if (retryTimer === undefined && needsRefresh()) void refresh();
     };
 
     const onVisibilityChange = () => {
@@ -173,10 +189,14 @@ export function useWeather(): WeatherState & { retry: () => void } {
     const tickTimer = setInterval(onTick, WEATHER_TICK_MS);
 
     const start = async () => {
-      await migrateLegacyWeatherCache(storage);
+      let cached = await readWeatherCache(cityKey, storage);
       if (disposed) return;
-      const cached = await readWeatherCache(cityKey, storage);
-      if (disposed) return;
+
+      if (!cached && !(await hasLegacyWeatherMigrated(storage))) {
+        if (disposed) return;
+        cached = await readWeatherCache(legacyWeatherCacheKey(city.latitude, city.longitude), storage);
+        if (disposed) return;
+      }
 
       if (cached) adopt(cached);
       else if (!snapshot) setState({ status: 'loading', snapshot: null, error: null });
@@ -186,8 +206,13 @@ export function useWeather(): WeatherState & { retry: () => void } {
     };
     void start();
 
+    const cancelMigration = scheduleIdle(() => {
+      if (!disposed) void migrateLegacyWeatherCache(storage);
+    });
+
     return () => {
       disposed = true;
+      cancelMigration();
       controller.abort();
       clearRetry();
       clearInterval(tickTimer);

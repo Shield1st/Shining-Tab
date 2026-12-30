@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const LAYOUT_KEY = 'shining-layout-storage';
 
-const makeState = (pages, pageMeta) => ({
+const makeState = (pages, pageMeta, overrides = {}) => ({
   pages,
   ...(pageMeta ? { pageMeta } : {}),
   general: {
@@ -12,6 +12,7 @@ const makeState = (pages, pageMeta) => ({
     activeCustomEngineId: null,
     customSearchEngines: [],
     openInNewTab: true,
+    ...(overrides.general ?? {}),
   },
   wallpaper: {
     source: 'color',
@@ -29,19 +30,81 @@ const makeState = (pages, pageMeta) => ({
     customColor: '',
     dim: 15,
     blur: 0,
+    ...(overrides.wallpaper ?? {}),
   },
   appearance: {
     labelStyle: 'auto',
     showLabels: true,
     iconSize: 'md',
     pageSwitcherPosition: 'bottom',
+    ...(overrides.appearance ?? {}),
   },
   widgets: {
     clock: { hour24: true, showSeconds: false, showLunar: true },
     weather: { locationMode: 'city', city: null },
     search: { suggest: false },
+    showFocusGlance: false,
+    ...(overrides.widgets ?? {}),
   },
+  ...(overrides.productivity ? { productivity: overrides.productivity } : {}),
 });
+
+function rectsOverlap(a, b) {
+  const xOverlap = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+  const yOverlap = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  return xOverlap * yOverlap;
+}
+
+async function assertHeaderZeroOverlap(t, label, testIds) {
+  const boxes = await t.page.evaluate((ids) => {
+    const out = {};
+    for (const id of ids) {
+      const el = document.querySelector(`[data-testid="${id}"]`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      out[id] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    }
+    return out;
+  }, testIds);
+
+  const present = Object.keys(boxes);
+  for (let i = 0; i < present.length; i += 1) {
+    for (let j = i + 1; j < present.length; j += 1) {
+      const idA = present[i];
+      const idB = present[j];
+      const area = rectsOverlap(boxes[idA], boxes[idB]);
+      t.assert(
+        area === 0,
+        `${label}: ${idA} 与 ${idB} 存在重叠 (${Math.round(area)}px²): A=${JSON.stringify(boxes[idA])}, B=${JSON.stringify(boxes[idB])}`,
+      );
+    }
+  }
+  return boxes;
+}
+
+async function assertDirectHitTest(t, testId, label) {
+  const result = await t.page.evaluate((id) => {
+    const el = document.querySelector(`[data-testid="${id}"]`);
+    if (!el) return { found: false };
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    return {
+      found: true,
+      direct: Boolean(hit && (hit === el || el.contains(hit))),
+      hitTag: hit?.tagName ?? null,
+      hitTestId: hit?.getAttribute?.('data-testid') ?? null,
+      rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+    };
+  }, testId);
+  t.assert(
+    result.found && result.direct,
+    `${label}: ${testId} 指针命中测试失败: ${JSON.stringify(result)}`,
+  );
+}
 
 async function readStoredState(page) {
   return page.evaluate(async (key) => {
@@ -310,6 +373,197 @@ export default async function workspacePages(t) {
     undefined,
     { timeout: 10_000 },
   );
+
+  // 8. Verify custom workspace names in AddShortcutModal and ContextMenu 移动到… submenu
+  // Switch back to page 0 (主页) where sc-home lives
+  await t.page.getByTestId('workspace-tab-0').click();
+  await t.page.locator('[data-widget-id="sc-home"]').waitFor({ state: 'visible' });
+
+  // Open ContextMenu on sc-home and inspect 移动到… submenu
+  await t.page.locator('[data-widget-id="sc-home"]').click({ button: 'right' });
+  const contextMenu = t.page.getByTestId('context-menu');
+  await contextMenu.waitFor({ state: 'visible' });
+  await contextMenu.getByRole('menuitem', { name: '移动到…' }).click();
+  const moveSubmenu = t.page.getByTestId('context-submenu-move');
+  await moveSubmenu.waitFor({ state: 'visible' });
+  const moveText = (await moveSubmenu.textContent()) ?? '';
+  t.assert(moveText.includes('工作') && moveText.includes('开发'), `ContextMenu 移动子菜单应显示自定义工作区名称，实际: ${moveText}`);
+  t.assert(moveText.includes('工具集'), `ContextMenu 移动子菜单应包含文件夹 工具集，实际: ${moveText}`);
+  t.assert(!moveText.includes('第 2 页') && !moveText.includes('第 3 页'), `ContextMenu 移动子菜单不应回退为通用页码，实际: ${moveText}`);
+  await t.page.keyboard.press('Escape');
+  await t.page.keyboard.press('Escape');
+  await contextMenu.waitFor({ state: 'hidden' });
+
+  // Open AddShortcutModal via right-click on sc-home -> 编辑, inspect #shortcut-destination-select
+  await t.page.locator('[data-widget-id="sc-home"]').click({ button: 'right' });
+  await contextMenu.waitFor({ state: 'visible' });
+  await contextMenu.getByRole('menuitem', { name: '编辑' }).click();
+  const destSelect = t.page.locator('#shortcut-destination-select');
+  await destSelect.waitFor({ state: 'visible' });
+  const optionTexts = await destSelect.locator('option').allTextContents();
+  t.assert(
+    optionTexts.includes('主页') &&
+      optionTexts.includes('工作') &&
+      optionTexts.includes('开发') &&
+      optionTexts.includes('开发 · 工具集'),
+    `AddShortcutModal 目标选项应显示自定义工作区名称，实际: ${JSON.stringify(optionTexts)}`,
+  );
+  await t.page.keyboard.press('Escape');
+  await destSelect.waitFor({ state: 'hidden' });
+
+  // 9. Single customized page outside edit mode: clear icon & name keeps popover open & focused; closing empty hides switcher
+  await t.clearAll();
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({
+      state: makeState(
+        [page0],
+        [{ name: '开发空间', icon: { type: 'lucide', name: 'code' } }],
+        { appearance: { pageSwitcherPosition: 'top' } },
+      ),
+      version: 6,
+    }),
+  });
+  await t.reload();
+  await switcher.waitFor({ state: 'visible' });
+  await t.page.getByTestId('workspace-tab-0').dblclick();
+  await popover.waitFor({ state: 'visible' });
+  await t.page.getByTestId('workspace-clear-icon').click();
+  await t.page.getByTestId('workspace-name-input').fill('');
+  t.assert(await popover.isVisible(), '清空单页图标和名称后 WorkspaceMetaPopover 应保持挂载');
+  const inputStillFocused = await t.page.evaluate(
+    () => document.activeElement?.getAttribute('data-testid') === 'workspace-name-input',
+  );
+  t.assert(inputStillFocused, '清空单页名称后输入框应保持聚焦');
+  await t.page.getByTestId('workspace-name-input').fill('新工作区');
+  await t.page.getByTestId('workspace-name-input').press('Enter');
+  await popover.waitFor({ state: 'hidden' });
+  t.assert((await t.page.getByTestId('workspace-tab-0').textContent())?.includes('新工作区'), '重命名后应保留 新工作区');
+
+  // Clear again and close empty -> switcher should hide
+  await t.page.getByTestId('workspace-tab-0').dblclick();
+  await popover.waitFor({ state: 'visible' });
+  await t.page.getByTestId('workspace-name-input').fill('');
+  await t.page.keyboard.press('Escape');
+  await popover.waitFor({ state: 'hidden' });
+  t.assert((await switcher.count()) === 0, '单页元数据为空且关闭弹窗后应隐藏工作区切换栏');
+
+  // 10. Top header layout zero-overlap & direct hit-testing across 1024x700, 1280x800, 1440x900
+  const fivePages = [page0, page1, page2, [], []];
+  const fivePageMeta = [
+    { name: '主工作区', icon: { type: 'lucide', name: 'home' } },
+    { name: '工作协同', icon: { type: 'lucide', name: 'briefcase' } },
+    { name: '开发空间', icon: { type: 'lucide', name: 'code' } },
+    { name: '设计灵感', icon: { type: 'lucide', name: 'palette' } },
+    { name: '阅读清单', icon: { type: 'lucide', name: 'book' } },
+  ];
+
+  await t.clearAll();
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({
+      state: makeState(fivePages, fivePageMeta, {
+        appearance: { pageSwitcherPosition: 'top' },
+        widgets: { showFocusGlance: true },
+        productivity: {
+          dailyFocus: '完成顶部工作区切换栏集成与验证',
+          dailyFocusCompleted: false,
+          todos: [
+            { id: 't1', text: '检查 1024px 布局', completed: false, createdAt: 1 },
+            { id: 't2', text: '检查编辑模式重叠', completed: false, createdAt: 2 },
+          ],
+          pomodoro: {
+            phase: 'focus',
+            status: 'running',
+            remainingMs: 20 * 60_000,
+            endAt: Date.now() + 20 * 60_000,
+            focusLabel: '深度开发',
+            completedToday: 0,
+            completedDate: '',
+            cycleCount: 0,
+          },
+        },
+      }),
+      version: 6,
+    }),
+  });
+  await t.reload();
+
+  const viewports = [
+    { width: 1024, height: 700, tag: '1024x700' },
+    { width: 1280, height: 800, tag: '1280x800' },
+    { width: 1440, height: 900, tag: '1440x900' },
+  ];
+
+  for (const vp of viewports) {
+    await t.page.setViewportSize({ width: vp.width, height: vp.height });
+    await switcher.waitFor({ state: 'visible' });
+    await t.page.getByTestId('focus-glance-bar').waitFor({ state: 'visible' });
+    await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
+    await t.page.waitForTimeout(150);
+
+    // Normal mode zero-overlap & hit-testing
+    await assertHeaderZeroOverlap(t, `${vp.tag} 正常模式`, [
+      'focus-glance-bar',
+      'workspace-switcher',
+      'pomodoro-toolbar-pill',
+      'top-toolbar',
+    ]);
+    await assertDirectHitTest(t, 'workspace-tab-0', `${vp.tag} 正常模式`);
+    await t.page.getByTestId('workspace-tab-0').click();
+    await assertDirectHitTest(t, 'workspace-tab-4', `${vp.tag} 正常模式`);
+    await t.page.getByTestId('workspace-tab-4').click();
+    await t.shot(`06-top-header-normal-${vp.tag}`);
+
+    // Edit mode zero-overlap & hit-testing
+    await t.page.locator('button[title="编辑布局"]').click();
+    await t.page.getByTestId('edit-workspace-meta').waitFor({ state: 'visible' });
+    await t.page.waitForTimeout(250);
+
+    await assertHeaderZeroOverlap(t, `${vp.tag} 编辑模式`, [
+      'workspace-switcher',
+      'add-widget-button',
+      'pomodoro-toolbar-pill',
+      'top-toolbar',
+    ]);
+    await assertDirectHitTest(t, 'edit-workspace-meta', `${vp.tag} 编辑模式`);
+    await assertDirectHitTest(t, 'workspace-tab-0', `${vp.tag} 编辑模式`);
+    await assertDirectHitTest(t, 'workspace-tab-4', `${vp.tag} 编辑模式`);
+    await t.shot(`07-top-header-edit-${vp.tag}`);
+
+    // Verify portaled WorkspaceMetaPopover z-index (420), viewport bounds, and dismissal
+    await t.page.getByTestId('edit-workspace-meta').click();
+    await popover.waitFor({ state: 'visible' });
+    const popoverMetrics = await t.page.evaluate(() => {
+      const el = document.querySelector('[data-testid="workspace-meta-popover"]');
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return {
+        parentTag: el.parentElement?.tagName ?? null,
+        zIndex: style.zIndex,
+        rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+      };
+    });
+    t.assert(
+      popoverMetrics?.parentTag === 'BODY' && popoverMetrics.zIndex === '420',
+      `${vp.tag}: WorkspaceMetaPopover 应通过 Portal 挂载到 body 且 z-index 为 420，实际: ${JSON.stringify(popoverMetrics)}`,
+    );
+    t.assert(
+      popoverMetrics.rect.left >= 0 &&
+        popoverMetrics.rect.right <= popoverMetrics.viewport.width &&
+        popoverMetrics.rect.top >= 0 &&
+        popoverMetrics.rect.bottom <= popoverMetrics.viewport.height,
+      `${vp.tag}: WorkspaceMetaPopover 应完全位于视口内，实际: ${JSON.stringify(popoverMetrics)}`,
+    );
+    if (vp.tag === '1024x700') {
+      await t.shot('08-top-header-popover-1024x700');
+    }
+    await t.page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'hidden' });
+
+    // Exit edit mode before next viewport
+    await t.page.locator('button[title="完成"]').click();
+  }
 
   t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
 }

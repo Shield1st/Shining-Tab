@@ -586,4 +586,70 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
     expect(state.contextMenuTarget).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('renders custom workspace names and truncated folder badges in 移动到… submenu with 第 N 页 fallback', () => {
+    useLayoutStore.setState({
+      currentPage: 0,
+      pages: [
+        [
+          {
+            i: 'sc-home',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: 'Docs', url: 'https://docs.example.com' },
+          },
+        ],
+        [
+          {
+            i: 'folder-dev',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: { title: '研发工具', items: [] },
+          },
+        ],
+        [
+          {
+            i: 'folder-unnamed',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: { title: '其他资料', items: [] },
+          },
+        ],
+      ],
+      pageMeta: [
+        { name: '主空间' },
+        { name: '开发空间超长名称测试' },
+        { name: '' },
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'sc-home' },
+    });
+
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '移动到…' }));
+    const moveSubmenu = screen.getByTestId('context-submenu-move');
+
+    const moveButtons = Array.from(
+      moveSubmenu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    );
+    expect(moveButtons.map((btn) => btn.textContent?.trim())).toEqual([
+      '开发空间超长名称测试',
+      '第 3 页',
+      '研发工具开发空间超长名称测试',
+      '其他资料第 3 页',
+    ]);
+
+    const badge = moveButtons[2].querySelector('span[title="开发空间超长名称测试"]');
+    expect(badge).not.toBeNull();
+    expect(badge?.className).toContain('truncate');
+  });
 });

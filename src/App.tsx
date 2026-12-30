@@ -129,6 +129,8 @@ function App() {
     pomodoroFocusLabel,
     pomodoroCalmMode,
     dailyFocus,
+    showFocusGlance,
+    pageSwitcherPosition,
   } = useLayoutStore(
     useShallow((state) => ({
       isEditMode: state.isEditMode,
@@ -155,6 +157,8 @@ function App() {
       pomodoroFocusLabel: state.productivity.pomodoro.focusLabel,
       pomodoroCalmMode: state.widgets.pomodoro.calmMode,
       dailyFocus: state.productivity.dailyFocus,
+      showFocusGlance: state.widgets.showFocusGlance,
+      pageSwitcherPosition: state.appearance.pageSwitcherPosition,
     })),
   )
   const wallpaperSource = useLayoutStore((state) => state.wallpaper.source)
@@ -445,7 +449,7 @@ function App() {
           <ShortcutFolderPanel />
         </Suspense>
       )}
-      <PageIndicator />
+      {pageSwitcherPosition !== 'top' && <PageIndicator />}
       {(hasOpenedDeleteDialog || isDeletePageDialogOpen) && (
         <Suspense fallback={null}>
           <DeletePageDialog />
@@ -525,11 +529,35 @@ function App() {
         style={{ zIndex: Z_INDEX.fixedChrome }}
         className="pointer-events-none fixed inset-x-0 top-0 flex items-center justify-between gap-4 px-8 py-6"
       >
-        <div className="pointer-events-auto flex min-w-0 items-center">
-          <FocusGlanceBar />
+        <div
+          className={clsx(
+            'flex min-w-0 items-center',
+            pageSwitcherPosition === 'top' && 'flex-1 justify-start',
+            pageSwitcherPosition === 'top' &&
+              showFocusGlance &&
+              !isEditMode &&
+              !isZenMode &&
+              'min-w-[200px]',
+          )}
+        >
+          <div className="pointer-events-auto flex min-w-0 max-w-full items-center">
+            <FocusGlanceBar />
+          </div>
         </div>
 
-        <div className="pointer-events-auto flex shrink-0 items-center gap-4">
+        {pageSwitcherPosition === 'top' && (
+          <div className="pointer-events-auto flex min-w-0 max-w-full flex-[0_1_auto] items-center justify-center">
+            <PageIndicator />
+          </div>
+        )}
+
+        <div
+          className={clsx(
+            'flex shrink-0 items-center',
+            pageSwitcherPosition === 'top' && 'min-w-fit flex-1 justify-end',
+          )}
+        >
+          <div className="pointer-events-auto flex shrink-0 items-center gap-4">
           {!isZenMode && isEditMode && (
             <>
               <button
@@ -695,6 +723,7 @@ function App() {
               </button>
             </div>
           )}
+          </div>
         </div>
       </header>
 

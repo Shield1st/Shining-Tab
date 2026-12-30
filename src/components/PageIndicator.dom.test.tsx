@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MAX_PAGES, useLayoutStore, type LayoutItem } from '../store/layoutStore';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
-import { resetOverlayStackForTests } from '../utils/overlayGuard';
+import { Z_INDEX, resetOverlayStackForTests } from '../utils/overlayGuard';
 import { PageIndicator } from './PageIndicator';
 
 const initialLayoutState = useLayoutStore.getState();
@@ -139,8 +139,15 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
 
     useLayoutStore.getState().setAppearance({ pageSwitcherPosition: 'top' });
     rerender(<PageIndicator />);
-    expect(screen.getByTestId('workspace-switcher').getAttribute('data-position')).toBe('top');
-    expect(screen.getByTestId('workspace-switcher').className).toContain('top-6');
+    const topSwitcher = screen.getByTestId('workspace-switcher');
+    expect(topSwitcher.getAttribute('data-position')).toBe('top');
+    expect(topSwitcher.className).toContain('min-w-0');
+    expect(topSwitcher.className).toContain('max-w-full');
+    expect(topSwitcher.className).not.toContain('fixed');
+    expect(topSwitcher.className).not.toContain('top-6');
+    expect(screen.getByTestId('workspace-tab-strip').className).toContain('overflow-x-auto');
+    expect(screen.getByTestId('workspace-tab-0').className).toContain('shrink-0');
+    expect(screen.getByTestId('workspace-tab-0').className).toContain('whitespace-nowrap');
   });
 
   it('updates currentPage in useLayoutStore and page counter when clicking workspace tabs', () => {
@@ -289,5 +296,124 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isEditMode).toBe(false);
+  });
+
+  it('keeps WorkspaceMetaPopover mounted when clearing single-page metadata outside edit mode, and hides on close if still empty', () => {
+    resetStore({
+      isEditMode: false,
+      pages: [[PINNED_CLOCK]],
+      pageMeta: [{ name: '开发空间', icon: { type: 'lucide', name: 'code' } }],
+      currentPage: 0,
+    });
+
+    render(<Harness />);
+
+    const tab0 = screen.getByTestId('workspace-tab-0');
+    fireEvent.doubleClick(tab0);
+
+    const popover = screen.getByTestId('workspace-meta-popover');
+    const nameInput = screen.getByTestId('workspace-name-input') as HTMLInputElement;
+    expect(popover).toBeTruthy();
+    expect(document.activeElement).toBe(nameInput);
+
+    // Clear both icon and name: switcher & popover must stay mounted while editing
+    fireEvent.click(screen.getByTestId('workspace-clear-icon'));
+    fireEvent.change(nameInput, { target: { value: '' } });
+
+    expect(screen.getByTestId('workspace-switcher')).toBeTruthy();
+    expect(screen.getByTestId('workspace-meta-popover')).toBeTruthy();
+    expect(document.activeElement).toBe(nameInput);
+    expect(useLayoutStore.getState().pageMeta[0]).toEqual({ name: '' });
+
+    // Retype a new name and close -> switcher stays visible with new name
+    fireEvent.change(nameInput, { target: { value: '设计空间' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(screen.queryByTestId('workspace-meta-popover')).toBeNull();
+    expect(screen.getByTestId('workspace-tab-0').textContent).toContain('设计空间');
+
+    // Reopen, clear name completely, and close with Escape -> switcher hides
+    fireEvent.doubleClick(screen.getByTestId('workspace-tab-0'));
+    fireEvent.change(screen.getByTestId('workspace-name-input'), { target: { value: '' } });
+    expect(screen.getByTestId('workspace-meta-popover')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('workspace-meta-popover')).toBeNull();
+    expect(screen.queryByTestId('workspace-switcher')).toBeNull();
+  });
+
+  it('portals WorkspaceMetaPopover onto document.body at Z_INDEX.workspaceMetaPopover (420), clamps to viewport, and closes on outside mousedown', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 });
+
+    resetStore({
+      isEditMode: true,
+      pages: [[], [], [], [], []],
+      pageMeta: [
+        { name: '工作区一' },
+        { name: '工作区二' },
+        { name: '工作区三' },
+        { name: '工作区四' },
+        { name: '工作区五' },
+      ],
+      currentPage: 0,
+      appearance: { ...initialLayoutState.appearance, pageSwitcherPosition: 'top' },
+    });
+
+    render(
+      <div>
+        <button type="button" data-testid="outside-target">
+          Outside
+        </button>
+        <PageIndicator />
+      </div>,
+    );
+
+    const switcher = screen.getByTestId('workspace-switcher');
+    const nav = screen.getByTestId('page-indicator');
+    nav.getBoundingClientRect = () =>
+      ({
+        top: 24,
+        bottom: 64,
+        left: 10,
+        right: 110,
+        width: 100,
+        height: 40,
+        x: 10,
+        y: 24,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    fireEvent.click(screen.getByTestId('edit-workspace-meta'));
+
+    const popover = screen.getByTestId('workspace-meta-popover');
+    expect(popover.parentElement).toBe(document.body);
+    expect(switcher.contains(popover)).toBe(false);
+    expect(popover.style.position).toBe('fixed');
+    expect(popover.style.zIndex).toBe(String(Z_INDEX.workspaceMetaPopover));
+    expect(popover.style.zIndex).toBe('420');
+
+    // Trigger reposition with mocked popover dimensions -> clamped to viewport padding (12px)
+    popover.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 340,
+        left: 0,
+        right: 308,
+        width: 308,
+        height: 340,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    fireEvent(window, new Event('resize'));
+    expect(popover.style.left).toBe('12px');
+    expect(popover.style.top).toBe('76px');
+
+    // Edit buttons remain pinned with shrink-0
+    expect(screen.getByTestId('edit-workspace-meta').parentElement?.className).toContain('shrink-0');
+
+    // Outside mousedown dismisses the portaled popover cleanly
+    fireEvent.mouseDown(screen.getByTestId('outside-target'));
+    expect(screen.queryByTestId('workspace-meta-popover')).toBeNull();
   });
 });

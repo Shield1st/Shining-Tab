@@ -242,8 +242,19 @@ export const DEFAULT_WORLD_CLOCK_SETTINGS: WorldClockSettings = {
   cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
 };
 
+export const MAX_CLOCK_GREETING_NAME_LENGTH = 24;
+export const MAX_CLOCK_CUSTOM_MOTTO_LENGTH = 80;
+
 export interface WidgetSettings {
-  clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  clock: {
+    hour24: boolean;
+    showSeconds: boolean;
+    showLunar: boolean;
+    showGreeting: boolean;
+    greetingName: string;
+    showQuote: boolean;
+    customMotto: string;
+  };
   worldClock: WorldClockSettings;
   /**
    * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
@@ -259,7 +270,15 @@ export interface WidgetSettings {
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
-  clock: { hour24: true, showSeconds: false, showLunar: true },
+  clock: {
+    hour24: true,
+    showSeconds: false,
+    showLunar: true,
+    showGreeting: false,
+    greetingName: '',
+    showQuote: false,
+    customMotto: '',
+  },
   worldClock: {
     cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
   },
@@ -622,6 +641,11 @@ const migrateWorldClockCities = (rawWorldClock: unknown): WorldClockCity[] => {
   return cities;
 };
 
+const sanitizeClockText = (value: unknown, maxLength: number): string => {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLength);
+};
+
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
@@ -648,6 +672,10 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
       showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
       showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+      showGreeting: bool(clock.showGreeting, DEFAULT_WIDGET_SETTINGS.clock.showGreeting),
+      greetingName: sanitizeClockText(clock.greetingName, MAX_CLOCK_GREETING_NAME_LENGTH),
+      showQuote: bool(clock.showQuote, DEFAULT_WIDGET_SETTINGS.clock.showQuote),
+      customMotto: sanitizeClockText(clock.customMotto, MAX_CLOCK_CUSTOM_MOTTO_LENGTH),
     },
     worldClock: {
       cities: migrateWorldClockCities(widgets.worldClock),

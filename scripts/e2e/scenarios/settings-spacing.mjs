@@ -191,6 +191,17 @@ const CASES = [
   },
   { id: 'widgets', tab: 'widgets', title: '组件' },
   {
+    id: 'widgets-clock-greeting-quote',
+    tab: 'widgets',
+    title: '组件 · 时钟问候与一言展开',
+    prepare: async (t) => {
+      await t.page.getByTestId('clock-show-greeting-switch').click();
+      await t.page.getByTestId('clock-greeting-name-input').waitFor({ state: 'visible', timeout: 10_000 });
+      await t.page.getByTestId('clock-show-quote-switch').click();
+      await t.page.getByTestId('clock-custom-motto-input').waitFor({ state: 'visible', timeout: 10_000 });
+    },
+  },
+  {
     id: 'widgets-city-results',
     tab: 'widgets',
     title: '组件 · 城市搜索结果',

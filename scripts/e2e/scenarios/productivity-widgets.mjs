@@ -226,12 +226,16 @@ export default async function productivityWidgets(t) {
     t,
     (state) => {
       const items = state.pages.flat();
+      const noteItem = items.find((item) => item.type === 'note' && item.data?.variant === 'wide');
+      const boundNote = state.productivity?.noteItems?.find(
+        (note) => note.id === noteItem?.data?.noteId,
+      );
       return (
         items.some((item) => item.type === 'todo' && item.data?.variant === 'wide') &&
-        items.some((item) => item.type === 'note' && item.data?.variant === 'wide') &&
+        Boolean(noteItem) &&
         items.some((item) => item.type === 'pomodoro' && item.data?.variant === 'wide') &&
         state.productivity?.todos?.some((todo) => todo.text === '完成桌面组件回归测试' && todo.completed) &&
-        state.productivity?.notes?.includes('- [x] 检查打包产物') &&
+        Boolean(boundNote?.content?.includes('- [x] 检查打包产物')) &&
         state.productivity?.pomodoro?.status === 'paused'
       );
     },

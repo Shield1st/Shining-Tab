@@ -1,11 +1,17 @@
-import { useMemo, type SyntheticEvent } from 'react';
+import { useMemo, useState, type SyntheticEvent } from 'react';
 import { ArrowUpRight, Check, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '../../store/layoutStore';
+import {
+  DEFAULT_NOTE_ID,
+  MAX_NOTE_TITLE_LENGTH,
+  createDefaultNoteItem,
+} from '../../store/migrations';
 import { openProductivityTab } from '../../components/productivityNavigation';
 import { useWidgetVariant } from '../useWidgetVariant';
 import { parseChecklistLines } from './markdownChecklist';
+import { NOTE_TINT_OPTIONS, getNoteTintOption } from './noteTints';
 
 const stopPointer = (event: SyntheticEvent) => {
   event.stopPropagation();
@@ -13,18 +19,49 @@ const stopPointer = (event: SyntheticEvent) => {
 
 /** Glassmorphic sticky note grid widget supporting compact (2×2) and wide (4×2) variants. */
 export function NoteWidget({ id }: { id?: string }) {
-  const { notes, setNotes, toggleNoteCheckbox } = useLayoutStore(
+  const { noteItems, legacyNotes, updateNote, toggleNoteCheckbox } = useLayoutStore(
     useShallow((state) => ({
-      notes: state.productivity.notes,
-      setNotes: state.setNotes,
+      noteItems: state.productivity.noteItems,
+      legacyNotes: state.productivity.notes,
+      updateNote: state.updateNote,
       toggleNoteCheckbox: state.toggleNoteCheckbox,
     })),
   );
 
+  const boundNoteId = useLayoutStore((state) => {
+    if (!id) return DEFAULT_NOTE_ID;
+    for (const page of state.pages) {
+      const item = page.find((entry) => entry.i === id);
+      if (item) {
+        return typeof item.data?.noteId === 'string' && item.data.noteId.trim().length > 0
+          ? item.data.noteId.trim()
+          : DEFAULT_NOTE_ID;
+      }
+    }
+    return DEFAULT_NOTE_ID;
+  });
+
   const variant = useWidgetVariant(id);
   const isWide = variant === 'wide';
+  const [tintPickerOpen, setTintPickerOpen] = useState(false);
 
-  const checklist = useMemo(() => parseChecklistLines(notes), [notes]);
+  const resolvedNote = useMemo(() => {
+    const items = Array.isArray(noteItems) ? noteItems : [];
+    const primary =
+      items.find((item) => item.id === DEFAULT_NOTE_ID) ??
+      items[0] ??
+      createDefaultNoteItem(legacyNotes);
+    return items.find((item) => item.id === boundNoteId) ?? primary;
+  }, [noteItems, boundNoteId, legacyNotes]);
+
+  const noteContent =
+    resolvedNote.id === DEFAULT_NOTE_ID && resolvedNote.content === '' && legacyNotes.length > 0
+      ? legacyNotes
+      : resolvedNote.content;
+
+  const tintOption = getNoteTintOption(resolvedNote.tint);
+
+  const checklist = useMemo(() => parseChecklistLines(noteContent), [noteContent]);
   const checkedCount = useMemo(
     () => checklist.reduce((count, item) => (item.checked ? count + 1 : count), 0),
     [checklist],
@@ -33,46 +70,134 @@ export function NoteWidget({ id }: { id?: string }) {
   const summaryText =
     checklist.length > 0
       ? `清单 ${checkedCount}/${checklist.length}`
-      : `${notes.length} 字`;
+      : `${noteContent.length} 字`;
 
   return (
     <div
       data-testid={isWide ? 'note-widget-wide' : 'note-widget-compact'}
+      data-note-id={resolvedNote.id}
+      data-note-tint={resolvedNote.tint}
       className={clsx(
         'flex h-full w-full flex-col overflow-hidden text-zinc-900 dark:text-zinc-100',
+        tintOption.cardOverlayClass,
         isWide ? 'gap-2 p-3' : 'gap-1.5 p-2.5',
       )}
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <StickyNote size={14} className="shrink-0 text-amber-500 dark:text-amber-400" />
-          <span className="truncate text-xs font-semibold tracking-tight">便签</span>
-          <span
-            data-testid="note-widget-summary"
-            className="shrink-0 rounded-full bg-black/5 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
-          >
-            {summaryText}
-          </span>
+      <div className="flex shrink-0 items-center justify-between gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <StickyNote size={14} className={clsx('shrink-0', tintOption.iconClass)} />
+          <input
+            type="text"
+            data-testid="note-widget-title"
+            aria-label="便签标题"
+            value={resolvedNote.title}
+            maxLength={MAX_NOTE_TITLE_LENGTH}
+            placeholder="未命名便签"
+            onChange={(event) => updateNote(resolvedNote.id, { title: event.target.value })}
+            onMouseDown={stopPointer}
+            onTouchStart={stopPointer}
+            className="no-drag min-w-0 flex-1 truncate rounded bg-transparent px-1 -mx-1 text-xs font-semibold tracking-tight text-zinc-900 placeholder:text-zinc-400 focus:bg-white/60 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-black/25"
+          />
+          {isWide && (
+            <span
+              data-testid="note-widget-summary"
+              className="shrink-0 rounded-full bg-black/5 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
+            >
+              {summaryText}
+            </span>
+          )}
           {isWide && checklist.length > 0 && (
             <span className="shrink-0 text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
-              {notes.length} 字
+              {noteContent.length} 字
             </span>
           )}
         </div>
-        <button
-          type="button"
-          data-testid="note-widget-open-drawer"
-          aria-label="打开便签面板"
-          title="打开便签面板"
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            data-testid="note-widget-tint-trigger"
+            aria-label={`便签底色：${tintOption.label}`}
+            aria-expanded={tintPickerOpen}
+            title={`底色：${tintOption.label}`}
+            onMouseDown={stopPointer}
+            onTouchStart={stopPointer}
+            onClick={() => setTintPickerOpen((open) => !open)}
+            className={clsx(
+              'no-drag flex shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10',
+              isWide ? 'h-6 w-6' : 'h-5 w-5',
+            )}
+          >
+            <span
+              className={clsx(
+                'h-3 w-3 rounded-full border shadow-xs',
+                tintOption.swatchClass,
+              )}
+            />
+          </button>
+          <button
+            type="button"
+            data-testid="note-widget-open-drawer"
+            aria-label="打开便签面板"
+            title="打开便签面板"
+            onMouseDown={stopPointer}
+            onTouchStart={stopPointer}
+            onClick={() => openProductivityTab('notes', resolvedNote.id)}
+            className={clsx(
+              'no-drag flex shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100',
+              isWide ? 'h-6 w-6' : 'h-5 w-5',
+            )}
+          >
+            <ArrowUpRight size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Subtle glass tint picker */}
+      {tintPickerOpen && (
+        <div
+          data-testid="note-widget-tint-picker"
+          role="group"
+          aria-label="选择便签底色"
           onMouseDown={stopPointer}
           onTouchStart={stopPointer}
-          onClick={() => openProductivityTab('notes')}
-          className="no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+          className="no-drag flex shrink-0 items-center justify-between gap-1.5 rounded-lg border border-black/10 bg-white/75 px-2 py-1 dark:border-white/10 dark:bg-zinc-900/65"
         >
-          <ArrowUpRight size={13} />
-        </button>
-      </div>
+          {isWide && (
+            <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+              玻璃底色
+            </span>
+          )}
+          <div className="flex flex-1 items-center justify-around gap-1">
+            {NOTE_TINT_OPTIONS.map((option) => {
+              const selected = resolvedNote.tint === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  data-testid={`note-widget-tint-${option.id}`}
+                  aria-label={`底色：${option.label}`}
+                  aria-pressed={selected}
+                  title={option.label}
+                  onMouseDown={stopPointer}
+                  onTouchStart={stopPointer}
+                  onClick={() => {
+                    updateNote(resolvedNote.id, { tint: option.id });
+                    setTintPickerOpen(false);
+                  }}
+                  className={clsx(
+                    'no-drag flex h-4.5 w-4.5 items-center justify-center rounded-full border transition-transform hover:scale-110',
+                    option.swatchClass,
+                    selected && 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-white dark:ring-offset-zinc-900',
+                  )}
+                >
+                  {selected && <Check size={9} strokeWidth={3} className="text-zinc-800 dark:text-zinc-950" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Body */}
       {isWide ? (
@@ -80,8 +205,8 @@ export function NoteWidget({ id }: { id?: string }) {
           <textarea
             data-testid="note-widget-textarea"
             aria-label="便签内容"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            value={noteContent}
+            onChange={(event) => updateNote(resolvedNote.id, { content: event.target.value })}
             onMouseDown={stopPointer}
             onTouchStart={stopPointer}
             placeholder="随手记下想法，支持 - [ ] 清单…"
@@ -103,7 +228,7 @@ export function NoteWidget({ id }: { id?: string }) {
                   aria-pressed={item.checked}
                   onMouseDown={stopPointer}
                   onTouchStart={stopPointer}
-                  onClick={() => toggleNoteCheckbox(item.lineIndex)}
+                  onClick={() => toggleNoteCheckbox(item.lineIndex, resolvedNote.id)}
                   className="no-drag flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                 >
                   <span
@@ -136,8 +261,8 @@ export function NoteWidget({ id }: { id?: string }) {
           <textarea
             data-testid="note-widget-textarea"
             aria-label="便签内容"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            value={noteContent}
+            onChange={(event) => updateNote(resolvedNote.id, { content: event.target.value })}
             onMouseDown={stopPointer}
             onTouchStart={stopPointer}
             placeholder="随手记点什么…"
@@ -159,7 +284,7 @@ export function NoteWidget({ id }: { id?: string }) {
                   aria-pressed={item.checked}
                   onMouseDown={stopPointer}
                   onTouchStart={stopPointer}
-                  onClick={() => toggleNoteCheckbox(item.lineIndex)}
+                  onClick={() => toggleNoteCheckbox(item.lineIndex, resolvedNote.id)}
                   className="no-drag flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                 >
                   <span
@@ -186,6 +311,14 @@ export function NoteWidget({ id }: { id?: string }) {
               ))}
             </div>
           )}
+          <div className="flex shrink-0 items-center justify-end">
+            <span
+              data-testid="note-widget-summary"
+              className="rounded-full bg-black/5 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-zinc-500 dark:bg-white/10 dark:text-zinc-400"
+            >
+              {summaryText}
+            </span>
+          </div>
         </div>
       )}
     </div>

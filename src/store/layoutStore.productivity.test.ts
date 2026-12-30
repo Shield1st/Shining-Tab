@@ -321,6 +321,81 @@ describe('layoutStore productivity actions', () => {
         '会议纪要\n- [x] 检查存储\n- [ ] 核对样式',
       );
     });
+
+    it('creates, updates, switches, toggles checkboxes per noteId, and deletes notes with undo', () => {
+      const store = useLayoutStore.getState();
+
+      // Primary note starts as 'default'
+      expect(useLayoutStore.getState().productivity.noteItems).toHaveLength(1);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe('default');
+
+      // Cannot delete the last remaining note
+      store.deleteNote('default');
+      expect(useLayoutStore.getState().productivity.noteItems).toHaveLength(1);
+
+      // Create two independent notes
+      const workId = store.createNote({
+        title: '工作清单',
+        content: '- [ ] 评审 PR\n- [ ] 发布版本',
+        tint: 'sky',
+      });
+      const studyId = store.createNote();
+
+      const afterCreate = useLayoutStore.getState().productivity;
+      expect(afterCreate.noteItems).toHaveLength(3);
+      expect(afterCreate.activeNoteId).toBe(studyId);
+      expect(afterCreate.noteItems.find((n) => n.id === workId)).toMatchObject({
+        title: '工作清单',
+        content: '- [ ] 评审 PR\n- [ ] 发布版本',
+        tint: 'sky',
+      });
+      expect(afterCreate.noteItems.find((n) => n.id === studyId)?.title).toBe('便签 3');
+
+      // Update study note independently without affecting default or work notes
+      store.updateNote(studyId, {
+        title: '阅读列表',
+        content: '- [ ] 读完《设计心理学》',
+        tint: 'mint',
+      });
+      store.toggleNoteCheckbox(0, workId);
+
+      const afterEdit = useLayoutStore.getState().productivity;
+      expect(afterEdit.notes).toBe('');
+      expect(afterEdit.noteItems.find((n) => n.id === workId)?.content).toBe(
+        '- [x] 评审 PR\n- [ ] 发布版本',
+      );
+      expect(afterEdit.noteItems.find((n) => n.id === studyId)).toMatchObject({
+        title: '阅读列表',
+        content: '- [ ] 读完《设计心理学》',
+        tint: 'mint',
+      });
+
+      // setActiveNoteId switches to existing note and ignores unknown id
+      store.setActiveNoteId(workId);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+      store.setActiveNoteId('non-existent');
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+
+      // deleteNote removes target, updates activeNoteId, and restores via undo toast
+      store.deleteNote(workId);
+      expect(useLayoutStore.getState().productivity.noteItems.map((n) => n.id)).toEqual([
+        'default',
+        studyId,
+      ]);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(studyId);
+
+      const undoToast = useToastStore.getState().toasts.at(-1);
+      expect(undoToast?.message).toBe('已删除便签「工作清单」');
+      expect(undoToast?.actionLabel).toBe('撤销');
+      undoToast?.onAction?.();
+
+      expect(useLayoutStore.getState().productivity.noteItems.map((n) => n.id)).toEqual([
+        'default',
+        workId,
+        studyId,
+      ]);
+      expect(useLayoutStore.getState().productivity.activeNoteId).toBe(workId);
+    });
   });
 
   describe('pomodoro actions and chrome.alarms sync', () => {

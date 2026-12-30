@@ -569,4 +569,160 @@ describe('migrateLayoutState', () => {
     expect(migratedV4.pages).toEqual([[]]);
     expect(migratedV4.currentPage).toBe(0);
   });
+
+  it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {
+    const migrated = migrateLayoutState(
+      {
+        pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+        currentPage: 0,
+        getVisibleLayout: 'overwritten',
+        addItem: 'overwritten',
+        setHydrated: 'overwritten',
+        removeItem: null,
+        arbitraryExtraKey: 123,
+      },
+      5,
+    );
+
+    expect(Object.keys(migrated).sort()).toEqual([
+      'appearance',
+      'currentPage',
+      'general',
+      'isZenMode',
+      'pageMeta',
+      'pages',
+      'productivity',
+      'wallpaper',
+      'widgets',
+    ]);
+    expect(migrated).not.toHaveProperty('getVisibleLayout');
+    expect(migrated).not.toHaveProperty('addItem');
+    expect(migrated).not.toHaveProperty('setHydrated');
+    expect(migrated).not.toHaveProperty('arbitraryExtraKey');
+  });
+
+  it('sanitizes layout items by allowlisting types, fields, http(s) URLs, raster icons, and nested folder items', () => {
+    const validPng = 'data:image/png;base64,QUJD';
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'unknown-widget',
+              x: 0,
+              y: 0,
+              w: 2,
+              h: 2,
+              type: 'evil-widget',
+              data: { html: '<script>alert(1)</script>' },
+            },
+            {
+              i: 'sc-unsafe',
+              x: 2,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              injectedProp: 'strip-me',
+              data: {
+                title: 'Unsafe',
+                url: 'javascript:alert(1)',
+                iconUrl: 'data:text/html,<script>alert(1)</script>',
+                base64Icon: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+                iconMode: 'invalid-mode',
+                extraDataField: 'strip-me',
+              },
+            },
+            {
+              i: 'sc-safe',
+              x: 3,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'shortcut',
+              data: {
+                title: 'Safe',
+                url: 'https://example.com/docs',
+                iconUrl: 'https://example.com/favicon.png',
+                base64Icon: validPng,
+                iconMode: 'manual',
+                iconText: 'SF',
+                iconBgColor: 'indigo',
+                iconEmoji: '🚀',
+                unexpected: true,
+              },
+            },
+            {
+              i: 'folder-1',
+              x: 4,
+              y: 2,
+              w: 1,
+              h: 1,
+              type: 'folder',
+              data: {
+                title: 'Dev',
+                extraFolderField: 'strip-me',
+                items: [
+                  {
+                    id: 'child-unsafe',
+                    title: 'Bad Child',
+                    url: 'file:///etc/passwd',
+                    iconUrl: 'javascript:alert(2)',
+                    base64Icon: 'data:text/html;base64,PHNjcmlwdD4=',
+                    extraChildField: 'strip-me',
+                  },
+                  {
+                    id: 'child-safe',
+                    title: 'Good Child',
+                    url: 'http://localhost:3000',
+                    iconUrl: 'https://example.com/icon.png',
+                    base64Icon: validPng,
+                    iconMode: 'auto',
+                  },
+                  { id: '', title: 'Missing ID' },
+                ],
+              },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      5,
+    );
+
+    const page = (migrated.pages as Record<string, unknown>[][])[0];
+    expect(page.map((item) => item.i)).toEqual(['sc-unsafe', 'sc-safe', 'folder-1']);
+
+    const unsafeShortcut = page[0];
+    expect(unsafeShortcut).not.toHaveProperty('injectedProp');
+    expect(unsafeShortcut.data).toEqual({ title: 'Unsafe' });
+
+    const safeShortcut = page[1];
+    expect(safeShortcut.data).toEqual({
+      title: 'Safe',
+      url: 'https://example.com/docs',
+      iconUrl: 'https://example.com/favicon.png',
+      base64Icon: validPng,
+      iconMode: 'manual',
+      iconText: 'SF',
+      iconBgColor: 'indigo',
+      iconEmoji: '🚀',
+    });
+
+    const folder = page[2];
+    expect(folder.data).toEqual({
+      title: 'Dev',
+      items: [
+        { id: 'child-unsafe', title: 'Bad Child' },
+        {
+          id: 'child-safe',
+          title: 'Good Child',
+          url: 'http://localhost:3000',
+          iconUrl: 'https://example.com/icon.png',
+          base64Icon: validPng,
+          iconMode: 'auto',
+        },
+      ],
+    });
+  });
 });

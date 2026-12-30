@@ -66,6 +66,25 @@ export default async function commandPalette(t) {
   await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
   await t.page.waitForTimeout(300);
 
+  // Open via top-right toolbar Command Palette trigger and verify Simplified Chinese placeholder
+  const toolbarTrigger = t.page.getByTestId('command-palette-trigger');
+  await toolbarTrigger.waitFor({ state: 'visible' });
+  const triggerTitle = await toolbarTrigger.getAttribute('title');
+  t.assert(
+    triggerTitle === '命令面板 (⌘K)' || triggerTitle === '命令面板 (Ctrl+K)',
+    `预期工具栏按钮提示包含快捷键，实际: ${triggerTitle}`,
+  );
+  await toolbarTrigger.click();
+  await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
+  const placeholder = await t.page.getByTestId('command-palette-input').getAttribute('placeholder');
+  t.assert(
+    placeholder === '搜索快捷方式、命令，或输入 待办 / 专注 / 算式…',
+    `预期中文占位提示，实际: ${placeholder}`,
+  );
+  await t.shot('palette-open-toolbar');
+  await t.page.keyboard.press('Escape');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+
   // Open via Ctrl+K
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });

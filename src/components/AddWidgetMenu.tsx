@@ -57,7 +57,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
       placement="bottom-end"
       offset={8}
       testId="add-widget-menu"
-      className="w-64 bg-[var(--glass-bg-elevated)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] rounded-[min(var(--widget-radius),24px)] shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-200"
+      className="w-64 bg-[var(--glass-bg-elevated)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] rounded-[min(var(--widget-radius),24px)] shadow-2xl p-2"
     >
       <div className="px-2 py-2 mb-1">
         <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>

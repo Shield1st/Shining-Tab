@@ -1,4 +1,4 @@
-import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause, Maximize2, Minimize2 } from 'lucide-react'
+import { Settings, Check, Edit2, Plus, X, ListTodo, Timer, Pause, Maximize2, Minimize2, Command } from 'lucide-react'
 import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
@@ -92,6 +92,16 @@ function captureFolderDragRects(): FolderDragRectCache {
   }
 }
 
+function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
+    navigator.platform ||
+    navigator.userAgent ||
+    ''
+  return /mac|iphone|ipad|ipod/i.test(platform)
+}
+
 function App() {
   const {
     isEditMode,
@@ -109,6 +119,7 @@ function App() {
     openFolderId,
     isDeletePageDialogOpen,
     isCommandPaletteOpen,
+    toggleCommandPalette,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
@@ -134,6 +145,7 @@ function App() {
       openFolderId: state.openFolderId,
       isDeletePageDialogOpen: state.isDeletePageDialogOpen,
       isCommandPaletteOpen: state.isCommandPaletteOpen,
+      toggleCommandPalette: state.toggleCommandPalette,
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
       extractShortcutFromFolder: state.extractShortcutFromFolder,
@@ -153,6 +165,7 @@ function App() {
   const [hasOpenedFolder, setHasOpenedFolder] = useState(false)
   const [hasOpenedDeleteDialog, setHasOpenedDeleteDialog] = useState(false)
   const [folderExtractPreview, setFolderExtractPreview] = useState<FolderExtractPreviewState>(null)
+  const commandPaletteTooltip = isMacPlatform() ? '命令面板 (⌘K)' : '命令面板 (Ctrl+K)'
 
   if (openFolderId && !hasOpenedFolder) {
     setHasOpenedFolder(true)
@@ -604,6 +617,26 @@ function App() {
               data-testid="top-toolbar"
               className="flex items-center gap-2 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-1 shadow-md backdrop-blur-[length:var(--glass-blur)]"
             >
+              <button
+                type="button"
+                data-testid="command-palette-trigger"
+                onClick={() => {
+                  setIsAddMenuOpen(false)
+                  toggleCommandPalette()
+                }}
+                className={clsx(
+                  'rounded-full p-2.5 transition-all active:scale-95',
+                  isCommandPaletteOpen
+                    ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-700 dark:text-white'
+                    : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
+                )}
+                title={commandPaletteTooltip}
+                aria-label={commandPaletteTooltip}
+                aria-expanded={isCommandPaletteOpen}
+              >
+                <Command size={18} />
+              </button>
+
               <button
                 type="button"
                 data-testid="zen-mode-trigger"

@@ -19,6 +19,7 @@ import {
   type WallpaperDb,
 } from './db';
 import { backoffMs, isRotationDue } from './rotation';
+import { isAllowedWallpaperMime, sanitizeHttpUrl } from '../utils/safeUrl';
 import {
   createEmptyState,
   isRemoteSource,
@@ -221,19 +222,101 @@ const blobToDataUrl = async (blob: Blob): Promise<string> =>
 const safeLastShownAt = (meta: WallpaperMeta): number =>
   typeof meta.lastShownAt === 'number' && Number.isFinite(meta.lastShownAt) ? meta.lastShownAt : 0;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+const sanitizeBackupWallpaperMeta = (
+  raw: unknown,
+  overrides: Partial<WallpaperMeta> = {},
+): WallpaperMeta => {
+  if (!isRecord(raw)) throw new WallpaperError('备份文件中的壁纸元数据无效');
+  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) {
+    throw new WallpaperError('备份文件中的壁纸元数据无效');
+  }
+  const rawOrigin = overrides.origin ?? raw.origin;
+  const origin: WallpaperMeta['origin'] =
+    rawOrigin === 'local' || (typeof rawOrigin === 'string' && isRemoteSource(rawOrigin))
+      ? rawOrigin
+      : (() => {
+          throw new WallpaperError('备份文件中的壁纸元数据无效');
+        })();
+  const rawSourceKey = overrides.sourceKey ?? raw.sourceKey;
+  if (typeof rawSourceKey !== 'string' || rawSourceKey.trim().length === 0) {
+    throw new WallpaperError('备份文件中的壁纸元数据无效');
+  }
+
+  const sanitized: WallpaperMeta = {
+    id: raw.id,
+    origin,
+    sourceKey: rawSourceKey,
+    addedAt: isFiniteNumber(raw.addedAt) ? raw.addedAt : 0,
+    lastShownAt: isFiniteNumber(raw.lastShownAt) ? raw.lastShownAt : 0,
+    favorite: typeof overrides.favorite === 'boolean' ? overrides.favorite : Boolean(raw.favorite),
+    banned: typeof overrides.banned === 'boolean' ? overrides.banned : Boolean(raw.banned),
+    hasBlob: typeof overrides.hasBlob === 'boolean' ? overrides.hasBlob : Boolean(raw.hasBlob),
+  };
+
+  if (typeof raw.title === 'string') sanitized.title = raw.title;
+  if (typeof raw.author === 'string') sanitized.author = raw.author;
+  if (typeof raw.copyright === 'string') sanitized.copyright = raw.copyright;
+  if (typeof raw.pageUrl === 'string') {
+    const safePageUrl = sanitizeHttpUrl(raw.pageUrl);
+    if (safePageUrl) sanitized.pageUrl = safePageUrl;
+  }
+  if (typeof raw.downloadUrl === 'string') {
+    const safeDownloadUrl = sanitizeHttpUrl(raw.downloadUrl);
+    if (safeDownloadUrl) sanitized.downloadUrl = safeDownloadUrl;
+  }
+  if (typeof raw.downloadLocation === 'string') {
+    const safeDownloadLocation = sanitizeHttpUrl(raw.downloadLocation);
+    if (safeDownloadLocation) sanitized.downloadLocation = safeDownloadLocation;
+  }
+  if (isFiniteNumber(raw.width)) sanitized.width = raw.width;
+  if (isFiniteNumber(raw.height)) sanitized.height = raw.height;
+  if (isFiniteNumber(raw.bytes)) sanitized.bytes = raw.bytes;
+  if (typeof raw.mimeType === 'string' && isAllowedWallpaperMime(raw.mimeType)) {
+    sanitized.mimeType = raw.mimeType.split(';')[0].trim().toLowerCase();
+  }
+  if (typeof raw.publishedAt === 'string') sanitized.publishedAt = raw.publishedAt;
+  if (typeof raw.avgColor === 'string') sanitized.avgColor = raw.avgColor;
+  if (isFiniteNumber(raw.lumaCenter)) sanitized.lumaCenter = raw.lumaCenter;
+
+  if (isFiniteNumber(overrides.width)) sanitized.width = overrides.width;
+  if (isFiniteNumber(overrides.height)) sanitized.height = overrides.height;
+  if (isFiniteNumber(overrides.bytes)) sanitized.bytes = overrides.bytes;
+  if (typeof overrides.mimeType === 'string') sanitized.mimeType = overrides.mimeType;
+  if (typeof overrides.avgColor === 'string') sanitized.avgColor = overrides.avgColor;
+  if (isFiniteNumber(overrides.lumaCenter)) sanitized.lumaCenter = overrides.lumaCenter;
+
+  return sanitized;
+};
+
 const dataUrlToBlob = (dataUrl: string): Blob => {
-  const match = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(dataUrl);
+  if (typeof dataUrl !== 'string') throw new WallpaperError('图片数据格式无效');
+  const match = /^data:([^;,]+);base64,(.+)$/s.exec(dataUrl);
   if (!match) throw new WallpaperError('图片数据格式无效');
-  const [, type, isBase64, payload] = match;
+  const [, rawType, rawPayload] = match;
+  const type = rawType.trim().toLowerCase();
+  if (!isAllowedWallpaperMime(type)) {
+    throw new WallpaperError('不支持的图片格式');
+  }
+  const payload = rawPayload.replace(/\s+/g, '');
   if (!payload) throw new WallpaperError('图片数据格式无效');
+  const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
+  const estimatedBytes = Math.floor((payload.length * 3) / 4) - padding;
+  if (estimatedBytes <= 0) throw new WallpaperError('图片数据格式无效');
+  if (estimatedBytes > MAX_LOCAL_BYTES) {
+    throw new WallpaperError('图片不能超过 40MB');
+  }
   try {
-    if (!isBase64) {
-      const decoded = decodeURIComponent(payload);
-      if (decoded.length === 0) throw new WallpaperError('图片数据格式无效');
-      return new Blob([decoded], { type });
-    }
     const binary = atob(payload);
     if (binary.length === 0) throw new WallpaperError('图片数据格式无效');
+    if (binary.length > MAX_LOCAL_BYTES) {
+      throw new WallpaperError('图片不能超过 40MB');
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
     return new Blob([bytes], { type });
@@ -995,24 +1078,48 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
   const importFromBackup: WallpaperEngine['importFromBackup'] = async (backup, opts = {}) => {
     const stagedLocal: { meta: WallpaperMeta; blob: Blob; thumb: Blob | null }[] = [];
     for (const entry of backup.local ?? []) {
+      if (!isRecord(entry)) throw new WallpaperError('备份文件中的壁纸元数据无效');
+      const baseMeta = sanitizeBackupWallpaperMeta(entry.meta, {
+        origin: 'local',
+        sourceKey: 'local',
+        hasBlob: true,
+        banned: false,
+      });
       const blob = dataUrlToBlob(entry.dataUrl);
-      const analysis = await deps.analyze(blob).catch(() => null);
-      const meta: WallpaperMeta = {
-        ...entry.meta,
+      if (blob.size > MAX_LOCAL_BYTES) {
+        throw new WallpaperError('图片不能超过 40MB');
+      }
+      let analysis: ImageAnalysis;
+      try {
+        analysis = await deps.analyze(blob);
+      } catch (error) {
+        if (error instanceof WallpaperError) throw error;
+        throw new WallpaperError('图片数据无法解码，请检查备份文件');
+      }
+      const meta = sanitizeBackupWallpaperMeta(baseMeta, {
         origin: 'local',
         sourceKey: 'local',
         hasBlob: true,
         banned: false,
         bytes: blob.size,
         mimeType: blob.type,
-        width: analysis?.width ?? entry.meta.width,
-        height: analysis?.height ?? entry.meta.height,
-        avgColor: analysis?.avgColor ?? entry.meta.avgColor,
-        lumaCenter: analysis?.lumaCenter ?? entry.meta.lumaCenter,
-      };
-      stagedLocal.push({ meta, blob, thumb: analysis?.thumb ?? null });
+        width: analysis.width ?? baseMeta.width,
+        height: analysis.height ?? baseMeta.height,
+        avgColor: analysis.avgColor,
+        lumaCenter: analysis.lumaCenter,
+      });
+      stagedLocal.push({ meta, blob, thumb: analysis.thumb ?? null });
     }
-    const stagedFavorites = backup.favorites ?? [];
+    const stagedFavorites: WallpaperMeta[] = [];
+    for (const favorite of backup.favorites ?? []) {
+      stagedFavorites.push(
+        sanitizeBackupWallpaperMeta(favorite, {
+          favorite: true,
+          banned: false,
+          hasBlob: false,
+        }),
+      );
+    }
 
     await db.run(ALL_STORES, 'readwrite', async (tx) => {
       if (opts.replace) {
@@ -1040,7 +1147,7 @@ export const createWallpaperEngine = (deps: EngineDeps): WallpaperEngine => {
         if (existing) {
           await tx.put(STORE_META, { ...existing, favorite: true, banned: false });
         } else {
-          await tx.put(STORE_META, { ...favorite, favorite: true, banned: false, hasBlob: false });
+          await tx.put(STORE_META, favorite);
         }
       }
     });

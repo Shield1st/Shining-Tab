@@ -19,6 +19,8 @@ const { engineMock, reportUnsplashDownloadMock, isNewBrowserSessionMock } = vi.h
     resolveOnLoad: vi.fn(),
     list: vi.fn(),
     getThumb: vi.fn(),
+    getThumbs: vi.fn(),
+    getLibrarySnapshot: vi.fn(),
     addLocalImages: vi.fn(),
     clearCache: vi.fn(),
     exportForBackup: vi.fn(),
@@ -662,5 +664,180 @@ describe('wallpaper runtime', () => {
       'https://api.unsplash.com/photos/photo1/download',
       'secret-key',
     );
+  });
+
+  it('init() skips isNewBrowserSession() for non-session modes and calls it only in session mode', async () => {
+    const skippedModes: Array<'daily' | 'hourly' | 'tab' | 'manual'> = [
+      'daily',
+      'hourly',
+      'tab',
+      'manual',
+    ];
+
+    for (const rotation of skippedModes) {
+      isNewBrowserSessionMock.mockClear();
+      engineMock.resolveOnLoad.mockReset();
+      engineMock.resolveOnLoad.mockResolvedValueOnce({
+        meta: meta(`bing:${rotation}`, { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+        blob: new Blob(['ok']),
+        canGoBack: false,
+      });
+
+      const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+      useLayoutStore.getState().setWallpaperSettings({ source: 'bing', rotation, paused: false });
+      await store.getState().init();
+
+      expect(isNewBrowserSessionMock).not.toHaveBeenCalled();
+      expect(engineMock.resolveOnLoad).toHaveBeenCalledWith(
+        expect.objectContaining({ rotation }),
+        { isNewSession: false },
+      );
+    }
+
+    // Session mode calls isNewBrowserSession() and forwards its result.
+    isNewBrowserSessionMock.mockClear();
+    isNewBrowserSessionMock.mockResolvedValueOnce(true);
+    engineMock.resolveOnLoad.mockReset();
+    engineMock.resolveOnLoad.mockResolvedValueOnce({
+      meta: meta('bing:session', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['ok']),
+      canGoBack: true,
+    });
+
+    const sessionMods = await loadModules();
+    sessionMods.useLayoutStore.getState().setWallpaperSettings({
+      source: 'bing',
+      rotation: 'session',
+      paused: false,
+    });
+    await sessionMods.useWallpaperRuntime.getState().init();
+
+    expect(isNewBrowserSessionMock).toHaveBeenCalledTimes(1);
+    expect(engineMock.resolveOnLoad).toHaveBeenCalledWith(
+      expect.objectContaining({ rotation: 'session' }),
+      { isNewSession: true },
+    );
+
+    // Paused session mode maps to manual and skips isNewBrowserSession().
+    isNewBrowserSessionMock.mockClear();
+    engineMock.resolveOnLoad.mockReset();
+    engineMock.resolveOnLoad.mockResolvedValueOnce({
+      meta: meta('bing:paused', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['ok']),
+      canGoBack: false,
+    });
+
+    const pausedMods = await loadModules();
+    pausedMods.useLayoutStore.getState().setWallpaperSettings({
+      source: 'bing',
+      rotation: 'session',
+      paused: true,
+    });
+    await pausedMods.useWallpaperRuntime.getState().init();
+    expect(isNewBrowserSessionMock).not.toHaveBeenCalled();
+  });
+
+  it('apply() sets canGoBack directly without calling wallpaperEngine.getState() when provided', async () => {
+    const { useWallpaperRuntime: store, useLayoutStore } = await loadModules();
+    useLayoutStore.getState().setWallpaperSettings({ source: 'bing', rotation: 'daily' });
+
+    engineMock.resolveOnLoad.mockResolvedValueOnce({
+      meta: meta('bing:1', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['1']),
+      canGoBack: true,
+    });
+    await store.getState().init();
+    expect(store.getState().canGoBack).toBe(true);
+    expect(engineMock.getState).not.toHaveBeenCalled();
+
+    engineMock.next.mockResolvedValueOnce({
+      meta: meta('bing:2', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['2']),
+      canGoBack: false,
+    });
+    await store.getState().next();
+    expect(store.getState().canGoBack).toBe(false);
+    expect(engineMock.getState).not.toHaveBeenCalled();
+
+    // Backward compatibility: falls back to getState() when canGoBack is omitted.
+    engineMock.getState.mockResolvedValueOnce({
+      currentId: 'bing:3',
+      back: ['bing:2'],
+      forward: [],
+      queues: {},
+      lastRotatedAt: 0,
+      failures: {},
+    });
+    engineMock.show.mockResolvedValueOnce({
+      meta: meta('bing:3', { origin: 'bing', sourceKey: 'bing:zh-cn' }),
+      blob: new Blob(['3']),
+    });
+    await store.getState().show('bing:3');
+    await flushMicrotasks();
+    expect(engineMock.getState).toHaveBeenCalledTimes(1);
+    expect(store.getState().canGoBack).toBe(true);
+  });
+
+  it('preload() awaits image.decode() instead of settling early on onload, settles on decode failure, and falls back when decode is absent', async () => {
+    const decodeDeferred = Promise.withResolvers<void>();
+    class DecodeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decode() {
+        return decodeDeferred.promise;
+      }
+      set src(_value: string) {
+        // Trigger onload synchronously before decode settles.
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal('Image', DecodeImage);
+
+    const { preload } = await import('./runtime');
+    let settled = false;
+    const promise = preload('blob:decode-wait').then(() => {
+      settled = true;
+    });
+    await flushMicrotasks();
+    expect(settled).toBe(false);
+
+    decodeDeferred.resolve();
+    await promise;
+    expect(settled).toBe(true);
+
+    // Decode rejection still settles so startup never hangs.
+    class RejectDecodeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decode() {
+        return Promise.reject(new Error('corrupt image'));
+      }
+      set src(_value: string) {
+        // no-op
+      }
+    }
+    vi.stubGlobal('Image', RejectDecodeImage);
+    await expect(preload('blob:decode-error')).resolves.toBeUndefined();
+
+    // Fallback to onload / onerror when image.decode is unavailable.
+    let lastFallbackImg: { onload: (() => void) | null; onerror: (() => void) | null } | null = null;
+    class NoDecodeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        lastFallbackImg = this;
+      }
+    }
+    vi.stubGlobal('Image', NoDecodeImage);
+    let fallbackDone = false;
+    const fallbackPromise = preload('blob:no-decode').then(() => {
+      fallbackDone = true;
+    });
+    await flushMicrotasks();
+    expect(fallbackDone).toBe(false);
+    lastFallbackImg!.onload?.();
+    await fallbackPromise;
+    expect(fallbackDone).toBe(true);
   });
 });

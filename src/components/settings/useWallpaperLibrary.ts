@@ -1,32 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { wallpaperEngine } from '../../wallpaper';
 import { useWallpaperRuntime } from '../../wallpaper/runtime';
-import type { WallpaperMeta } from '../../wallpaper/types';
-
-interface LibraryStats {
-  count: number;
-  bytes: number;
-  failures: Record<string, { message: string; lastAt: number }>;
-}
+import type { WallpaperMeta, WallpaperStats } from '../../wallpaper/types';
 
 export function useWallpaperLibrary() {
   const [locals, setLocals] = useState<WallpaperMeta[]>([]);
   const [favorites, setFavorites] = useState<WallpaperMeta[]>([]);
   const [recent, setRecent] = useState<WallpaperMeta[]>([]);
-  const [stats, setStats] = useState<LibraryStats>({ count: 0, bytes: 0, failures: {} });
+  const [stats, setStats] = useState<WallpaperStats>({ count: 0, bytes: 0, failures: {} });
   const libraryVersion = useWallpaperRuntime((state) => state.libraryVersion);
 
   const refresh = useCallback(async () => {
-    const [localList, favoriteList, recentList, nextStats] = await Promise.all([
-      wallpaperEngine.list({ origin: 'local' }),
-      wallpaperEngine.list({ favorite: true }),
-      wallpaperEngine.list({ recent: true, limit: 20 }),
-      wallpaperEngine.stats(),
-    ]);
-    setLocals(localList);
-    setFavorites(favoriteList);
-    setRecent(recentList);
-    setStats(nextStats);
+    const snapshot = await wallpaperEngine.getLibrarySnapshot();
+    setLocals(snapshot.locals);
+    setFavorites(snapshot.favorites);
+    setRecent(snapshot.recent);
+    setStats(snapshot.stats);
   }, []);
 
   useEffect(() => {

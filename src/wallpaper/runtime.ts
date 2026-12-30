@@ -43,6 +43,8 @@ const LEGACY_MARKER = 'shining_legacy_wallpaper_migrated';
 const HINT_KEY = 'shining_wallpaper_hint';
 
 let activeUrl: string | null = null;
+const pendingRevocations = new Map<string, number>();
+const URL_REVOKE_FALLBACK_MS = 1500;
 let requestToken = 0;
 /** Display token: a slow decode must never paint over a newer image (B4). */
 let applyToken = 0;
@@ -98,10 +100,7 @@ const withRefilling = async <T>(key: string, run: () => Promise<T>): Promise<T> 
 };
 
 const clearActive = (status: RuntimeStatus = 'error', error: string | null = null) => {
-  if (activeUrl) {
-    URL.revokeObjectURL(activeUrl);
-    activeUrl = null;
-  }
+  releaseUrl();
   useWallpaperRuntime.setState({ current: null, url: null, status, error });
   writeHint(null);
 };
@@ -125,19 +124,53 @@ const writeHint = (meta: WallpaperMeta | null) => {
   }
 };
 
+const scheduleRevoke = (url: string) => {
+  if (pendingRevocations.has(url)) return;
+  const timer = window.setTimeout(() => {
+    pendingRevocations.delete(url);
+    if (url !== activeUrl) URL.revokeObjectURL(url);
+  }, URL_REVOKE_FALLBACK_MS);
+  pendingRevocations.set(url, timer);
+};
+
+/**
+ * Called by WallpaperLayer after an outgoing layer unmounts from the DOM so its object URL
+ * is revoked immediately without clipping the 320 ms crossfade.
+ */
+export const releaseWallpaperUrl = (url: string) => {
+  const timer = pendingRevocations.get(url);
+  if (timer === undefined) return;
+  window.clearTimeout(timer);
+  pendingRevocations.delete(url);
+  if (url !== activeUrl) URL.revokeObjectURL(url);
+};
+
 const releaseUrl = () => {
   const previous = activeUrl;
   activeUrl = null;
-  if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 300);
+  if (previous) scheduleRevoke(previous);
 };
 
-const preload = (url: string) =>
+export const preload = (url: string) =>
   new Promise<void>((resolve) => {
     const image = new Image();
-    image.onload = () => resolve();
-    image.onerror = () => resolve();
-    image.src = url;
-    if (typeof image.decode === 'function') void image.decode().then(resolve).catch(resolve);
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      image.onload = null;
+      image.onerror = null;
+      resolve();
+    };
+    if (typeof image.decode === 'function') {
+      image.onerror = done;
+      image.src = url;
+      void image.decode().then(done, done);
+    } else {
+      image.onload = done;
+      image.onerror = done;
+      image.src = url;
+    }
   });
 
 const refreshCanGoBack = async () => {
@@ -160,14 +193,17 @@ const apply = async (displayed: Displayed) => {
   }
   releaseUrl();
   activeUrl = url;
-  useWallpaperRuntime.setState({
+  useWallpaperRuntime.setState((state) => ({
     current: displayed.meta,
     url,
     status: 'ready',
     error: null,
-  });
+    canGoBack: displayed.canGoBack ?? state.canGoBack,
+  }));
   writeHint(displayed.meta);
-  void refreshCanGoBack();
+  if (displayed.canGoBack === undefined) {
+    void refreshCanGoBack();
+  }
   bumpLibrary();
 };
 
@@ -313,7 +349,7 @@ const init = async (): Promise<void> => {
     let displayed: Displayed | null = null;
     try {
       displayed = await wallpaperEngine.resolveOnLoad(config, {
-        isNewSession: await isNewBrowserSession(),
+        isNewSession: config.rotation === 'session' ? await isNewBrowserSession() : false,
       });
     } catch (error) {
       await fail(error instanceof Error ? error.message : undefined);
@@ -350,6 +386,7 @@ const loadFromSource = async (config: EngineConfig) => {
   const sourceKey = sourceKeyOf(config);
   const token = ++requestToken;
   useWallpaperRuntime.setState({ status: 'loading', error: null });
+  let canGoBackUpdated = false;
 
   try {
     const displayed = await withRefilling(sourceKey, () => wallpaperEngine.showFromSource(config));
@@ -359,6 +396,7 @@ const loadFromSource = async (config: EngineConfig) => {
     if (sourceKeyOf(engineConfigFrom(latest)) !== sourceKey) return;
     if (displayed) {
       await apply(displayed);
+      canGoBackUpdated = displayed.canGoBack !== undefined;
     } else {
       const reason = await fail();
       notifyLibraryKept(reason);
@@ -371,7 +409,7 @@ const loadFromSource = async (config: EngineConfig) => {
       bumpLibrary();
     }
   }
-  void refreshCanGoBack();
+  if (!canGoBackUpdated) void refreshCanGoBack();
 };
 
 /**
@@ -463,28 +501,36 @@ const next = async () => {
   const config = currentConfig();
   const token = ++requestToken;
   useWallpaperRuntime.setState({ busy: true });
+  let canGoBackUpdated = false;
   try {
     const displayed = await withRefilling(sourceKeyOf(config), () => wallpaperEngine.next(config));
-    if (token === requestToken && displayed) await apply(displayed);
+    if (token === requestToken && displayed) {
+      await apply(displayed);
+      canGoBackUpdated = displayed.canGoBack !== undefined;
+    }
   } catch (error) {
     toast(`下一张壁纸获取失败：${error instanceof Error ? error.message : String(error)}`, {
       tone: 'error',
     });
   } finally {
     useWallpaperRuntime.setState({ busy: false });
-    void refreshCanGoBack();
+    if (!canGoBackUpdated) void refreshCanGoBack();
   }
 };
 
 const previous = async () => {
   if (useWallpaperRuntime.getState().busy) return;
   useWallpaperRuntime.setState({ busy: true });
+  let canGoBackUpdated = false;
   try {
     const displayed = await wallpaperEngine.previous();
-    if (displayed) await apply(displayed);
+    if (displayed) {
+      await apply(displayed);
+      canGoBackUpdated = displayed.canGoBack !== undefined;
+    }
   } finally {
     useWallpaperRuntime.setState({ busy: false });
-    void refreshCanGoBack();
+    if (!canGoBackUpdated) void refreshCanGoBack();
   }
 };
 

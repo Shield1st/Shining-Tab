@@ -34,6 +34,12 @@ export interface WallpaperDb {
   run<T>(stores: StoreName[], mode: IDBTransactionMode, fn: (tx: Tx) => Promise<T>): Promise<T>;
 }
 
+const isInvalidStateError = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'name' in error &&
+  (error as { name?: unknown }).name === 'InvalidStateError';
+
 export const openWallpaperDb = (
   factory: IDBFactory = indexedDB,
   name: string = WALLPAPER_DB_NAME,
@@ -42,8 +48,14 @@ export const openWallpaperDb = (
 
   const open = (): Promise<IDBDatabase> => {
     if (dbPromise) return dbPromise;
+    let req: IDBOpenDBRequest;
+    try {
+      req = factory.open(name, DB_VERSION);
+    } catch (error) {
+      dbPromise = null;
+      return Promise.reject(error);
+    }
     dbPromise = new Promise((resolve, reject) => {
-      const req = factory.open(name, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META, { keyPath: 'id' });
@@ -74,13 +86,27 @@ export const openWallpaperDb = (
     return dbPromise;
   };
 
+  const openTransaction = async (
+    stores: StoreName[],
+    mode: IDBTransactionMode,
+  ): Promise<IDBTransaction> => {
+    let db = await open();
+    try {
+      return db.transaction(stores, mode);
+    } catch (error) {
+      if (!isInvalidStateError(error)) throw error;
+      dbPromise = null;
+      db = await open();
+      return db.transaction(stores, mode);
+    }
+  };
+
   const run = async <T>(
     stores: StoreName[],
     mode: IDBTransactionMode,
     fn: (tx: Tx) => Promise<T>,
   ): Promise<T> => {
-    const db = await open();
-    const transaction = db.transaction(stores, mode);
+    const transaction = await openTransaction(stores, mode);
     const done = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);

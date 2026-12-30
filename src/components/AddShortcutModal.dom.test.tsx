@@ -570,4 +570,73 @@ describe('AddShortcutModal', () => {
 
     expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('Hung');
   });
+
+  it('validates and normalizes URLs on blur and submit, rejecting unsafe or malformed URLs in Chinese', () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+
+    const { container } = render(<AddShortcutModal />);
+    const urlInput = screen.getByPlaceholderText('例如: bilibili.com') as HTMLInputElement;
+
+    // Unsafe javascript: scheme rejected on blur without triggering metadata fetch
+    fireEvent.change(urlInput, { target: { value: 'javascript:alert(1)' } });
+    fireEvent.blur(urlInput);
+    expect(fetchBestShortcutIconMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('http://');
+
+    // Submit is blocked while URL is invalid
+    fireEvent.submit(container.querySelector('form')!);
+    expect(useLayoutStore.getState().pages[0]).toHaveLength(0);
+    expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
+
+    // Editing URL clears the error and valid bare URL normalizes on blur
+    fireEvent.change(urlInput, { target: { value: '  example.com/docs  ' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(urlInput);
+    expect(urlInput.value).toBe('https://example.com/docs');
+    expect(fetchBestShortcutIconMock).toHaveBeenCalledWith(
+      'https://example.com/docs',
+      undefined,
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('rejects SVG, non-image, and oversized custom icon uploads and accepts safe raster images', async () => {
+    useLayoutStore.setState({ isAddShortcutOpen: true });
+
+    const { container } = render(<AddShortcutModal />);
+    fireEvent.click(screen.getByRole('tab', { name: '上传图片' }));
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.accept).not.toContain('svg');
+    expect(fileInput.accept).toContain('image/png');
+
+    // 1. Reject SVG
+    const svgFile = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'icon.svg', {
+      type: 'image/svg+xml',
+    });
+    fireEvent.change(fileInput, { target: { files: [svgFile] } });
+    expect(screen.getByRole('alert').textContent).toContain('SVG');
+
+    // 2. Reject non-image file
+    const textFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    fireEvent.change(fileInput, { target: { files: [textFile] } });
+    expect(screen.getByRole('alert').textContent).toContain('PNG');
+
+    // 3. Reject oversized raster file (> 512 KB)
+    const bigBytes = new Uint8Array(512 * 1024 + 1).fill(7);
+    const bigPng = new File([bigBytes], 'huge.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [bigPng] } });
+    expect(screen.getByRole('alert').textContent).toContain('512 KB');
+
+    // 4. Accept valid raster PNG within cap
+    const validPng = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'ok.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [validPng] } });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('已选择自定义图片')).toBeTruthy();
+    });
+  });
 });

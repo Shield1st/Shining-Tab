@@ -1,5 +1,6 @@
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore'
 import { ShortcutGlyph } from '../components/ShortcutGlyph'
+import { sanitizeHttpUrl } from '../utils/safeUrl'
 
 interface ShortcutWidgetProps {
   data?: {
@@ -26,18 +27,22 @@ export function ShortcutWidget({ data }: ShortcutWidgetProps) {
     iconEmoji,
   } = data || {}
   const { isEditMode, general } = useLayoutStore()
+  const safeUrl = sanitizeHttpUrl(url)
 
   const handleClick = (event: React.MouseEvent) => {
-    if (isEditMode) {
+    if (isEditMode || !safeUrl) {
       event.preventDefault()
-      event.stopPropagation()
+      if (isEditMode) {
+        event.stopPropagation()
+      }
     }
   }
 
   return (
     <a
-      href={url}
+      href={safeUrl ?? undefined}
       target={general.openInNewTab ? '_blank' : '_self'}
+      rel={general.openInNewTab ? 'noopener noreferrer' : undefined}
       onClick={handleClick}
       className={`group flex h-full w-full flex-col items-center justify-center transition-all ${isEditMode ? 'cursor-grab' : 'cursor-pointer'}`}
       draggable={false}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect, type CSSProperties } from 'react'
+import { useCallback, useMemo, useRef, useState, useEffect, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { createPortal } from 'react-dom'
 import GridLayout, { type Layout } from 'react-grid-layout'
@@ -23,119 +23,19 @@ import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { CalendarWidget } from '../widgets/calendar/CalendarWidget'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
 import { hasBlockingOverlay, isEventInsideScrollableAncestor } from '../utils/overlayGuard'
+import {
+  captureMergeTargetCache,
+  resolveMergePreviewTargetIdFromCache,
+  type MergePreviewAnchorRect,
+  type MergeTargetCache,
+} from './dragMergeCache'
 
-const MERGE_ZONE_PADDING = 18
-const MERGE_ZONE_STICKY_PADDING = 30
-const MERGE_ZONE_MAX_DISTANCE = 1.05
-
-interface MergePreviewAnchorRect {
-  left: number
-  top: number
-  width: number
-  height: number
-  centerX: number
-  centerY: number
-}
+const GRID_CONTAINER_PADDING: [number, number] = [0, 0]
 
 interface MergePreviewState {
   sourceId: string
   targetId: string | null
   targetRect: MergePreviewAnchorRect | null
-}
-
-function getMergeTargetScore(
-  target: HTMLElement,
-  clientX: number,
-  clientY: number,
-  padding: number,
-): number | null {
-  const rect = target.getBoundingClientRect()
-  const centerX = rect.left + rect.width / 2
-  const centerY = rect.top + rect.height / 2
-  const radiusX = rect.width / 2 + padding
-  const radiusY = rect.height / 2 + padding
-
-  if (radiusX <= 0 || radiusY <= 0) {
-    return null
-  }
-
-  const normalizedDistance = Math.hypot(
-    (clientX - centerX) / radiusX,
-    (clientY - centerY) / radiusY,
-  )
-
-  if (normalizedDistance > MERGE_ZONE_MAX_DISTANCE) {
-    return null
-  }
-
-  return normalizedDistance
-}
-
-function findMergeTargetId(
-  clientX: number,
-  clientY: number,
-  draggedId: string,
-  currentTargetId?: string | null,
-): string | null {
-  const mergeTargets = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-shortcut-drop-target]'),
-  )
-
-  if (currentTargetId) {
-    const currentTarget = mergeTargets.find(
-      (target) => target.dataset.shortcutDropTarget === currentTargetId,
-    )
-    if (currentTarget) {
-      const stickyScore = getMergeTargetScore(
-        currentTarget,
-        clientX,
-        clientY,
-        MERGE_ZONE_STICKY_PADDING,
-      )
-      if (stickyScore !== null) {
-        return currentTargetId
-      }
-    }
-  }
-
-  let bestTargetId: string | null = null
-  let bestScore = Number.POSITIVE_INFINITY
-
-  for (const target of mergeTargets) {
-    const targetId = target.dataset.shortcutDropTarget
-    if (!targetId || targetId === draggedId) continue
-
-    const score = getMergeTargetScore(target, clientX, clientY, MERGE_ZONE_PADDING)
-    if (score !== null && score < bestScore) {
-      bestScore = score
-      bestTargetId = targetId
-    }
-  }
-
-  return bestTargetId
-}
-
-function getMergeTargetOverlayRect(targetId: string): MergePreviewAnchorRect | null {
-  const targetElement = document.querySelector<HTMLElement>(
-    `[data-shortcut-drop-target="${targetId}"]`,
-  )
-
-  if (!targetElement) {
-    return null
-  }
-
-  const anchorElement =
-    targetElement.querySelector<HTMLElement>('[data-shortcut-merge-anchor]') ?? targetElement
-  const rect = anchorElement.getBoundingClientRect()
-
-  return {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-    centerX: rect.left + rect.width / 2,
-    centerY: rect.top + rect.height / 2,
-  }
 }
 
 function areMergePreviewRectsEqual(
@@ -167,35 +67,6 @@ function toFolderShortcutItem(item: LayoutItem): FolderShortcutItem | null {
     base64Icon: item.data?.base64Icon,
     iconMode: item.data?.iconMode,
   }
-}
-
-function resolveMergePreviewTargetId(
-  visibleLayout: LayoutItem[],
-  draggedId: string,
-  clientX: number,
-  clientY: number,
-  currentTargetId?: string | null,
-): string | null {
-  const draggedItem = visibleLayout.find((item) => item.i === draggedId)
-  if (!draggedItem || draggedItem.type !== 'shortcut') {
-    return null
-  }
-
-  const targetId = findMergeTargetId(clientX, clientY, draggedId, currentTargetId)
-  if (!targetId) {
-    return null
-  }
-
-  const targetItem = visibleLayout.find((item) => item.i === targetId)
-  if (!targetItem || !['shortcut', 'folder'].includes(targetItem.type)) {
-    return null
-  }
-
-  if (Boolean(draggedItem.pinned) !== Boolean(targetItem.pinned)) {
-    return null
-  }
-
-  return targetId
 }
 
 function buildMergePreviewPayload(
@@ -253,7 +124,9 @@ export function GridWrapper() {
   const [animationsEnabled, setAnimationsEnabled] = useState(false)
   const [mergePreview, setMergePreview] = useState<MergePreviewState | null>(null)
   const skipNextLayoutChangeRef = useRef(false)
-  const pageChangeKey = currentPage
+  const mergeTargetCacheRef = useRef<MergeTargetCache | null>(null)
+  const mergePreviewRef = useRef<MergePreviewState | null>(null)
+  const dragResizeCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     const timer1 = setTimeout(() => setVisible(true), 70)
@@ -302,6 +175,28 @@ export function GridWrapper() {
   }, [pages.length, currentPage, isEditMode])
 
   const visibleLayout = useLayoutStore(useShallow((state) => state.getVisibleLayout()))
+  const prevVisibleLayoutRef = useRef(visibleLayout)
+  const prevMetricsRef = useRef(metrics)
+
+  useEffect(() => {
+    if (prevVisibleLayoutRef.current !== visibleLayout || prevMetricsRef.current !== metrics) {
+      prevVisibleLayoutRef.current = visibleLayout
+      prevMetricsRef.current = metrics
+      if (mergeTargetCacheRef.current !== null) {
+        mergeTargetCacheRef.current = null
+      }
+    }
+  }, [visibleLayout, metrics])
+
+  useEffect(() => {
+    return () => {
+      dragResizeCleanupRef.current?.()
+      dragResizeCleanupRef.current = null
+      mergeTargetCacheRef.current = null
+      mergePreviewRef.current = null
+    }
+  }, [])
+
   const activeMergePreview = isEditMode ? mergePreview : null
   const mergePreviewPayload =
     activeMergePreview?.targetId && activeMergePreview.targetRect
@@ -326,131 +221,215 @@ export function GridWrapper() {
     [visibleLayout],
   )
 
-  const gridStyle = {
-    width: metrics.width,
-    paddingTop: metrics.top,
-    '--icon-size': `${metrics.iconPx}px`,
-    '--icon-radius': `${Math.round(metrics.iconPx * 0.24)}px`,
-    '--label-size': `${metrics.labelPx}px`,
-    '--label-max': `${metrics.S + metrics.gap}px`,
-  } as CSSProperties
+  const gridMargin = useMemo<[number, number]>(
+    () => [metrics.gap, metrics.gap],
+    [metrics.gap],
+  )
 
-  const handleLayoutChange = (currentLayout: Layout[]) => {
-    if (!isEditMode) return
-    if (skipNextLayoutChangeRef.current) {
-      skipNextLayoutChangeRef.current = false
-      return
+  const gridStyle = useMemo<CSSProperties>(
+    () =>
+      ({
+        width: metrics.width,
+        paddingTop: metrics.top,
+        '--icon-size': `${metrics.iconPx}px`,
+        '--icon-radius': `${Math.round(metrics.iconPx * 0.24)}px`,
+        '--label-size': `${metrics.labelPx}px`,
+        '--label-max': `${metrics.S + metrics.gap}px`,
+      }) as CSSProperties,
+    [metrics.width, metrics.top, metrics.iconPx, metrics.labelPx, metrics.S, metrics.gap],
+  )
+
+  const clearDragCache = useCallback(() => {
+    dragResizeCleanupRef.current?.()
+    dragResizeCleanupRef.current = null
+    mergeTargetCacheRef.current = null
+  }, [])
+
+  const getOrCaptureMergeTargetCache = useCallback((): MergeTargetCache => {
+    const cached = mergeTargetCacheRef.current
+    if (
+      cached &&
+      cached.viewportWidth === window.innerWidth &&
+      cached.viewportHeight === window.innerHeight
+    ) {
+      return cached
     }
 
-    const newLayout = currentLayout.map((item) => {
-      const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i)
+    const nextCache = captureMergeTargetCache()
+    mergeTargetCacheRef.current = nextCache
+    return nextCache
+  }, [])
 
-      return {
-        ...item,
-        type: original?.type || 'unknown',
-        data: original?.data,
-        pinned: original?.pinned,
-        w: item.w,
-        h: item.h,
-      }
-    })
-
-    updateLayout(newLayout)
-  }
-
-  const handleDragStop = (
-    _layout: Layout[],
-    _oldItem: Layout,
-    newItem: Layout,
-    _placeholder: Layout,
-    event: MouseEvent,
-  ) => {
-    void _placeholder
-    if (!isEditMode) return
-
-    const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
-    if (!draggedItem || draggedItem.type !== 'shortcut') {
-      setMergePreview(null)
-      return
-    }
-
-    const targetId =
-      activeMergePreview?.sourceId === draggedItem.i
-        ? activeMergePreview.targetId
-        : resolveMergePreviewTargetId(
-            visibleLayout,
-            draggedItem.i,
-            event.clientX,
-            event.clientY,
-            null,
-          )
-
-    if (targetId) {
-      skipNextLayoutChangeRef.current = true
-      mergeItemsIntoFolder(draggedItem.i, targetId)
-      window.setTimeout(() => {
+  const handleLayoutChange = useCallback(
+    (currentLayout: Layout[]) => {
+      if (!isEditMode) return
+      if (skipNextLayoutChangeRef.current) {
         skipNextLayoutChangeRef.current = false
-      }, 0)
-    }
+        return
+      }
 
-    setMergePreview(null)
-  }
+      const newLayout = currentLayout.map((item) => {
+        const original = visibleLayout.find((layoutItem) => layoutItem.i === item.i)
 
-  const handleDragStart = (
-    _layout: Layout[],
-    _oldItem: Layout,
-    newItem: Layout,
-    _placeholder: Layout,
-    _event: MouseEvent,
-  ) => {
-    void _placeholder
-    void _event
-    const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
-    if (!draggedItem || draggedItem.type !== 'shortcut') {
+        return {
+          ...item,
+          type: original?.type || 'unknown',
+          data: original?.data,
+          pinned: original?.pinned,
+          w: item.w,
+          h: item.h,
+        }
+      })
+
+      updateLayout(newLayout)
+    },
+    [isEditMode, visibleLayout, updateLayout],
+  )
+
+  const handleDragStop = useCallback(
+    (
+      _layout: Layout[],
+      _oldItem: Layout,
+      newItem: Layout,
+      _placeholder: Layout,
+      event: MouseEvent,
+    ) => {
+      void _placeholder
+      if (!isEditMode) {
+        clearDragCache()
+        mergePreviewRef.current = null
+        return
+      }
+
+      const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
+      if (!draggedItem || draggedItem.type !== 'shortcut') {
+        clearDragCache()
+        mergePreviewRef.current = null
+        setMergePreview(null)
+        return
+      }
+
+      const currentPreview = mergePreviewRef.current
+      const targetId =
+        currentPreview?.sourceId === draggedItem.i
+          ? currentPreview.targetId
+          : resolveMergePreviewTargetIdFromCache(
+              visibleLayout,
+              getOrCaptureMergeTargetCache(),
+              draggedItem.i,
+              event.clientX,
+              event.clientY,
+              null,
+            )
+
+      if (targetId) {
+        skipNextLayoutChangeRef.current = true
+        mergeItemsIntoFolder(draggedItem.i, targetId)
+        window.setTimeout(() => {
+          skipNextLayoutChangeRef.current = false
+        }, 0)
+      }
+
+      clearDragCache()
+      mergePreviewRef.current = null
       setMergePreview(null)
-      return
-    }
-
-    setMergePreview({ sourceId: draggedItem.i, targetId: null, targetRect: null })
-  }
-
-  const handleDrag = (
-    _layout: Layout[],
-    _oldItem: Layout,
-    newItem: Layout,
-    _placeholder: Layout,
-    event: MouseEvent,
-  ) => {
-    void _placeholder
-    if (!isEditMode) return
-
-    const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
-    if (!draggedItem || draggedItem.type !== 'shortcut') {
-      setMergePreview(null)
-      return
-    }
-
-    const targetId = resolveMergePreviewTargetId(
+    },
+    [
+      isEditMode,
       visibleLayout,
-      draggedItem.i,
-      event.clientX,
-      event.clientY,
-      mergePreview?.sourceId === draggedItem.i ? mergePreview.targetId : null,
-    )
-    const targetRect = targetId ? getMergeTargetOverlayRect(targetId) : null
+      mergeItemsIntoFolder,
+      clearDragCache,
+      getOrCaptureMergeTargetCache,
+    ],
+  )
 
-    setMergePreview((currentPreview) => {
+  const handleDragStart = useCallback(
+    (
+      _layout: Layout[],
+      _oldItem: Layout,
+      newItem: Layout,
+      _placeholder: Layout,
+      _event: MouseEvent,
+    ) => {
+      void _placeholder
+      void _event
+      clearDragCache()
+      const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
+      if (!draggedItem || draggedItem.type !== 'shortcut') {
+        mergePreviewRef.current = null
+        setMergePreview(null)
+        return
+      }
+
+      mergeTargetCacheRef.current = captureMergeTargetCache()
+      const handleResizeDuringDrag = () => {
+        mergeTargetCacheRef.current = null
+      }
+      window.addEventListener('resize', handleResizeDuringDrag)
+      dragResizeCleanupRef.current = () => {
+        window.removeEventListener('resize', handleResizeDuringDrag)
+      }
+
+      const initialPreview: MergePreviewState = {
+        sourceId: draggedItem.i,
+        targetId: null,
+        targetRect: null,
+      }
+      mergePreviewRef.current = initialPreview
+      setMergePreview(initialPreview)
+    },
+    [visibleLayout, clearDragCache],
+  )
+
+  const handleDrag = useCallback(
+    (
+      _layout: Layout[],
+      _oldItem: Layout,
+      newItem: Layout,
+      _placeholder: Layout,
+      event: MouseEvent,
+    ) => {
+      void _placeholder
+      if (!isEditMode) return
+
+      const draggedItem = visibleLayout.find((item) => item.i === newItem.i)
+      if (!draggedItem || draggedItem.type !== 'shortcut') {
+        clearDragCache()
+        mergePreviewRef.current = null
+        setMergePreview(null)
+        return
+      }
+
+      const cache = getOrCaptureMergeTargetCache()
+      const currentPreview = mergePreviewRef.current
+      const targetId = resolveMergePreviewTargetIdFromCache(
+        visibleLayout,
+        cache,
+        draggedItem.i,
+        event.clientX,
+        event.clientY,
+        currentPreview?.sourceId === draggedItem.i ? currentPreview.targetId : null,
+      )
+      const targetRect = targetId ? (cache.byId.get(targetId)?.overlayRect ?? null) : null
+
       if (
         currentPreview?.sourceId === draggedItem.i &&
         currentPreview.targetId === targetId &&
         areMergePreviewRectsEqual(currentPreview.targetRect, targetRect)
       ) {
-        return currentPreview
+        return
       }
 
-      return { sourceId: draggedItem.i, targetId, targetRect }
-    })
-  }
+      const nextPreview: MergePreviewState = {
+        sourceId: draggedItem.i,
+        targetId,
+        targetRect,
+      }
+      mergePreviewRef.current = nextPreview
+      setMergePreview(nextPreview)
+    },
+    [isEditMode, visibleLayout, clearDragCache, getOrCaptureMergeTargetCache],
+  )
 
   const renderWidgetContent = (item: LayoutItem) => {
     switch (item.type) {
@@ -492,8 +471,8 @@ export function GridWrapper() {
           width={metrics.width}
           cols={GRID_COLS}
           rowHeight={metrics.S}
-          margin={[metrics.gap, metrics.gap]}
-          containerPadding={[0, 0]}
+          margin={gridMargin}
+          containerPadding={GRID_CONTAINER_PADDING}
           maxRows={GRID_ROWS}
           isDraggable={isEditMode}
           isResizable={false}
@@ -575,20 +554,6 @@ export function GridWrapper() {
           </div>,
           document.body,
         )}
-
-      <style>{`
-        .fade-in-widget {
-          animation: fade-in-only-${pageChangeKey} 0.4s ease-out both;
-        }
-        @keyframes fade-in-only-${pageChangeKey} {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes folder-merge-breathe {
-          from { transform: scale(0.98); }
-          to { transform: scale(1.04); }
-        }
-      `}</style>
     </div>
   )
 }

@@ -68,6 +68,30 @@ export default async function zenMode(t) {
           clock: { hour24: true, showSeconds: true, showLunar: true },
           weather: { locationMode: 'city', city: null },
           search: { suggest: true },
+          showFocusGlance: true,
+        },
+        productivity: {
+          dailyFocus: '专注完成跨功能验收',
+          dailyFocusCompleted: false,
+          todos: [
+            {
+              id: 'zen-todo-1',
+              text: '核对专注模式快捷键拦截',
+              completed: false,
+              createdAt: 1,
+            },
+          ],
+          notes: '',
+          pomodoro: {
+            phase: 'focus',
+            status: 'running',
+            remainingMs: 25 * 60_000,
+            endAt: Date.now() + 25 * 60_000,
+            focusLabel: '深度专注',
+            completedToday: 0,
+            completedDate: '2026-12-29',
+            cycleCount: 0,
+          },
         },
       },
       version: 5,
@@ -77,14 +101,21 @@ export default async function zenMode(t) {
   await t.reload();
   await t.page.setViewportSize({ width: 1280, height: 800 });
 
-  // Wait for offline Bing wallpaper and PageIndicator (2 pages) to render
+  // Wait for offline Bing wallpaper, PageIndicator (2 pages), FocusGlanceBar, and Pomodoro pill to render
   await t.page.waitForFunction(
     () => document.querySelector('[data-testid="wallpaper-info"]')?.textContent?.includes('静谧山湖清晨'),
     undefined,
     { timeout: 30_000 },
   );
   await t.page.getByText('1 / 2').waitFor({ state: 'visible' });
+  await t.page.getByTestId('focus-glance-bar').waitFor({ state: 'visible' });
+  await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
   await t.shot('01-normal-workspace');
+
+  // Enter edit mode before entering Zen mode so we verify Zen mode exits edit mode cleanly
+  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
 
   // 1. Enter Zen mode via toolbar trigger
   const trigger = t.page.getByTestId('zen-mode-trigger');
@@ -97,7 +128,23 @@ export default async function zenMode(t) {
     (await t.page.getByTestId('workspace-grid-layer').getAttribute('aria-hidden')) === 'true',
     '进入专注模式后网格层应设置 aria-hidden="true"',
   );
+  t.assert(
+    await t.page.getByTestId('workspace-grid-layer').evaluate((el) => el.hasAttribute('inert')),
+    '进入专注模式后网格层应设置 inert 属性',
+  );
   t.assert((await t.page.getByText('1 / 2').count()) === 0, '专注模式下 PageIndicator 应隐藏');
+  t.assert(
+    (await t.page.getByTestId('focus-glance-bar').count()) === 0,
+    '专注模式下 FocusGlanceBar 应隐藏',
+  );
+  t.assert(
+    (await t.page.getByTestId('pomodoro-toolbar-pill').count()) === 0,
+    '专注模式下 pomodoro-toolbar-pill 应隐藏',
+  );
+  t.assert(
+    (await t.page.locator('button[title="Done"]').count()) === 0,
+    '专注模式下编辑模式按钮应隐藏',
+  );
   t.assert(
     (await trigger.getAttribute('title')) === '退出专注模式',
     '专注模式下按钮提示应为「退出专注模式」',
@@ -106,9 +153,44 @@ export default async function zenMode(t) {
   t.assert(/\d{2}:\d{2}/.test(heroText), `居中极简时钟应显示时间，实测: ${heroText}`);
   await t.shot('02-zen-mode-active');
 
+  // 1b. Shortcut guards in Zen mode: /, ArrowRight, ArrowLeft, and Alt+2 must be blocked
+  await t.page.keyboard.press('/');
+  const searchFocusedInZen = await t.page.evaluate(() => {
+    const active = document.activeElement;
+    return Boolean(active && active.matches('[data-search-input]'));
+  });
+  t.assert(!searchFocusedInZen, '专注模式下按 / 不应聚焦隐藏搜索框');
+
+  await t.page.keyboard.press('ArrowRight');
+  await t.page.keyboard.press('ArrowLeft');
+  await t.page.keyboard.press('Alt+2');
+
+  // Exit Zen mode without reload to verify edit mode was exited, currentPage stayed on page 1, and glance/pomodoro return
+  await trigger.click();
+  await heroClock.waitFor({ state: 'hidden' });
+  await t.page.getByText('1 / 2').waitFor({ state: 'visible' });
+  await t.page.getByTestId('focus-glance-bar').waitFor({ state: 'visible' });
+  await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
+  t.assert(
+    await t.page.locator('button[title="Edit Layout"]').isVisible(),
+    '进入专注模式应已退出编辑模式，退出专注后应回到非编辑态',
+  );
+  t.assert(
+    (await t.page.locator('button[title="Done"]').count()) === 0,
+    '退出专注模式后不应残留编辑模式完成按钮',
+  );
+
+  // Re-enter Zen mode for hover-reveal, reload persistence, Escape layering, Alt+Z, and CommandPalette checks
+  await trigger.click();
+  await heroClock.waitFor({ state: 'visible' });
+
   // 2. Hover-reveal WallpaperControls in Zen mode
   const wpControls = t.page.getByTestId('wallpaper-controls');
   await wpControls.waitFor({ state: 'visible' });
+  await t.page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="wallpaper-controls"]');
+    return el ? Number.parseFloat(getComputedStyle(el).opacity) < 0.5 : false;
+  });
   const idleOpacity = await wpControls.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
   t.assert(idleOpacity < 0.5, `专注模式下壁纸控制条空闲透明度应较低，实测 ${idleOpacity}`);
   await wpControls.hover();

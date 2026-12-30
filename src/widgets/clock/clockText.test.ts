@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   formatDate,
   formatTime,
+  hourAngle,
   isHourHandWrapping,
   isMinuteHandWrapping,
   isSecondHandWrapping,
   lunarDayName,
   lunarText,
   minimalClockTimeFontSize,
+  minuteAngle,
+  secondAngle,
   weekdayLong,
   weekdayShort,
   wideClockTimeFontSize,
@@ -126,5 +129,60 @@ describe('clockText', () => {
     expect(isSecondHandWrapping(at(5, 10, 0))).toBe(true);
     expect(isSecondHandWrapping(at(5, 10, 1))).toBe(false);
     expect(isSecondHandWrapping(at(5, 10, 59))).toBe(false);
+  });
+
+  it('computes hourAngle, minuteAngle, and secondAngle accurately', () => {
+    expect(hourAngle(at(0, 0, 0))).toBe(0);
+    expect(hourAngle(at(12, 0, 0))).toBe(0);
+    expect(hourAngle(at(3, 0, 0))).toBe(90);
+    expect(hourAngle(at(15, 0, 0))).toBe(90);
+    expect(hourAngle(at(6, 30, 0))).toBe(195);
+    expect(hourAngle(at(11, 59, 0))).toBe(359.5);
+
+    expect(minuteAngle(at(0, 0, 0))).toBe(0);
+    expect(minuteAngle(at(0, 15, 0))).toBe(90);
+    expect(minuteAngle(at(0, 30, 30))).toBe(183);
+    expect(minuteAngle(at(0, 59, 59))).toBeCloseTo(359.9);
+
+    expect(secondAngle(at(0, 0, 0))).toBe(0);
+    expect(secondAngle(at(0, 0, 15))).toBe(90);
+    expect(secondAngle(at(0, 0, 30))).toBe(180);
+    expect(secondAngle(at(0, 0, 59))).toBe(354);
+  });
+
+  it('formats 12-hour noon and boundary hours with the right meridiem', () => {
+    expect(formatTime(at(12, 0, 0), false)).toEqual({
+      main: '12:00',
+      seconds: '00',
+      meridiem: '下午',
+    });
+    expect(formatTime(at(12, 30, 5), false)).toEqual({
+      main: '12:30',
+      seconds: '05',
+      meridiem: '下午',
+    });
+    expect(formatTime(at(11, 59, 59), false)).toEqual({
+      main: '11:59',
+      seconds: '59',
+      meridiem: '上午',
+    });
+    expect(formatTime(at(13, 0, 0), false)).toEqual({
+      main: '1:00',
+      seconds: '00',
+      meridiem: '下午',
+    });
+  });
+
+  it('returns empty string for invalid lunarDayName inputs and formats boundary days', () => {
+    expect(lunarDayName(1)).toBe('初一');
+    expect(lunarDayName(30)).toBe('三十');
+
+    expect(lunarDayName(0)).toBe('');
+    expect(lunarDayName(-1)).toBe('');
+    expect(lunarDayName(31)).toBe('');
+    expect(lunarDayName(1.5)).toBe('');
+    expect(lunarDayName(Number.NaN)).toBe('');
+    expect(lunarDayName(Number.POSITIVE_INFINITY)).toBe('');
+    expect(lunarDayName(Number.NEGATIVE_INFINITY)).toBe('');
   });
 });

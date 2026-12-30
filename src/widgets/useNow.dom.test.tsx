@@ -235,4 +235,53 @@ describe('useNow', () => {
     view.unmount();
     setTimeoutSpy.mockRestore();
   });
+
+  it('aligns default 1000 ms ticks to whole seconds and calls clearTimeout on unmount and interval change', () => {
+    const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+    try {
+      const { result, rerender, unmount } = renderHook(
+        ({ intervalMs }: { intervalMs?: number }) => useNow(intervalMs),
+        { initialProps: { intervalMs: undefined as number | undefined } },
+      );
+
+      expect(result.current.getTime()).toBe(START.getTime());
+
+      // From .250, next whole second is +750 ms
+      advance(749);
+      expect(result.current.getTime()).toBe(START.getTime());
+
+      advance(1);
+      expect(result.current.getTime()).toBe(new Date(2026, 10, 16, 12, 0, 16, 0).getTime());
+
+      // Changing intervalMs clears the pending timeout before scheduling the new one
+      clearTimeoutSpy.mockClear();
+      rerender({ intervalMs: 5000 });
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+
+      // Unmounting clears the active timeout and leaves zero timers
+      clearTimeoutSpy.mockClear();
+      unmount();
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('does not refresh now or schedule timers when intervalMs changes while hidden', () => {
+    setVisibilityState('hidden');
+
+    const { result, rerender, unmount } = renderHook(
+      ({ intervalMs }) => useNow(intervalMs),
+      { initialProps: { intervalMs: 60_000 } },
+    );
+
+    advance(10_000);
+    rerender({ intervalMs: 1000 });
+
+    expect(result.current.getTime()).toBe(START.getTime());
+    expect(vi.getTimerCount()).toBe(0);
+
+    unmount();
+  });
 });

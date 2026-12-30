@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
 import {
+  canTriggerGlobalShortcut,
   dismissTopOverlay,
-  getActiveOverlayLayers,
-  hasBlockingOverlay,
   isEditableTarget,
   isEscapeEventHandled,
   isImeComposingEvent,
@@ -56,7 +55,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         return;
       }
 
-      // 2. Cmd/Ctrl+K or Ctrl+Space: toggle CommandPalette.
+      // 2. Cmd/Ctrl+K or Ctrl+Space: toggle CommandPalette unless Zen mode or another blocking overlay is active.
       const isCommandK =
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
@@ -70,13 +69,25 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         (event.code === 'Space' || event.key === ' ');
 
       if (isCommandK || isCtrlSpace) {
+        if (
+          !canTriggerGlobalShortcut(event, {
+            allowLayers: ['command-palette', 'settings-panel', 'productivity-drawer'],
+            allowEditableTarget: true,
+            allowEditMode: true,
+          })
+        ) {
+          if (isCtrlSpace && !isEditableTarget(event.target)) {
+            event.preventDefault();
+          }
+          return;
+        }
         event.preventDefault();
         onCloseAddMenuRef.current?.();
         state.toggleCommandPalette();
         return;
       }
 
-      // 3. Cmd+, or Ctrl+,: toggle SettingsPanel unless a blocking modal is open.
+      // 3. Cmd+, or Ctrl+,: toggle SettingsPanel (or switch from ProductivityDrawer) unless Zen mode or another overlay is active.
       const isSettingsShortcut =
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
@@ -85,10 +96,11 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
 
       if (isSettingsShortcut) {
         if (
-          state.isAddShortcutOpen ||
-          state.isDeletePageDialogOpen ||
-          state.isCommandPaletteOpen ||
-          state.isShortcutHelpOpen
+          !canTriggerGlobalShortcut(event, {
+            allowLayers: ['settings-panel', 'productivity-drawer'],
+            allowEditableTarget: true,
+            allowEditMode: true,
+          })
         ) {
           return;
         }
@@ -97,7 +109,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         return;
       }
 
-      // 4. Alt+P: toggle ProductivityDrawer when focus is outside editable elements.
+      // 4. Alt+P: toggle ProductivityDrawer (or switch from SettingsPanel) outside editable targets, Zen mode, and other overlays.
       const isAltP =
         event.altKey &&
         !event.metaKey &&
@@ -106,10 +118,16 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         (event.key.toLowerCase() === 'p' || event.code === 'KeyP');
 
       if (isAltP) {
-        if (!isEditableTarget(event.target)) {
-          event.preventDefault();
-          state.toggleProductivity();
+        if (
+          !canTriggerGlobalShortcut(event, {
+            allowLayers: ['productivity-drawer', 'settings-panel'],
+            allowEditMode: true,
+          })
+        ) {
+          return;
         }
+        event.preventDefault();
+        state.toggleProductivity();
         return;
       }
 
@@ -122,11 +140,17 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         (event.key.toLowerCase() === 'z' || event.code === 'KeyZ');
 
       if (isAltZ) {
-        if (!hasBlockingOverlay() && !isEditableTarget(event.target)) {
-          event.preventDefault();
-          onCloseAddMenuRef.current?.();
-          state.toggleZenMode();
+        if (
+          !canTriggerGlobalShortcut(event, {
+            allowZenMode: true,
+            allowEditMode: true,
+          })
+        ) {
+          return;
         }
+        event.preventDefault();
+        onCloseAddMenuRef.current?.();
+        state.toggleZenMode();
         return;
       }
 
@@ -134,12 +158,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
       if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         const digit = getAltPageDigit(event);
         if (digit !== null) {
-          if (
-            state.isEditMode ||
-            state.isZenMode ||
-            hasBlockingOverlay() ||
-            isEditableTarget(event.target)
-          ) {
+          if (!canTriggerGlobalShortcut(event)) {
             return;
           }
           const targetPage = digit - 1;
@@ -159,13 +178,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         !event.altKey &&
         !event.shiftKey
       ) {
-        if (
-          state.pages.length <= 1 ||
-          state.isEditMode ||
-          state.isZenMode ||
-          hasBlockingOverlay() ||
-          isEditableTarget(event.target)
-        ) {
+        if (state.pages.length <= 1 || !canTriggerGlobalShortcut(event)) {
           return;
         }
 
@@ -181,13 +194,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
 
       // 7. `/`: focus search input when edit/Zen mode is off, no overlay is open, non-editable.
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (
-          event.defaultPrevented ||
-          state.isEditMode ||
-          state.isZenMode ||
-          hasBlockingOverlay() ||
-          isEditableTarget(event.target)
-        ) {
+        if (!canTriggerGlobalShortcut(event, { respectDefaultPrevented: true })) {
           return;
         }
 
@@ -198,28 +205,24 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         return;
       }
 
-      // 8. `?`: toggle ShortcutHelpModal outside editable targets and other blocking overlays.
+      // 8. `?`: toggle ShortcutHelpModal outside editable targets, Zen mode, and other blocking overlays.
       if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (isEditableTarget(event.target)) {
-          return;
-        }
-
-        if (state.isShortcutHelpOpen) {
-          const activeLayers = getActiveOverlayLayers();
-          if (activeLayers.length === 0 || activeLayers[0] === 'shortcut-help-modal') {
-            event.preventDefault();
-            state.setShortcutHelpOpen(false);
-          }
-          return;
-        }
-
-        if (hasBlockingOverlay()) {
+        if (
+          !canTriggerGlobalShortcut(event, {
+            allowLayers: state.isShortcutHelpOpen ? ['shortcut-help-modal'] : undefined,
+            allowEditMode: true,
+          })
+        ) {
           return;
         }
 
         event.preventDefault();
-        onCloseAddMenuRef.current?.();
-        state.setShortcutHelpOpen(true);
+        if (state.isShortcutHelpOpen) {
+          state.setShortcutHelpOpen(false);
+        } else {
+          onCloseAddMenuRef.current?.();
+          state.setShortcutHelpOpen(true);
+        }
       }
     };
 

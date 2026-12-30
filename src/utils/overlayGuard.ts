@@ -95,20 +95,79 @@ interface OverlayEntry {
   onEscape: () => boolean | void;
 }
 
-const DOM_OVERLAY_SELECTOR = [
-  '[role="dialog"][aria-modal="true"]',
-  '[role="menu"]',
-  '[data-testid="workspace-meta-popover"]',
-  '[data-testid="workspace-template-popover"]',
-  '[data-testid="widget-appearance-menu"]',
-  '[data-testid="add-widget-menu"]',
-  '[data-testid="settings-drawer"]',
-  '[data-testid="productivity-drawer"]',
-  '[data-testid="shortcut-help-modal"]',
-  '[data-folder-panel]',
-  '[data-overlay-layer]',
-  '[data-overlay-surface]',
-].join(', ');
+const DOM_OVERLAY_SELECTOR_LAYER_MAP: ReadonlyArray<{
+  selector: string;
+  layer: OverlayLayer | null;
+}> = [
+  { selector: '[data-testid="workspace-meta-popover"]', layer: 'workspace-meta-popover' },
+  { selector: '[data-testid="workspace-template-popover"]', layer: 'workspace-template-popover' },
+  { selector: '[data-testid="widget-appearance-menu"]', layer: 'widget-appearance-popover' },
+  { selector: '[data-testid="add-widget-menu"]', layer: 'add-widget-menu' },
+  { selector: '[data-testid="settings-drawer"]', layer: 'settings-panel' },
+  { selector: '[data-testid="productivity-drawer"]', layer: 'productivity-drawer' },
+  { selector: '[data-testid="shortcut-help-modal"]', layer: 'shortcut-help-modal' },
+  { selector: '[data-testid="command-palette"]', layer: 'command-palette' },
+  { selector: '[data-testid="countdown-editor-modal"]', layer: 'countdown-editor-modal' },
+  { selector: '[data-folder-panel]', layer: 'shortcut-folder-panel' },
+  { selector: '[data-overlay-layer]', layer: null },
+  { selector: '[role="dialog"][aria-modal="true"]', layer: null },
+  { selector: '[role="menu"]', layer: null },
+  { selector: '[data-overlay-surface]', layer: null },
+];
+
+const DOM_OVERLAY_SELECTOR = DOM_OVERLAY_SELECTOR_LAYER_MAP.map((entry) => entry.selector).join(
+  ', ',
+);
+
+const STORE_OVERLAY_FLAGS: ReadonlyArray<{
+  layer: OverlayLayer;
+  isActive: (state: ReturnType<typeof useLayoutStore.getState>) => boolean;
+}> = [
+  { layer: 'settings-panel', isActive: (state) => state.isSettingsOpen },
+  { layer: 'productivity-drawer', isActive: (state) => state.isProductivityOpen },
+  { layer: 'add-shortcut-modal', isActive: (state) => state.isAddShortcutOpen },
+  { layer: 'delete-page-dialog', isActive: (state) => state.isDeletePageDialogOpen },
+  { layer: 'command-palette', isActive: (state) => state.isCommandPaletteOpen },
+  { layer: 'countdown-editor-modal', isActive: (state) => Boolean(state.editingCountdownTarget) },
+  { layer: 'shortcut-help-modal', isActive: (state) => state.isShortcutHelpOpen },
+  { layer: 'shortcut-folder-panel', isActive: (state) => Boolean(state.openFolderId) },
+  { layer: 'context-menu', isActive: (state) => Boolean(state.contextMenuTarget) },
+  { layer: 'folder-drag', isActive: (state) => Boolean(state.draggingFolderShortcut) },
+];
+
+export interface HasBlockingOverlayOptions {
+  allowLayers?: readonly OverlayLayer[];
+}
+
+export interface GlobalShortcutGateOptions extends HasBlockingOverlayOptions {
+  /** Allow triggering while focus is inside an editable element (default: false). */
+  allowEditableTarget?: boolean;
+  /** Allow triggering while Zen mode is active (default: false). */
+  allowZenMode?: boolean;
+  /** Allow triggering while Edit mode is active (default: false). */
+  allowEditMode?: boolean;
+  /** Respect event.defaultPrevented before allowing the shortcut (default: false). */
+  respectDefaultPrevented?: boolean;
+}
+
+function isOverlayLayer(value: string): value is OverlayLayer {
+  return Object.prototype.hasOwnProperty.call(OVERLAY_PRIORITY, value);
+}
+
+function inferDomOverlayLayer(element: Element): OverlayLayer | null {
+  const explicitLayer = element.getAttribute('data-overlay-layer');
+  if (explicitLayer && isOverlayLayer(explicitLayer)) {
+    return explicitLayer;
+  }
+
+  for (const entry of DOM_OVERLAY_SELECTOR_LAYER_MAP) {
+    if (entry.layer !== null && element.matches(entry.selector)) {
+      return entry.layer;
+    }
+  }
+
+  return null;
+}
 
 let nextOverlayId = 1;
 const overlayStack: OverlayEntry[] = [];
@@ -244,34 +303,75 @@ export function useOverlayEscape(
   }, [layer, active]);
 }
 
-export function hasBlockingOverlay(): boolean {
-  if (overlayStack.length > 0) {
+export function hasBlockingOverlay(options: HasBlockingOverlayOptions = {}): boolean {
+  const allowedLayers =
+    options.allowLayers && options.allowLayers.length > 0
+      ? new Set<OverlayLayer>(options.allowLayers)
+      : null;
+
+  if (overlayStack.some((entry) => !allowedLayers?.has(entry.layer))) {
     return true;
   }
 
   const state = useLayoutStore.getState();
   if (
-    state.isSettingsOpen ||
-    state.isProductivityOpen ||
-    state.isAddShortcutOpen ||
-    state.isDeletePageDialogOpen ||
-    state.isCommandPaletteOpen ||
-    Boolean(state.editingCountdownTarget) ||
-    state.isShortcutHelpOpen ||
-    Boolean(state.openFolderId) ||
-    Boolean(state.contextMenuTarget) ||
-    Boolean(state.draggingFolderShortcut)
+    STORE_OVERLAY_FLAGS.some(
+      ({ layer, isActive }) => isActive(state) && !allowedLayers?.has(layer),
+    )
   ) {
     return true;
   }
 
   if (typeof document !== 'undefined') {
-    if (document.querySelector(DOM_OVERLAY_SELECTOR)) {
-      return true;
+    if (!allowedLayers) {
+      if (document.querySelector(DOM_OVERLAY_SELECTOR)) {
+        return true;
+      }
+    } else {
+      const elements = document.querySelectorAll(DOM_OVERLAY_SELECTOR);
+      for (const element of elements) {
+        const layer = inferDomOverlayLayer(element);
+        if (!layer || !allowedLayers.has(layer)) {
+          return true;
+        }
+      }
     }
   }
 
   return false;
+}
+
+export function canTriggerGlobalShortcut(
+  event: Pick<KeyboardEvent, 'target' | 'defaultPrevented' | 'isComposing' | 'keyCode'>,
+  options: GlobalShortcutGateOptions = {},
+): boolean {
+  if (isImeComposingEvent(event)) {
+    return false;
+  }
+
+  if (options.respectDefaultPrevented && event.defaultPrevented) {
+    return false;
+  }
+
+  if (!options.allowEditableTarget && isEditableTarget(event.target)) {
+    return false;
+  }
+
+  const state = useLayoutStore.getState();
+
+  if (!options.allowZenMode && state.isZenMode) {
+    return false;
+  }
+
+  if (!options.allowEditMode && state.isEditMode) {
+    return false;
+  }
+
+  if (hasBlockingOverlay({ allowLayers: options.allowLayers })) {
+    return false;
+  }
+
+  return true;
 }
 
 function isOverflowScrollable(overflowValue: string): boolean {

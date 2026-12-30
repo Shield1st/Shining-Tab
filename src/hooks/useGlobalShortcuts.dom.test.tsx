@@ -26,12 +26,14 @@ function resetStore(overrides: Partial<ReturnType<typeof useLayoutStore.getState
       ...initialLayoutState,
       hasHydrated: true,
       isEditMode: false,
+      isZenMode: false,
       isSettingsOpen: false,
       isProductivityOpen: false,
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
       isShortcutHelpOpen: false,
+      editingCountdownTarget: null,
       openFolderId: null,
       contextMenuTarget: null,
       draggingFolderShortcut: null,
@@ -258,7 +260,7 @@ describe('useGlobalShortcuts', () => {
     expect(useLayoutStore.getState().isZenMode).toBe(false);
   });
 
-  it('exits Zen mode on Escape after overlays, blocks page-stepping and /, and keeps Cmd/Ctrl+K and Cmd/Ctrl+, working', () => {
+  it('exits Zen mode on Escape and Alt+Z, and blocks drawers, CommandPalette, page-stepping, and / in Zen mode', () => {
     render(<Harness />);
     const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]')!;
     useLayoutStore.setState({ isZenMode: true, currentPage: 1 });
@@ -272,21 +274,31 @@ describe('useGlobalShortcuts', () => {
     fireEvent.keyDown(window, { key: '/' });
     expect(document.activeElement).not.toBe(searchInput);
 
-    // Cmd/Ctrl+K and Cmd/Ctrl+, still work in Zen mode
+    // Drawers, CommandPalette, and ShortcutHelpModal are blocked in Zen mode
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(true);
-    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: ' ', code: 'Space', ctrlKey: true });
     expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
 
     fireEvent.keyDown(window, { key: ',', ctrlKey: true });
-    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
-    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
     expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
 
-    // Overlay Escape is dismissed before exiting Zen mode
+    fireEvent.keyDown(window, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+
+    // Alt+Z exits Zen mode cleanly
+    fireEvent.keyDown(window, { key: 'z', altKey: true });
+    expect(useLayoutStore.getState().isZenMode).toBe(false);
+
+    // Re-enter Zen mode: overlay Escape is dismissed before exiting Zen mode
+    useLayoutStore.setState({ isZenMode: true });
     const dismissed = vi.fn();
     let unregister: () => void = () => {};
-    unregister = registerOverlay('command-palette', () => {
+    unregister = registerOverlay('wallpaper-controls-menu', () => {
       dismissed();
       unregister();
     });
@@ -342,5 +354,151 @@ describe('useGlobalShortcuts', () => {
     useLayoutStore.setState({ isSettingsOpen: true });
     fireEvent.keyDown(window, { key: '?', shiftKey: true });
     expect(useLayoutStore.getState().isShortcutHelpOpen).toBe(false);
+  });
+
+  it('blocks Alt+P over modals, folder panels, CommandPalette buttons/inputs, and editable inputs', () => {
+    const { getByTestId } = render(<Harness />);
+    const otherInput = getByTestId('other-input');
+    const canvasBtn = getByTestId('canvas-btn');
+
+    // Editable input blocks Alt+P
+    fireEvent.keyDown(otherInput, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+
+    // Non-editable canvas opens and closes ProductivityDrawer
+    fireEvent.keyDown(canvasBtn, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    fireEvent.keyDown(canvasBtn, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+
+    // Blocked by ShortcutHelpModal, AddShortcutModal, DeletePageDialog, ShortcutFolderPanel, CommandPalette
+    const blockingCases: Array<Partial<ReturnType<typeof useLayoutStore.getState>>> = [
+      { isShortcutHelpOpen: true },
+      { isAddShortcutOpen: true },
+      { isDeletePageDialogOpen: true },
+      { openFolderId: 'folder-1' },
+      { isCommandPaletteOpen: true },
+      { isZenMode: true },
+    ];
+    for (const patch of blockingCases) {
+      resetStore(patch);
+      fireEvent.keyDown(canvasBtn, { key: 'p', altKey: true });
+      expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+    }
+
+    // Specifically verify focus on a button inside CommandPalette never leaks Alt+P
+    resetStore({ isCommandPaletteOpen: true });
+    const palette = document.createElement('div');
+    palette.setAttribute('role', 'dialog');
+    palette.setAttribute('aria-modal', 'true');
+    palette.setAttribute('data-testid', 'command-palette');
+    palette.setAttribute('data-overlay-surface', '');
+    const paletteButton = document.createElement('button');
+    palette.appendChild(paletteButton);
+    document.body.appendChild(palette);
+
+    fireEvent.keyDown(paletteButton, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+    palette.remove();
+  });
+
+  it('blocks Ctrl/Cmd+, over folder panels, modals, CommandPalette, context menus, and DOM overlays while allowing dual-drawer switching', () => {
+    render(<Harness />);
+
+    const blockingCases: Array<Partial<ReturnType<typeof useLayoutStore.getState>>> = [
+      { openFolderId: 'folder-1' },
+      { isAddShortcutOpen: true },
+      { isDeletePageDialogOpen: true },
+      { isShortcutHelpOpen: true },
+      { isCommandPaletteOpen: true },
+      { contextMenuTarget: { type: 'layout-item', itemId: 'clock' } },
+      { isZenMode: true },
+    ];
+    for (const patch of blockingCases) {
+      resetStore(patch);
+      fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+      fireEvent.keyDown(window, { key: ',', metaKey: true });
+      expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+    }
+
+    // Dual-drawer switching: SettingsPanel <-> ProductivityDrawer preserves mutual exclusion
+    resetStore();
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+
+    fireEvent.keyDown(window, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+
+    // Self-toggle closes SettingsPanel
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(false);
+
+    // Blocked when a higher overlay sits on top of SettingsPanel
+    useLayoutStore.setState({ isSettingsOpen: true });
+    const unregisterMenu = registerOverlay('current-wallpaper-menu', () => {});
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(useLayoutStore.getState().isSettingsOpen).toBe(true);
+    fireEvent.keyDown(window, { key: 'p', altKey: true });
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
+    unregisterMenu();
+  });
+
+  it('blocks Ctrl/Cmd+K and Ctrl+Space over modals, folder panels, context menus, and Zen mode while allowing self-toggle and drawers', () => {
+    render(<Harness />);
+
+    // Self-toggle on idle canvas and when CommandPalette is the top-most overlay
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(true);
+
+    const palette = document.createElement('div');
+    palette.setAttribute('role', 'dialog');
+    palette.setAttribute('aria-modal', 'true');
+    palette.setAttribute('data-testid', 'command-palette');
+    palette.setAttribute('data-overlay-surface', '');
+    const paletteInput = document.createElement('input');
+    palette.appendChild(paletteInput);
+    document.body.appendChild(palette);
+    const unregPalette = registerOverlay('command-palette', () => {});
+
+    fireEvent.keyDown(paletteInput, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
+    palette.remove();
+    unregPalette();
+
+    // Ctrl+Space opens and closes CommandPalette when idle
+    fireEvent.keyDown(window, { key: ' ', code: 'Space', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(true);
+    fireEvent.keyDown(window, { key: ' ', code: 'Space', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
+
+    // Allowed over drawers (SettingsPanel / ProductivityDrawer) so CommandPalette can open on top
+    resetStore({ isProductivityOpen: true });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(true);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
+
+    // Blocked by modals, folder panel, context menu, and Zen mode
+    const blockingCases: Array<Partial<ReturnType<typeof useLayoutStore.getState>>> = [
+      { isAddShortcutOpen: true },
+      { isDeletePageDialogOpen: true },
+      { isShortcutHelpOpen: true },
+      { openFolderId: 'folder-1' },
+      { contextMenuTarget: { type: 'layout-item', itemId: 'clock' } },
+      { isZenMode: true },
+    ];
+    for (const patch of blockingCases) {
+      resetStore(patch);
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.keyDown(window, { key: ' ', code: 'Space', ctrlKey: true });
+      expect(useLayoutStore.getState().isCommandPaletteOpen).toBe(false);
+    }
   });
 });

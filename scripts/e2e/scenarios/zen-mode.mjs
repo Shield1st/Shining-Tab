@@ -176,11 +176,15 @@ export default async function zenMode(t) {
   });
   await t.shot('02-zen-mode-active');
 
-  // 1a. Alt+P in pure wallpaper mode opens ProductivityDrawer without exiting Zen mode, and Escape closes only the drawer
+  // 1a. Drawer and CommandPalette shortcuts are blocked in pure wallpaper mode
   await t.page.keyboard.press('Alt+p');
-  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'visible' });
-  await t.page.keyboard.press('Escape');
-  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'hidden' });
+  await t.page.keyboard.press('Control+,');
+  await t.page.keyboard.press('Control+k');
+  await t.page.keyboard.press('Control+Space');
+  await t.page.waitForTimeout(100);
+  t.assert((await t.page.getByTestId('productivity-drawer').count()) === 0, '纯净壁纸模式下按 Alt+P 不应打开效率面板');
+  t.assert((await t.page.getByTestId('settings-drawer').count()) === 0, '纯净壁纸模式下按 Ctrl+, 不应打开设置面板');
+  t.assert((await t.page.getByTestId('command-palette').count()) === 0, '纯净壁纸模式下按 Ctrl+K / Ctrl+Space 不应打开命令面板');
   await heroClock.waitFor({ state: 'visible' });
 
   // 1b. Shortcut guards in Zen mode: /, ArrowRight, ArrowLeft, and Alt+2 must be blocked
@@ -279,11 +283,10 @@ export default async function zenMode(t) {
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'visible' });
   t.assert((await t.page.getByText('1 / 2').count()) === 0, '重载后仍处于专注模式，PageIndicator 应隐藏');
 
-  // 4. Escape closes open overlay first (CommandPalette), then exits Zen mode
+  // 4. Reloaded Zen mode blocks CommandPalette shortcut and exits cleanly on Escape
   await t.page.keyboard.press('Control+k');
-  await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
-  await t.page.keyboard.press('Escape');
-  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+  await t.page.waitForTimeout(100);
+  t.assert((await t.page.getByTestId('command-palette').count()) === 0, '重载后的纯净壁纸模式下按 Ctrl+K 不应打开命令面板');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'visible' });
 
   await t.page.keyboard.press('Escape');
@@ -296,7 +299,7 @@ export default async function zenMode(t) {
   await t.page.keyboard.press('Alt+z');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
 
-  // 6. CommandPalette toggles pure wallpaper mode on and off
+  // 6. CommandPalette enters pure wallpaper mode, then Alt+Z exits cleanly
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
   await t.page.getByTestId('command-palette-input').fill('进入纯净壁纸');
@@ -306,12 +309,7 @@ export default async function zenMode(t) {
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'visible' });
 
-  await t.page.keyboard.press('Control+k');
-  await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
-  await t.page.getByTestId('command-palette-input').fill('退出纯净壁纸');
-  await t.page.getByTestId('palette-item-command:toggle-zen-mode').waitFor({ state: 'visible' });
-  await t.page.keyboard.press('Enter');
-  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+  await t.page.keyboard.press('Alt+z');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
 
   // 7. Light & dark solid wallpaper subtitle contrast in Zen mode

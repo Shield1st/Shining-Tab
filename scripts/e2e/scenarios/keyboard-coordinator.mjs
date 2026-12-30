@@ -120,6 +120,29 @@ export default async function keyboardCoordinator(t) {
   await t.page.keyboard.press('Escape');
   await settingsDrawer.waitFor({ state: 'hidden' });
 
+  // 2b. Dual-drawer switching (SettingsPanel <-> ProductivityDrawer) & self-toggle
+  const productivityDrawer = t.page.getByTestId('productivity-drawer');
+  await t.page.keyboard.press('Control+,');
+  await settingsDrawer.waitFor({ state: 'visible' });
+
+  await t.page.keyboard.press('Alt+p');
+  await settingsDrawer.waitFor({ state: 'hidden' });
+  await productivityDrawer.waitFor({ state: 'visible' });
+
+  await t.page.keyboard.press('Control+,');
+  await productivityDrawer.waitFor({ state: 'hidden' });
+  await settingsDrawer.waitFor({ state: 'visible' });
+
+  // Self-toggle closes SettingsPanel
+  await t.page.keyboard.press('Control+,');
+  await settingsDrawer.waitFor({ state: 'hidden' });
+
+  // Self-toggle opens and closes ProductivityDrawer
+  await t.page.keyboard.press('Alt+p');
+  await productivityDrawer.waitFor({ state: 'visible' });
+  await t.page.keyboard.press('Alt+p');
+  await productivityDrawer.waitFor({ state: 'hidden' });
+
   // 3. Edit mode: WidgetContainer appearance popover outside-click & Escape, AddWidgetMenu Escape, Escape exits edit mode
   await t.page.locator('button[title="编辑布局"]').click();
   await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
@@ -154,6 +177,18 @@ export default async function keyboardCoordinator(t) {
   const folderPanel = t.page.locator('[data-folder-panel]');
   await folderPanel.waitFor({ state: 'visible' });
 
+  // Global drawer/palette shortcuts must be blocked while ShortcutFolderPanel is open
+  const commandPalette = t.page.getByTestId('command-palette');
+  await t.page.keyboard.press('Alt+p');
+  await t.page.keyboard.press('Control+,');
+  await t.page.keyboard.press('Control+k');
+  await t.page.keyboard.press('Control+Space');
+  await t.page.waitForTimeout(100);
+  t.assert((await productivityDrawer.count()) === 0, '文件夹面板打开时 Alt+P 不应打开效率面板');
+  t.assert((await settingsDrawer.count()) === 0, '文件夹面板打开时 Ctrl+, 不应打开设置面板');
+  t.assert((await commandPalette.count()) === 0, '文件夹面板打开时 Ctrl+K / Ctrl+Space 不应打开命令面板');
+  t.assert(await folderPanel.isVisible(), '被拦截的快捷键不应关闭文件夹面板');
+
   // Wheel inside ShortcutFolderPanel never flips background page
   const folderBox = await folderPanel.boundingBox();
   t.assert(folderBox !== null, '文件夹面板应可见');
@@ -178,6 +213,74 @@ export default async function keyboardCoordinator(t) {
   // 3rd Escape exits edit mode
   await t.page.keyboard.press('Escape');
   await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
+
+  // 5. ShortcutHelpModal blocks Alt+P, Ctrl+,, Ctrl+K, Ctrl+Space and self-toggles on ?
+  await t.page.keyboard.press('?');
+  const shortcutHelpModal = t.page.getByTestId('shortcut-help-modal');
+  await shortcutHelpModal.waitFor({ state: 'visible' });
+  await t.page.keyboard.press('Alt+p');
+  await t.page.keyboard.press('Control+,');
+  await t.page.keyboard.press('Control+k');
+  await t.page.keyboard.press('Control+Space');
+  await t.page.waitForTimeout(100);
+  t.assert((await productivityDrawer.count()) === 0, '快捷键说明打开时 Alt+P 不应打开效率面板');
+  t.assert((await settingsDrawer.count()) === 0, '快捷键说明打开时 Ctrl+, 不应打开设置面板');
+  t.assert((await commandPalette.count()) === 0, '快捷键说明打开时 Ctrl+K / Ctrl+Space 不应打开命令面板');
+  await t.shot('04-shortcut-help-blocks-leaks');
+  await t.page.keyboard.press('?');
+  await shortcutHelpModal.waitFor({ state: 'hidden' });
+
+  // 6. AddShortcutModal blocks Alt+P, Ctrl+,, Ctrl+K, Ctrl+Space
+  await t.page.keyboard.press('Control+k');
+  await commandPalette.waitFor({ state: 'visible' });
+  await t.page.getByTestId('command-palette-input').fill('添加快捷方式');
+  await t.page.keyboard.press('Enter');
+  await commandPalette.waitFor({ state: 'hidden' });
+  const addShortcutDialog = t.page.locator('[role="dialog"][aria-modal="true"]').filter({ hasText: '添加网页快捷方式' });
+  await addShortcutDialog.waitFor({ state: 'visible' });
+
+  await t.page.keyboard.press('Alt+p');
+  await t.page.keyboard.press('Control+,');
+  await t.page.keyboard.press('Control+k');
+  await t.page.keyboard.press('Control+Space');
+  await t.page.waitForTimeout(100);
+  t.assert((await productivityDrawer.count()) === 0, '添加快捷方式弹窗打开时 Alt+P 不应打开效率面板');
+  t.assert((await settingsDrawer.count()) === 0, '添加快捷方式弹窗打开时 Ctrl+, 不应打开设置面板');
+  t.assert((await commandPalette.count()) === 0, '添加快捷方式弹窗打开时 Ctrl+K / Ctrl+Space 不应打开命令面板');
+  await t.page.keyboard.press('Escape');
+  await addShortcutDialog.waitFor({ state: 'hidden' });
+
+  // 7. CommandPalette blocks Alt+P and Ctrl+, even when focus is on a palette button, and self-toggles on Ctrl+K
+  await t.page.keyboard.press('Control+k');
+  await commandPalette.waitFor({ state: 'visible' });
+  const paletteButton = commandPalette.locator('button').first();
+  if ((await paletteButton.count()) > 0) {
+    await paletteButton.focus();
+  }
+  await t.page.keyboard.press('Alt+p');
+  await t.page.keyboard.press('Control+,');
+  await t.page.waitForTimeout(100);
+  t.assert((await productivityDrawer.count()) === 0, '命令面板按钮聚焦时 Alt+P 不应打开效率面板');
+  t.assert((await settingsDrawer.count()) === 0, '命令面板打开时 Ctrl+, 不应打开设置面板');
+  t.assert(await commandPalette.isVisible(), '命令面板应保持打开状态');
+  await t.page.keyboard.press('Control+k');
+  await commandPalette.waitFor({ state: 'hidden' });
+
+  // 8. Zen mode blocks Alt+P, Ctrl+,, Ctrl+K, Ctrl+Space and exits cleanly on Alt+Z
+  await t.page.keyboard.press('Alt+z');
+  const zenHeroClock = t.page.getByTestId('zen-hero-clock');
+  await zenHeroClock.waitFor({ state: 'visible' });
+  await t.page.keyboard.press('Alt+p');
+  await t.page.keyboard.press('Control+,');
+  await t.page.keyboard.press('Control+k');
+  await t.page.keyboard.press('Control+Space');
+  await t.page.waitForTimeout(100);
+  t.assert((await productivityDrawer.count()) === 0, '纯净壁纸模式下 Alt+P 不应打开效率面板');
+  t.assert((await settingsDrawer.count()) === 0, '纯净壁纸模式下 Ctrl+, 不应打开设置面板');
+  t.assert((await commandPalette.count()) === 0, '纯净壁纸模式下 Ctrl+K / Ctrl+Space 不应打开命令面板');
+  await t.shot('05-zen-mode-blocks-shortcuts');
+  await t.page.keyboard.press('Alt+z');
+  await zenHeroClock.waitFor({ state: 'hidden' });
 
   t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
 }

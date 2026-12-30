@@ -176,7 +176,7 @@ describe('CommandPalette', () => {
     expect(screen.getByTestId('command-palette')).toBeTruthy();
   });
 
-  it('closes conflicting overlays (open folder and context menu) when opening the palette', async () => {
+  it('blocks Ctrl+K over conflicting overlays (open folder and context menu) and closes them when opened programmatically', async () => {
     render(<App />);
 
     act(() => {
@@ -195,6 +195,11 @@ describe('CommandPalette', () => {
     expect(await screen.findByTestId('context-menu', undefined, { timeout: 10_000 })).toBeTruthy();
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+
+    act(() => {
+      useLayoutStore.getState().setCommandPaletteOpen(true);
+    });
 
     expect(screen.getByTestId('command-palette')).toBeTruthy();
     expect(useLayoutStore.getState().openFolderId).toBeNull();
@@ -285,8 +290,9 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(screen.getByTestId('command-palette-input'), { key: 'Enter' });
     expect(useLayoutStore.getState().isAddShortcutOpen).toBe(true);
 
-    // 5. Omit wallpaper switch commands in solid color mode
+    // 5. Omit wallpaper switch commands in solid color mode (after closing AddShortcutModal)
     act(() => {
+      useLayoutStore.setState({ isAddShortcutOpen: false });
       useLayoutStore.getState().setWallpaperSettings({ source: 'color' });
     });
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });

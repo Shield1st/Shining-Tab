@@ -219,9 +219,9 @@ describe('App Zen mode UI branch', () => {
     expect(exitTrigger.className).toContain('opacity-100');
     fireEvent.pointerLeave(exitTrigger);
 
-    // Alt+P still opens ProductivityDrawer without exiting pure wallpaper mode
+    // Alt+P is blocked in pure wallpaper mode
     fireEvent.keyDown(window, { key: 'p', altKey: true });
-    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(false);
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 
     expect(gridLayer.getAttribute('aria-hidden')).toBe('true');

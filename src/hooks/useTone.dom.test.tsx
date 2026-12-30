@@ -26,6 +26,11 @@ function resetState() {
   root.style.removeProperty('--fg');
   root.style.removeProperty('--fg-muted');
   root.style.removeProperty('--text-halo');
+  root.style.removeProperty('--glass-bg');
+  root.style.removeProperty('--glass-blur');
+  root.style.removeProperty('--widget-radius');
+  root.style.removeProperty('--accent');
+  root.style.removeProperty('--accent-soft');
   root.style.removeProperty('background-color');
   localStorage.clear();
 }
@@ -161,7 +166,19 @@ describe('useTone', () => {
       avgColor: '#111827',
       tone: 'light',
       isDark: true,
+      tokens: {
+        glassBg: 'rgba(12, 14, 24, 0.34)',
+        glassBlur: '24px',
+        widgetRadius: '32px',
+        accent: '#615fff',
+        accentSoft: 'rgba(97, 95, 255, 0.24)',
+      },
     });
+    expect(root.style.getPropertyValue('--glass-bg')).toBe('rgba(12, 14, 24, 0.34)');
+    expect(root.style.getPropertyValue('--glass-blur')).toBe('24px');
+    expect(root.style.getPropertyValue('--widget-radius')).toBe('32px');
+    expect(root.style.getPropertyValue('--accent')).toBe('#615fff');
+    expect(root.style.getPropertyValue('--accent-soft')).toBe('rgba(97, 95, 255, 0.24)');
 
     // Switching labelStyle to forced 'dark' text updates attributes and hint reactively
     act(() => {
@@ -178,6 +195,13 @@ describe('useTone', () => {
       avgColor: '#111827',
       tone: 'dark',
       isDark: false,
+      tokens: {
+        glassBg: 'rgba(255, 255, 255, 0.62)',
+        glassBlur: '24px',
+        widgetRadius: '32px',
+        accent: '#615fff',
+        accentSoft: 'rgba(97, 95, 255, 0.16)',
+      },
     });
 
     // Switching labelStyle to forced 'light' text on a light custom background
@@ -198,5 +222,50 @@ describe('useTone', () => {
     expect(root.style.getPropertyValue('--fg')).toBe('#ffffff');
 
     unmount();
+  });
+
+  it('updates CSS theme tokens and hint snapshot when switching presets or custom appearance values', () => {
+    useLayoutStore.setState({
+      wallpaper: { ...initialLayoutState.wallpaper, source: 'color', colorId: 'mist', customColor: '' },
+      appearance: {
+        ...initialLayoutState.appearance,
+        themePreset: 'jade',
+        glassBlur: 28,
+        widgetRadius: 'rounded',
+        accentColor: 'emerald',
+      },
+    });
+
+    render(<ToneHarness />);
+    const root = document.documentElement;
+
+    expect(root.style.getPropertyValue('--glass-bg')).toBe('rgba(236, 246, 242, 0.72)');
+    expect(root.style.getPropertyValue('--glass-blur')).toBe('28px');
+    expect(root.style.getPropertyValue('--widget-radius')).toBe('24px');
+    expect(root.style.getPropertyValue('--accent')).toBe('#10b981');
+    expect(root.style.getPropertyValue('--accent-soft')).toBe('rgba(16, 185, 129, 0.16)');
+
+    act(() => {
+      useLayoutStore.setState({
+        appearance: {
+          ...initialLayoutState.appearance,
+          themePreset: 'custom',
+          glassBlur: 8,
+          widgetRadius: 'sharp',
+          accentColor: 'rose',
+        },
+      });
+    });
+
+    expect(root.style.getPropertyValue('--glass-blur')).toBe('8px');
+    expect(root.style.getPropertyValue('--widget-radius')).toBe('16px');
+    expect(root.style.getPropertyValue('--accent')).toBe('#f43f5e');
+    expect(JSON.parse(localStorage.getItem('shining_wallpaper_hint') ?? '{}').tokens).toEqual({
+      glassBg: 'rgba(255, 255, 255, 0.62)',
+      glassBlur: '8px',
+      widgetRadius: '16px',
+      accent: '#f43f5e',
+      accentSoft: 'rgba(244, 63, 94, 0.16)',
+    });
   });
 });

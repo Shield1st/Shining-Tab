@@ -3,6 +3,7 @@ import { get, del } from 'idb-keyval';
 import { engineConfigFrom, isNewBrowserSession, reportUnsplashDownload, wallpaperEngine } from './index';
 import { sourceKeyOf, type Displayed, type EngineConfig, type WallpaperMeta } from './types';
 import { computePageTone } from './pageTone';
+import { resolveThemeTokens } from '../theme/themePresets';
 import { useLayoutStore } from '../store/layoutStore';
 import { toast } from '../store/toastStore';
 import { UNSPLASH_MISSING_KEY_MESSAGE } from './providers/unsplash';
@@ -115,9 +116,15 @@ const writeHint = (meta: WallpaperMeta | null) => {
   try {
     const { wallpaper, appearance } = useLayoutStore.getState();
     const pageTone = computePageTone(wallpaper, appearance, meta);
+    const tokens = resolveThemeTokens(appearance, pageTone.isDark);
     localStorage.setItem(
       HINT_KEY,
-      JSON.stringify({ avgColor: pageTone.avgColor, tone: pageTone.tone, isDark: pageTone.isDark }),
+      JSON.stringify({
+        avgColor: pageTone.avgColor,
+        tone: pageTone.tone,
+        isDark: pageTone.isDark,
+        tokens,
+      }),
     );
   } catch {
     // Hint is best effort; the page still applies the tone after hydration.

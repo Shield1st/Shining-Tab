@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { computePageTone } from '../wallpaper/pageTone';
+import { applyThemeTokens, resolveThemeTokens } from '../theme/themePresets';
 
 const HINT_KEY = 'shining_wallpaper_hint';
 
-/** Applies the resolved text tone to <html> and keeps the first-paint hint in sync. */
+/** Applies the resolved text tone and theme tokens to <html> and keeps the first-paint hint in sync. */
 export function useTone() {
   const wallpaper = useLayoutStore((state) => state.wallpaper);
   const appearance = useLayoutStore((state) => state.appearance);
@@ -13,19 +14,23 @@ export function useTone() {
   const status = useWallpaperRuntime((state) => state.status);
 
   useEffect(() => {
+    const root = document.documentElement;
     const isAdaptive = appearance.labelStyle === 'auto' || appearance.labelStyle === 'pill';
     if (!current && wallpaper.source !== 'color' && isAdaptive) {
-      if (status === 'loading') return;
-      if (status === 'idle' && document.documentElement.dataset.tone) return;
+      if (status === 'loading' || (status === 'idle' && root.dataset.tone)) {
+        applyThemeTokens(root, resolveThemeTokens(appearance, root.classList.contains('dark')));
+        return;
+      }
     }
     const pageTone = computePageTone(wallpaper, appearance, current);
-    const root = document.documentElement;
+    const tokens = resolveThemeTokens(appearance, pageTone.isDark);
     root.dataset.tone = pageTone.tone;
     root.dataset.labelPill = pageTone.pill ? 'true' : 'false';
     root.classList.toggle('dark', pageTone.isDark);
     root.style.setProperty('--fg', pageTone.fg);
     root.style.setProperty('--fg-muted', pageTone.fgMuted);
     root.style.setProperty('--text-halo', pageTone.textHalo);
+    applyThemeTokens(root, tokens);
     root.style.backgroundColor = pageTone.avgColor;
     try {
       localStorage.setItem(
@@ -34,6 +39,7 @@ export function useTone() {
           avgColor: pageTone.avgColor,
           tone: pageTone.tone,
           isDark: pageTone.isDark,
+          tokens,
         }),
       );
     } catch {

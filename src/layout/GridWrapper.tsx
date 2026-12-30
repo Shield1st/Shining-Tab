@@ -534,7 +534,7 @@ export function GridWrapper() {
                   contentClassName={
                     isShortcutLike || isTransparent
                       ? 'overflow-visible'
-                      : 'overflow-hidden rounded-[2rem]'
+                      : 'overflow-hidden rounded-[var(--widget-radius)]'
                   }
                 >
                   {renderWidgetContent(item)}
@@ -557,7 +557,7 @@ export function GridWrapper() {
             }}
           >
             <div className="relative -translate-x-1/2 -translate-y-1/2">
-              <div className="absolute inset-[-0.55rem] rounded-[2rem] border border-indigo-400/70 bg-indigo-500/10 shadow-[0_0_0_1px_rgba(99,102,241,0.16),0_20px_46px_rgba(99,102,241,0.22)] backdrop-blur-[1px]" />
+              <div className="absolute inset-[-0.55rem] rounded-[var(--widget-radius)] border border-[var(--accent)] bg-[var(--accent-soft)] shadow-[0_0_0_1px_var(--accent-soft),0_20px_46px_var(--accent-soft)] backdrop-blur-[1px]" />
               <FolderPreviewGrid
                 items={mergePreviewPayload.items}
                 count={mergePreviewPayload.count}

@@ -102,7 +102,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.id)}
             onKeyDown={isTabList ? (event) => handleTabKeyDown(event, index) : undefined}
             className={clsx(
-              'flex h-full min-w-0 flex-1 items-center justify-center truncate rounded-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500',
+              'flex h-full min-w-0 flex-1 items-center justify-center truncate rounded-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]',
               tab ? 'text-sm' : 'text-[13px]',
               active
                 ? 'bg-white text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,.08)] dark:bg-zinc-700 dark:text-white'

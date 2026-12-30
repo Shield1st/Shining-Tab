@@ -92,6 +92,58 @@ describe('migrateLayoutState', () => {
     );
   });
 
+  it('migrates legacy appearance payloads and clamps theme token fields safely', () => {
+    // Legacy v4/v5 appearance without theme fields migrates to Aurora defaults.
+    expect(
+      migrateAppearance({
+        labelStyle: 'pill',
+        showLabels: false,
+        iconSize: 'lg',
+      }),
+    ).toEqual({
+      labelStyle: 'pill',
+      showLabels: false,
+      iconSize: 'lg',
+      themePreset: 'aurora',
+      glassBlur: 24,
+      widgetRadius: 'pill',
+      accentColor: 'indigo',
+    });
+
+    // Valid custom theme fields are preserved.
+    expect(
+      migrateAppearance({
+        themePreset: 'jade',
+        glassBlur: 18,
+        widgetRadius: 'sharp',
+        accentColor: 'emerald',
+      }),
+    ).toMatchObject({
+      themePreset: 'jade',
+      glassBlur: 18,
+      widgetRadius: 'sharp',
+      accentColor: 'emerald',
+    });
+
+    // Out-of-range blur is clamped and invalid enums fall back to defaults.
+    expect(
+      migrateAppearance({
+        themePreset: 'unknown-preset',
+        glassBlur: 120,
+        widgetRadius: 'roundest',
+        accentColor: 'neon',
+      }),
+    ).toMatchObject({
+      themePreset: 'aurora',
+      glassBlur: 32,
+      widgetRadius: 'pill',
+      accentColor: 'indigo',
+    });
+
+    expect(migrateAppearance({ glassBlur: -8 }).glassBlur).toBe(0);
+    expect(migrateAppearance({ glassBlur: Number.NaN }).glassBlur).toBe(24);
+  });
+
   it('W-18 defaults carry the Unsplash and Bing picker fields', () => {
     expect(DEFAULT_WALLPAPER_SETTINGS).toMatchObject({
       paused: false,

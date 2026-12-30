@@ -45,7 +45,7 @@ export function ChipGroup<T extends string>({
             className={clsx(
               'flex h-8 items-center rounded-[10px] border px-3 text-[13px] transition-colors',
               active
-                ? 'border-transparent bg-indigo-500 text-white'
+                ? 'border-transparent bg-[var(--accent)] text-white'
                 : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-transparent dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:bg-white/10',
             )}
           >

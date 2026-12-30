@@ -84,11 +84,18 @@ export interface WallpaperSettings {
 
 export type LabelStyle = 'auto' | 'light' | 'dark' | 'pill';
 export type IconSize = 'sm' | 'md' | 'lg';
+export type ThemePresetId = 'aurora' | 'crystal' | 'jade' | 'warm-paper' | 'custom';
+export type WidgetRadiusId = 'sharp' | 'rounded' | 'pill';
+export type AccentColorId = 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose' | 'violet';
 
 export interface AppearanceSettings {
   labelStyle: LabelStyle;
   showLabels: boolean;
   iconSize: IconSize;
+  themePreset: ThemePresetId;
+  glassBlur: number;
+  widgetRadius: WidgetRadiusId;
+  accentColor: AccentColorId;
 }
 
 export interface GeneralConfig {
@@ -219,6 +226,10 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   labelStyle: 'auto',
   showLabels: true,
   iconSize: 'md',
+  themePreset: 'aurora',
+  glassBlur: 24,
+  widgetRadius: 'pill',
+  accentColor: 'indigo',
 };
 
 export const DEFAULT_GENERAL_CONFIG: GeneralConfig = {
@@ -287,6 +298,9 @@ const ROTATIONS: RotationMode[] = ['tab', 'session', 'hourly', 'daily', 'manual'
 const SOURCES: WallpaperSourceId[] = ['bing', 'unsplash', 'wallhaven', 'favorites', 'local', 'color'];
 const LABEL_STYLES: LabelStyle[] = ['auto', 'light', 'dark', 'pill'];
 const ICON_SIZES: IconSize[] = ['sm', 'md', 'lg'];
+const THEME_PRESETS: ThemePresetId[] = ['aurora', 'crystal', 'jade', 'warm-paper', 'custom'];
+const WIDGET_RADII: WidgetRadiusId[] = ['sharp', 'rounded', 'pill'];
+const ACCENT_COLORS: AccentColorId[] = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet'];
 
 const clampNumber = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
@@ -429,6 +443,10 @@ export const migrateAppearance = (raw: unknown): AppearanceSettings => {
     labelStyle: pick(appearance.labelStyle, LABEL_STYLES, DEFAULT_APPEARANCE.labelStyle),
     showLabels: typeof appearance.showLabels === 'boolean' ? appearance.showLabels : DEFAULT_APPEARANCE.showLabels,
     iconSize: pick(appearance.iconSize, ICON_SIZES, DEFAULT_APPEARANCE.iconSize),
+    themePreset: pick(appearance.themePreset, THEME_PRESETS, DEFAULT_APPEARANCE.themePreset),
+    glassBlur: clampNumber(appearance.glassBlur, 0, 32, DEFAULT_APPEARANCE.glassBlur),
+    widgetRadius: pick(appearance.widgetRadius, WIDGET_RADII, DEFAULT_APPEARANCE.widgetRadius),
+    accentColor: pick(appearance.accentColor, ACCENT_COLORS, DEFAULT_APPEARANCE.accentColor),
   };
 };
 

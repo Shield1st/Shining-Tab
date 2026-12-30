@@ -126,7 +126,19 @@ export interface LayoutItemData {
   [key: string]: unknown;
 }
 
-export type WidgetType = 'clock' | 'world-clock' | 'search' | 'weather' | 'calendar' | 'countdown' | 'shortcut' | 'folder' | string;
+export type WidgetType =
+  | 'clock'
+  | 'world-clock'
+  | 'search'
+  | 'weather'
+  | 'calendar'
+  | 'countdown'
+  | 'todo'
+  | 'note'
+  | 'pomodoro'
+  | 'shortcut'
+  | 'folder'
+  | string;
 
 export interface LayoutItem {
   i: string;
@@ -401,6 +413,12 @@ function getItemLabel(item: LayoutItem): string {
       return '日历';
     case 'countdown':
       return '倒数日';
+    case 'todo':
+      return '待办清单';
+    case 'note':
+      return '便签';
+    case 'pomodoro':
+      return '番茄钟';
     case 'folder':
       return '文件夹';
     case 'shortcut':

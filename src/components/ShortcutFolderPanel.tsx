@@ -239,7 +239,7 @@ function FolderShortcutButton({
         {dropIndicator && (
           <div
             className={clsx(
-              'pointer-events-none absolute inset-y-2 z-10 w-1 rounded-full bg-indigo-500/80 shadow-[0_0_0_3px_rgba(99,102,241,0.18)]',
+              'pointer-events-none absolute inset-y-2 z-10 w-1 rounded-full bg-[var(--accent)] shadow-[0_0_0_3px_var(--accent-soft)]',
               dropIndicator === 'before' ? 'left-0.5' : 'right-0.5',
             )}
           />
@@ -268,7 +268,7 @@ function FolderShortcutButton({
         </div>
 
         {isDragging && (
-          <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-[1.45rem] border border-dashed border-indigo-400/60 bg-white/12 px-2 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md dark:bg-white/[0.03]">
+          <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-[1.45rem] border border-dashed border-[var(--accent)] bg-white/12 px-2 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md dark:bg-white/[0.03]">
             <ShortcutGlyph
               title={item.title}
               url={item.url}
@@ -721,7 +721,7 @@ export function ShortcutFolderPanel() {
                         defaultValue={folderItem.data?.title ?? ''}
                         onBlur={handleTitleBlur}
                         onKeyDown={handleTitleKeyDown}
-                        className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
+                        className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
                         placeholder="文件夹"
                         aria-label="文件夹名称"
                         data-testid="folder-title-input"
@@ -788,7 +788,7 @@ export function ShortcutFolderPanel() {
                             draggingFolderShortcut && 'opacity-40',
                           )}
                         >
-                          <div className="flex h-12 w-12 items-center justify-center rounded-[1rem] border border-dashed border-zinc-400/60 bg-white/35 text-zinc-600 shadow-sm backdrop-blur-md transition-colors group-hover:border-indigo-500 group-hover:bg-white/60 group-hover:text-indigo-600 dark:border-white/25 dark:bg-white/[0.06] dark:text-zinc-300 dark:group-hover:border-indigo-400 dark:group-hover:bg-white/12 dark:group-hover:text-indigo-300">
+                          <div className="flex h-12 w-12 items-center justify-center rounded-[1rem] border border-dashed border-zinc-400/60 bg-white/35 text-zinc-600 shadow-sm backdrop-blur-md transition-colors group-hover:border-[var(--accent)] group-hover:bg-white/60 group-hover:text-[var(--accent)] dark:border-white/25 dark:bg-white/[0.06] dark:text-zinc-300 dark:group-hover:border-[var(--accent)] dark:group-hover:bg-white/12 dark:group-hover:text-[var(--accent)]">
                             <Plus size={20} strokeWidth={2.2} />
                           </div>
                           <span className="max-w-[84px] truncate rounded-full bg-white/55 px-2 py-0.5 text-[11px] font-medium text-zinc-700 shadow-sm backdrop-blur-md dark:bg-black/28 dark:text-zinc-200">

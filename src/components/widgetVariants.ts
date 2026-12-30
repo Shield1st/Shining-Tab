@@ -29,6 +29,18 @@ export const WIDGET_VARIANTS = {
     { id: 'default', name: '单日卡片 (2×2)', w: 2, h: 2 },
     { id: 'list', name: '日程列表 (4×2)', w: 4, h: 2 },
   ],
+  todo: [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+  ],
+  note: [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+  ],
+  pomodoro: [
+    { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
+    { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+  ],
 } as const;
 
 export type WidgetVariantType = keyof typeof WIDGET_VARIANTS;

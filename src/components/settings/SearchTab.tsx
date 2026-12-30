@@ -244,7 +244,7 @@ export function SearchTab() {
                     <span className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
                       {engine.name}
                     </span>
-                    <span className="shrink-0 rounded-md bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200">
+                    <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
                       {engine.keyword}
                     </span>
                   </div>
@@ -348,7 +348,7 @@ export function SearchTab() {
                 <button
                   type="submit"
                   data-testid="custom-engine-save"
-                  className="rounded-[10px] bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-600"
+                  className="rounded-[10px] bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white transition-all hover:brightness-110"
                 >
                   {formMode === 'edit' ? '保存修改' : '保存引擎'}
                 </button>

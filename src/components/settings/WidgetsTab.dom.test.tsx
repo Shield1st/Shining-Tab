@@ -115,12 +115,13 @@ describe('WidgetsTab CitySearch', () => {
     expect(screen.getByTestId('weather-city-result-0').textContent).toContain('杭州 · 浙江 · 中国');
   });
 
-  it('defaults 画布专注条 to off and toggles widgets.showFocusGlance', () => {
+  it('defaults 画布专注条 to off, renders guidance hint, and toggles widgets.showFocusGlance', () => {
     render(<WidgetsTab />);
 
     const toggle = screen.getByTestId('widgets-show-focus-glance-switch') as HTMLInputElement;
     expect(toggle.checked).toBe(false);
     expect(useLayoutStore.getState().widgets.showFocusGlance).toBe(false);
+    expect(screen.getByTestId('widgets-focus-glance-hint').textContent).toContain('今日专注');
 
     fireEvent.click(toggle);
     expect(toggle.checked).toBe(true);
@@ -129,5 +130,26 @@ describe('WidgetsTab CitySearch', () => {
     fireEvent.click(toggle);
     expect(toggle.checked).toBe(false);
     expect(useLayoutStore.getState().widgets.showFocusGlance).toBe(false);
+  });
+
+  it('exposes 专注时长, 短休时长, and 长休时长 controls and updates widgets.pomodoro.longBreakMinutes', () => {
+    render(<WidgetsTab />);
+
+    expect(screen.getByTestId('pomodoro-focus-minutes-25')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-short-break-minutes-5')).toBeTruthy();
+
+    const longBreak15 = screen.getByTestId('pomodoro-long-break-minutes-15');
+    const longBreak20 = screen.getByTestId('pomodoro-long-break-minutes-20');
+    const longBreak30 = screen.getByTestId('pomodoro-long-break-minutes-30');
+    expect(longBreak15.getAttribute('aria-pressed')).toBe('true');
+    expect(useLayoutStore.getState().widgets.pomodoro.longBreakMinutes).toBe(15);
+
+    fireEvent.click(longBreak20);
+    expect(useLayoutStore.getState().widgets.pomodoro.longBreakMinutes).toBe(20);
+    expect(longBreak20.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(longBreak30);
+    expect(useLayoutStore.getState().widgets.pomodoro.longBreakMinutes).toBe(30);
+    expect(longBreak30.getAttribute('aria-pressed')).toBe('true');
   });
 });

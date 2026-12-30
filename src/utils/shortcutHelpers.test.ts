@@ -11,6 +11,7 @@ import {
   getShortcutBadgeText,
   getShortcutIconCandidates,
   resolveShortcutBg,
+  resolveShortcutDisplayTitle,
 } from './shortcutHelpers';
 
 const validIconBytes = new Uint8Array(128).fill(1);
@@ -201,5 +202,24 @@ describe('shortcutHelpers', () => {
     expect(seen).toHaveLength(2);
     expect(seen[0]).toBe('https://cdn.example.com/icon.svg');
     expect(result).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('resolves hostname fallback display titles for URLs, bare domains, and invalid inputs', () => {
+    expect(resolveShortcutDisplayTitle('GitHub', 'https://example.com')).toBe('GitHub');
+    expect(resolveShortcutDisplayTitle('', 'https://github.com')).toBe('github.com');
+    expect(resolveShortcutDisplayTitle('', 'https://www.bilibili.com/video/BV1')).toBe('bilibili.com');
+    expect(resolveShortcutDisplayTitle('', 'https://www.example.com:8080/docs?q=1')).toBe('example.com');
+    expect(resolveShortcutDisplayTitle('', 'github.com')).toBe('github.com');
+    expect(resolveShortcutDisplayTitle('', 'www.example.com/path')).toBe('example.com');
+    expect(resolveShortcutDisplayTitle('', '测试站点')).toBe('测试站点');
+    expect(resolveShortcutDisplayTitle('', 'https://')).toBe('');
+    expect(resolveShortcutDisplayTitle('', 'http://')).toBe('');
+    expect(resolveShortcutDisplayTitle('', 'not a url')).toBe('not a url');
+    expect(resolveShortcutDisplayTitle('', '   ')).toBe('');
+
+    expect(getShortcutBadgeText('', resolveShortcutDisplayTitle('', 'https://github.com') || '?')).toBe('G');
+    expect(getShortcutBadgeText('', resolveShortcutDisplayTitle('', 'https://www.bilibili.com') || '?')).toBe('B');
+    expect(getShortcutBadgeText('', resolveShortcutDisplayTitle('', 'https://www.example.com') || '?')).toBe('E');
+    expect(getShortcutBadgeText('', resolveShortcutDisplayTitle('', 'https://') || '?')).toBe('?');
   });
 });

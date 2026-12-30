@@ -86,7 +86,7 @@ export default async function visualGateToastOverlap(t) {
     await shortcut.locator('button[title="删除"]').click();
 
     const toaster = t.page.getByTestId('toaster');
-    const pageIndicator = t.page.getByTestId('page-indicator');
+    const pageIndicator = t.page.getByTestId('workspace-switcher');
     await toaster.waitFor({ state: 'visible' });
     await pageIndicator.waitFor({ state: 'visible' });
     await waitForVisualSettle(t.page, 200);

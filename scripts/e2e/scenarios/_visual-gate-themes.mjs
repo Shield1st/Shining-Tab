@@ -124,12 +124,12 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
 
   await assertComputedSurfaceToken(
     t.page,
-    t.page.getByTestId('page-indicator-dot-0'),
+    t.page.getByTestId('workspace-tab-0'),
     {
-      backgroundColor: expected.accent,
-      matchesRootToken: { backgroundColor: '--accent' },
+      color: expected.accent,
+      matchesRootToken: { color: '--accent' },
     },
-    { label: `${labelPrefix} - 分页指示器当前页圆点` },
+    { label: `${labelPrefix} - 分页指示器当前页标签` },
   );
 
   // 4. Edit-mode Add button

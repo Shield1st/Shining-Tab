@@ -1,9 +1,32 @@
-import type { PomodoroPhase, PomodoroSettings, PomodoroState } from '../../store/migrations';
+import {
+  MAX_POMODORO_HISTORY_DAYS,
+  type PomodoroHistoryEntry,
+  type PomodoroPhase,
+  type PomodoroSettings,
+  type PomodoroState,
+} from '../../store/migrations';
 
 export const POMODORO_ALARM_NAME = 'pomodoro-end';
+export const POMODORO_HISTORY_DAYS = MAX_POMODORO_HISTORY_DAYS;
 
 const MINUTE_MS = 60_000;
 const CYCLES_BEFORE_LONG_BREAK = 4;
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+
+export interface PomodoroHistoryDay {
+  dateKey: string;
+  weekdayLabel: string;
+  count: number;
+  minutes: number;
+  isToday: boolean;
+}
+
+export interface RecentPomodoroHistory {
+  days: PomodoroHistoryDay[];
+  totalSessions: number;
+  totalMinutes: number;
+  maxCount: number;
+}
 
 /** Local YYYY-MM-DD date key for daily completion rollover. */
 export function getLocalDateKey(nowMs: number): string {
@@ -12,6 +35,82 @@ export function getLocalDateKey(nowMs: number): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/** Returns local YYYY-MM-DD keys for the rolling N-day window ending on `nowMs`, oldest first. */
+export function getLastNDaysKeys(nowMs: number, days = POMODORO_HISTORY_DAYS): string[] {
+  const base = new Date(nowMs);
+  const year = base.getFullYear();
+  const month = base.getMonth();
+  const day = base.getDate();
+  const keys: string[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(year, month, day - offset);
+    keys.push(getLocalDateKey(date.getTime()));
+  }
+  return keys;
+}
+
+/** Retains only Pomodoro history entries within the rolling 7-day local window ending at `nowMs`. */
+export function prunePomodoroHistory(
+  history: Record<string, PomodoroHistoryEntry> | undefined,
+  nowMs: number,
+): Record<string, PomodoroHistoryEntry> {
+  if (!history) return {};
+  const allowedKeys = getLastNDaysKeys(nowMs, POMODORO_HISTORY_DAYS);
+  const next: Record<string, PomodoroHistoryEntry> = {};
+  for (const key of allowedKeys) {
+    const entry = history[key];
+    if (
+      entry &&
+      Number.isFinite(entry.count) &&
+      entry.count >= 0 &&
+      Number.isFinite(entry.minutes) &&
+      entry.minutes >= 0
+    ) {
+      next[key] = {
+        count: Math.floor(entry.count),
+        minutes: Math.floor(entry.minutes),
+      };
+    }
+  }
+  return next;
+}
+
+/** Builds the 7-day summary series (oldest to today) for UI display. */
+export function getRecentPomodoroHistory(
+  history: Record<string, PomodoroHistoryEntry> | undefined,
+  nowMs: number,
+): RecentPomodoroHistory {
+  const base = new Date(nowMs);
+  const year = base.getFullYear();
+  const month = base.getMonth();
+  const day = base.getDate();
+  const days: PomodoroHistoryDay[] = [];
+  let totalSessions = 0;
+  let totalMinutes = 0;
+  let maxCount = 0;
+
+  for (let offset = POMODORO_HISTORY_DAYS - 1; offset >= 0; offset -= 1) {
+    const date = new Date(year, month, day - offset);
+    const dateKey = getLocalDateKey(date.getTime());
+    const entry = history?.[dateKey];
+    const count = entry && Number.isFinite(entry.count) && entry.count > 0 ? Math.floor(entry.count) : 0;
+    const minutes =
+      entry && Number.isFinite(entry.minutes) && entry.minutes > 0 ? Math.floor(entry.minutes) : 0;
+    totalSessions += count;
+    totalMinutes += minutes;
+    if (count > maxCount) maxCount = count;
+    days.push({
+      dateKey,
+      weekdayLabel: WEEKDAY_LABELS[date.getDay()],
+      count,
+      minutes,
+      isToday: offset === 0,
+    });
+  }
+
+  return { days, totalSessions, totalMinutes, maxCount };
 }
 
 export function getPhaseDurationMs(phase: PomodoroPhase, settings: PomodoroSettings): number {
@@ -25,7 +124,10 @@ export function getPhaseDurationMs(phase: PomodoroPhase, settings: PomodoroSetti
   }
 }
 
-export function getRemainingMs(pomodoro: PomodoroState, nowMs: number): number {
+export function getRemainingMs(
+  pomodoro: Pick<PomodoroState, 'status' | 'endAt' | 'remainingMs'>,
+  nowMs: number,
+): number {
   if (pomodoro.status === 'running' && pomodoro.endAt !== null) {
     const live = Math.max(0, pomodoro.endAt - nowMs);
     return pomodoro.remainingMs > 0 ? Math.min(pomodoro.remainingMs, live) : live;
@@ -63,11 +165,17 @@ export function getPhaseLabel(phase: PomodoroPhase): string {
 
 function rollOverDailyCount(pomodoro: PomodoroState, nowMs: number): PomodoroState {
   const today = getLocalDateKey(nowMs);
-  if (pomodoro.completedDate === today) return pomodoro;
+  const currentHistory = pomodoro.history ?? {};
+  const prunedHistory = prunePomodoroHistory(currentHistory, nowMs);
+  const historyChanged = Object.keys(prunedHistory).length !== Object.keys(currentHistory).length;
+  if (pomodoro.completedDate === today && !historyChanged) {
+    return pomodoro;
+  }
   return {
     ...pomodoro,
-    completedToday: 0,
+    completedToday: pomodoro.completedDate === today ? pomodoro.completedToday : 0,
     completedDate: today,
+    history: prunedHistory,
   };
 }
 
@@ -140,9 +248,21 @@ export function completePomodoroPhase(
   const completedPhase = base.phase;
 
   if (completedPhase === 'focus') {
+    const today = getLocalDateKey(nowMs);
     const nextCycle = base.cycleCount + 1;
     const isLongBreak = nextCycle >= CYCLES_BEFORE_LONG_BREAK;
     const nextPhase: PomodoroPhase = isLongBreak ? 'longBreak' : 'shortBreak';
+    const prevEntry = base.history?.[today] ?? { count: 0, minutes: 0 };
+    const nextHistory = prunePomodoroHistory(
+      {
+        ...base.history,
+        [today]: {
+          count: prevEntry.count + 1,
+          minutes: prevEntry.minutes + settings.focusMinutes,
+        },
+      },
+      nowMs,
+    );
     return {
       completedPhase,
       next: {
@@ -152,8 +272,9 @@ export function completePomodoroPhase(
         remainingMs: getPhaseDurationMs(nextPhase, settings),
         endAt: null,
         completedToday: base.completedToday + 1,
-        completedDate: getLocalDateKey(nowMs),
+        completedDate: today,
         cycleCount: isLongBreak ? 0 : nextCycle,
+        history: nextHistory,
       },
     };
   }
@@ -180,7 +301,11 @@ export function reconcilePomodoro(
     return { state: next, completedPhase };
   }
 
-  if (pomodoro.completedToday === 0 && pomodoro.completedDate === '') {
+  if (
+    pomodoro.completedToday === 0 &&
+    pomodoro.completedDate === '' &&
+    Object.keys(pomodoro.history ?? {}).length === 0
+  ) {
     return { state: pomodoro, completedPhase: null };
   }
 

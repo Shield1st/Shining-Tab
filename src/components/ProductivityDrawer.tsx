@@ -1,5 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, Link2, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, Volume2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  Eraser,
+  Link2,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type PomodoroPhase } from '../store/layoutStore';
@@ -12,7 +28,11 @@ import { SettingsBlock } from './settings/ui/SettingsBlock';
 import { Switch } from './settings/ui/Switch';
 import { HintText } from './settings/ui/HintText';
 import { inputClass, smallButtonClass } from './settings/ui/styles';
-import { formatPomodoroDisplay, getPhaseLabel } from '../widgets/pomodoro/pomodoroTimer';
+import {
+  formatPomodoroDisplay,
+  getPhaseLabel,
+  getRecentPomodoroHistory,
+} from '../widgets/pomodoro/pomodoroTimer';
 import {
   AMBIENT_SOUND_OPTIONS,
   playPomodoroChime,
@@ -22,9 +42,15 @@ import { usePomodoroTicker } from '../hooks/usePomodoroTicker';
 import {
   PRODUCTIVITY_TAB_EVENT,
   PRODUCTIVITY_TAB_KEY,
+  openProductivityTab,
   type ProductivityTab,
 } from './productivityNavigation';
-import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
+import {
+  Z_INDEX,
+  isImeComposingEvent,
+  markEscapeEventHandled,
+  useOverlayEscape,
+} from '../utils/overlayGuard';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 const TABS: { id: ProductivityTab; name: string }[] = [
@@ -59,9 +85,12 @@ function TodoTabView() {
     setDailyFocus,
     toggleDailyFocusCompleted,
     addTodo,
+    updateTodoText,
+    reorderTodo,
     toggleTodo,
     removeTodo,
     clearCompletedTodos,
+    promoteTodoToFocus,
   } = useLayoutStore(
     useShallow((state) => ({
       dailyFocus: state.productivity.dailyFocus,
@@ -70,13 +99,19 @@ function TodoTabView() {
       setDailyFocus: state.setDailyFocus,
       toggleDailyFocusCompleted: state.toggleDailyFocusCompleted,
       addTodo: state.addTodo,
+      updateTodoText: state.updateTodoText,
+      reorderTodo: state.reorderTodo,
       toggleTodo: state.toggleTodo,
       removeTodo: state.removeTodo,
       clearCompletedTodos: state.clearCompletedTodos,
+      promoteTodoToFocus: state.promoteTodoToFocus,
     })),
   );
 
   const [draft, setDraft] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const cancelEditRef = useRef(false);
   const completedCount = todos.filter((item) => item.completed).length;
 
   const handleSubmit = (event: FormEvent) => {
@@ -84,6 +119,42 @@ function TodoTabView() {
     if (!draft.trim()) return;
     addTodo(draft);
     setDraft('');
+  };
+
+  const startEditing = (id: string, text: string) => {
+    cancelEditRef.current = false;
+    setEditingId(id);
+    setEditingText(text);
+  };
+
+  const cancelEditing = () => {
+    cancelEditRef.current = true;
+    setEditingId(null);
+    setEditingText('');
+  };
+
+  const commitEditing = (id: string) => {
+    if (cancelEditRef.current) {
+      cancelEditRef.current = false;
+      return;
+    }
+    const trimmed = editingText.trim();
+    if (trimmed) {
+      updateTodoText(id, trimmed);
+    }
+    setEditingId(null);
+    setEditingText('');
+  };
+
+  const handlePromoteFocus = (id: string) => {
+    promoteTodoToFocus(id);
+    toast('已设为今日专注');
+  };
+
+  const handleStartPomodoro = (id: string) => {
+    unlockPomodoroAudio();
+    promoteTodoToFocus(id, { startPomodoro: true });
+    openProductivityTab('pomodoro');
   };
 
   return (
@@ -163,48 +234,153 @@ function TodoTabView() {
         ) : (
           <SettingsCard className="gap-1.5 p-2.5">
             <ul className="flex flex-col gap-1" data-testid="todo-list">
-              {todos.map((item) => (
-                <li
-                  key={item.id}
-                  data-testid="todo-item"
-                  className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/70 dark:hover:bg-white/5"
-                >
-                  <button
-                    type="button"
-                    data-testid={`todo-toggle-${item.id}`}
-                    aria-label={item.completed ? `取消完成 ${item.text}` : `完成 ${item.text}`}
-                    aria-pressed={item.completed}
-                    onClick={() => toggleTodo(item.id)}
-                    className={clsx(
-                      'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
-                      item.completed
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                        : 'border-zinc-300 bg-white/80 text-transparent hover:border-[var(--accent)] dark:border-zinc-600 dark:bg-zinc-800',
-                    )}
+              {todos.map((item, index) => {
+                const isEditing = editingId === item.id;
+                if (isEditing) {
+                  return (
+                    <li
+                      key={item.id}
+                      data-testid="todo-item"
+                      className="flex flex-col gap-1 rounded-xl bg-white/80 px-2 py-2 dark:bg-white/10"
+                    >
+                      <input
+                        data-testid={`todo-edit-input-${item.id}`}
+                        type="text"
+                        autoFocus
+                        value={editingText}
+                        aria-label={`编辑待办 ${item.text}`}
+                        onChange={(event) => setEditingText(event.target.value)}
+                        onBlur={() => commitEditing(item.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && !isImeComposingEvent(event.nativeEvent)) {
+                            event.preventDefault();
+                            commitEditing(item.id);
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            markEscapeEventHandled(event.nativeEvent);
+                            cancelEditing();
+                          }
+                        }}
+                        className={clsx(inputClass, 'py-1.5')}
+                      />
+                      <span className="text-right text-[11px] text-zinc-400 dark:text-zinc-500">
+                        Enter 保存 · Esc 取消
+                      </span>
+                    </li>
+                  );
+                }
+
+                return (
+                  <li
+                    key={item.id}
+                    data-testid="todo-item"
+                    onKeyDown={(event) => {
+                      if (event.altKey && event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        reorderTodo(item.id, 'up');
+                      } else if (event.altKey && event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        reorderTodo(item.id, 'down');
+                      }
+                    }}
+                    className="group flex min-w-0 items-center gap-2 rounded-xl px-2 py-2 transition-colors hover:bg-white/70 focus-within:bg-white/70 dark:hover:bg-white/5 dark:focus-within:bg-white/5"
                   >
-                    <Check size={13} strokeWidth={3} />
-                  </button>
-                  <span
-                    className={clsx(
-                      'min-w-0 flex-1 break-words text-sm',
-                      item.completed
-                        ? 'text-zinc-400 line-through dark:text-zinc-500'
-                        : 'text-zinc-800 dark:text-zinc-100',
-                    )}
-                  >
-                    {item.text}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid={`todo-delete-${item.id}`}
-                    aria-label={`删除 ${item.text}`}
-                    onClick={() => removeTodo(item.id)}
-                    className="shrink-0 rounded-lg p-1 text-zinc-400 opacity-70 transition-colors hover:bg-rose-500/10 hover:text-rose-500 hover:opacity-100"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      data-testid={`todo-toggle-${item.id}`}
+                      aria-label={item.completed ? `取消完成 ${item.text}` : `完成 ${item.text}`}
+                      aria-pressed={item.completed}
+                      onClick={() => toggleTodo(item.id)}
+                      className={clsx(
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
+                        item.completed
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                          : 'border-zinc-300 bg-white/80 text-transparent hover:border-[var(--accent)] dark:border-zinc-600 dark:bg-zinc-800',
+                      )}
+                    >
+                      <Check size={13} strokeWidth={3} />
+                    </button>
+                    <span
+                      data-testid={`todo-text-${item.id}`}
+                      title={item.text}
+                      onDoubleClick={() => startEditing(item.id, item.text)}
+                      className={clsx(
+                        'min-w-0 flex-1 cursor-text truncate text-sm',
+                        item.completed
+                          ? 'text-zinc-400 line-through dark:text-zinc-500'
+                          : 'text-zinc-800 dark:text-zinc-100',
+                      )}
+                    >
+                      {item.text}
+                    </span>
+                    <div className="flex max-w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-opacity group-hover:max-w-[240px] group-hover:opacity-100 group-focus-within:max-w-[240px] group-focus-within:opacity-100">
+                      <button
+                        type="button"
+                        data-testid={`todo-promote-focus-${item.id}`}
+                        aria-label={`设为专注 ${item.text}`}
+                        title="设为专注"
+                        onClick={() => handlePromoteFocus(item.id)}
+                        className="whitespace-nowrap rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:brightness-95 dark:bg-[var(--accent)]/25 dark:text-indigo-200"
+                      >
+                        设为专注
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`todo-start-pomodoro-${item.id}`}
+                        aria-label={`开始番茄 ${item.text}`}
+                        title="开始番茄"
+                        onClick={() => handleStartPomodoro(item.id)}
+                        className="whitespace-nowrap rounded-md bg-white/80 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-white hover:text-[var(--accent)] dark:bg-white/10 dark:text-zinc-300 dark:hover:bg-white/15 dark:hover:text-white"
+                      >
+                        开始番茄
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`todo-edit-${item.id}`}
+                        aria-label={`编辑 ${item.text}`}
+                        title="编辑"
+                        onClick={() => startEditing(item.id, item.text)}
+                        className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-700 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`todo-move-up-${item.id}`}
+                        aria-label={`上移 ${item.text}`}
+                        title="上移"
+                        disabled={index === 0}
+                        onClick={() => reorderTodo(item.id, 'up')}
+                        className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`todo-move-down-${item.id}`}
+                        aria-label={`下移 ${item.text}`}
+                        title="下移"
+                        disabled={index === todos.length - 1}
+                        onClick={() => reorderTodo(item.id, 'down')}
+                        className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`todo-delete-${item.id}`}
+                        aria-label={`删除 ${item.text}`}
+                        title="删除"
+                        onClick={() => removeTodo(item.id)}
+                        className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </SettingsCard>
         )}
@@ -235,13 +411,73 @@ function NotesTabView() {
   const notes = useLayoutStore((state) => state.productivity.notes);
   const setNotes = useLayoutStore((state) => state.setNotes);
 
+  const handleCopyNotes = async () => {
+    if (notes.length === 0) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(notes);
+      } else {
+        const temp = document.createElement('textarea');
+        temp.value = notes;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+      }
+      toast('已复制便签内容');
+    } catch {
+      toast('复制失败，请手动复制', { tone: 'error' });
+    }
+  };
+
+  const handleClearNotes = () => {
+    if (notes.length === 0) return;
+    const snapshot = notes;
+    setNotes('');
+    toast('已清空便签', {
+      actionLabel: '撤销',
+      onAction: () => setNotes(snapshot),
+    });
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <SettingsSection title="快速便签" testId="productivity-section-notes">
         <SettingsBlock
           hint="本地自动保存，随时记录想法与草稿"
           footer={
-            <div className="mt-2 flex items-center justify-end">
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="notes-copy-btn"
+                  disabled={notes.length === 0}
+                  onClick={() => void handleCopyNotes()}
+                  className={clsx(
+                    smallButtonClass,
+                    'disabled:cursor-not-allowed disabled:opacity-40',
+                  )}
+                >
+                  <Copy size={13} />
+                  <span>复制便签</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="notes-clear-btn"
+                  disabled={notes.length === 0}
+                  onClick={handleClearNotes}
+                  className={clsx(
+                    smallButtonClass,
+                    'hover:text-rose-600 dark:hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40',
+                  )}
+                >
+                  <Eraser size={13} />
+                  <span>清空</span>
+                </button>
+              </div>
               <span
                 data-testid="notes-char-count"
                 className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500"
@@ -295,6 +531,22 @@ function PomodoroTabView() {
   const remainingMs = usePomodoroTicker();
   const displayTime = formatPomodoroDisplay(remainingMs, settings.calmMode);
   const phaseName = getPhaseLabel(pomodoro.phase);
+  const [historyNowMs, setHistoryNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const syncDate = () => setHistoryNowMs(Date.now());
+    const interval = window.setInterval(syncDate, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncDate();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  const recentHistory = getRecentPomodoroHistory(pomodoro.history, historyNowMs);
   const trimmedDailyFocus = dailyFocus.trim();
   const canSyncDailyFocus =
     trimmedDailyFocus.length > 0 && pomodoro.focusLabel.trim() !== trimmedDailyFocus;
@@ -436,6 +688,62 @@ function PomodoroTabView() {
           }
         />
         <HintText>开启后仅显示剩余分钟数（如 25m），减少倒计时压迫感。</HintText>
+        <SettingsCard testId="pomodoro-history-card" className="gap-2.5 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">近 7 天专注</span>
+            <span
+              data-testid="pomodoro-history-summary"
+              className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400"
+            >
+              {recentHistory.totalSessions} 次 · {recentHistory.totalMinutes} 分钟
+            </span>
+          </div>
+          <div
+            data-testid="pomodoro-history-bars"
+            className="grid h-14 grid-cols-7 items-end gap-2 pt-1"
+          >
+            {recentHistory.days.map((day) => {
+              const barHeightPx =
+                day.count === 0
+                  ? 6
+                  : Math.max(10, Math.round((day.count / Math.max(1, recentHistory.maxCount)) * 32));
+              const tooltip = `${day.dateKey}（${day.weekdayLabel}）：${day.count} 次 · ${day.minutes} 分钟`;
+              return (
+                <div
+                  key={day.dateKey}
+                  data-testid={`pomodoro-history-day-${day.dateKey}`}
+                  data-count={day.count}
+                  data-minutes={day.minutes}
+                  title={tooltip}
+                  aria-label={tooltip}
+                  className="flex h-full flex-col items-center justify-end gap-1"
+                >
+                  <div
+                    style={{ height: `${barHeightPx}px` }}
+                    className={clsx(
+                      'w-2.5 rounded-full transition-all',
+                      day.count === 0
+                        ? 'bg-zinc-300/70 dark:bg-zinc-700/80'
+                        : day.isToday
+                          ? 'bg-[var(--accent)]'
+                          : 'bg-[var(--accent)]/55',
+                    )}
+                  />
+                  <span
+                    className={clsx(
+                      'text-[11px] leading-none',
+                      day.isToday
+                        ? 'font-medium text-zinc-800 dark:text-zinc-100'
+                        : 'text-zinc-500 dark:text-zinc-400',
+                    )}
+                  >
+                    {day.weekdayLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </SettingsCard>
       </SettingsSection>
 
       <SettingsSection title="专注音效" testId="productivity-section-pomodoro-audio">

@@ -439,4 +439,26 @@ describe('localSearch', () => {
     });
     expect(commands.find((cmd) => cmd.commandId === 'switch-page:3')?.title).toBe('切换到第 4 页');
   });
+
+  it('exposes open-shortcut-help command and matches Chinese and English help queries', () => {
+    const commands = getWorkspaceCommands({
+      isEditMode: false,
+      wallpaperSource: 'bing',
+    });
+    const shortcutHelp = commands.find((cmd) => cmd.commandId === 'open-shortcut-help');
+    expect(shortcutHelp).toMatchObject({
+      id: 'command:open-shortcut-help',
+      commandId: 'open-shortcut-help',
+      title: '查看快捷键指南',
+    });
+
+    for (const query of ['快捷键', '帮助', 'shortcuts', '?']) {
+      const matched = searchLocalItems(query, {
+        pages: samplePages,
+        isEditMode: false,
+        wallpaperSource: 'bing',
+      });
+      expect(matched.commands.map((cmd) => cmd.commandId)).toContain('open-shortcut-help');
+    }
+  });
 });

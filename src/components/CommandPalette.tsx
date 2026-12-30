@@ -20,6 +20,7 @@ import {
   Globe,
   Heart,
   Image,
+  Keyboard,
   Layers,
   LayoutGrid,
   Lock,
@@ -171,6 +172,8 @@ function CommandGlyph({
       return <Edit2 size={16} />;
     case 'add-shortcut':
       return <Plus size={16} />;
+    case 'open-shortcut-help':
+      return <Keyboard size={16} />;
     case 'open-settings-wallpaper':
       return <Image size={16} />;
     case 'open-settings-appearance':
@@ -207,6 +210,7 @@ export function CommandPalette() {
     pomodoroPhase,
     general,
     setCommandPaletteOpen,
+    setShortcutHelpOpen,
     setCurrentPage,
     addPage,
     setOpenFolderId,
@@ -236,6 +240,7 @@ export function CommandPalette() {
       pomodoroPhase: state.productivity.pomodoro.phase,
       general: state.general,
       setCommandPaletteOpen: state.setCommandPaletteOpen,
+      setShortcutHelpOpen: state.setShortcutHelpOpen,
       setCurrentPage: state.setCurrentPage,
       addPage: state.addPage,
       setOpenFolderId: state.setOpenFolderId,
@@ -550,6 +555,9 @@ export function CommandPalette() {
                 toggleAddShortcut();
               }
               return;
+            case 'open-shortcut-help':
+              setShortcutHelpOpen(true);
+              return;
             case 'wallpaper-next':
               void useWallpaperRuntime.getState().next();
               return;
@@ -572,6 +580,7 @@ export function CommandPalette() {
     },
     [
       setCommandPaletteOpen,
+      setShortcutHelpOpen,
       addTodo,
       setDailyFocus,
       openUrl,
@@ -899,7 +908,24 @@ export function CommandPalette() {
             <span>Enter 打开</span>
             <span>⌘/Ctrl+Enter 新标签页</span>
           </div>
-          <span>Esc 关闭</span>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="palette-shortcut-help-trigger"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setCommandPaletteOpen(false);
+                setShortcutHelpOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-500 transition-colors hover:bg-black/[0.06] hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+            >
+              <kbd className="rounded border border-black/10 bg-black/[0.04] px-1 py-px font-mono text-[10px] font-medium dark:border-white/15 dark:bg-white/10">
+                ?
+              </kbd>
+              <span>快捷键指南</span>
+            </button>
+            <span>Esc 关闭</span>
+          </div>
         </div>
       </div>
     </div>

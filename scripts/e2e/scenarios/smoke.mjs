@@ -1,13 +1,13 @@
 export default async function smoke(t) {
   await t.reload();
-  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
+  await t.page.waitForSelector('[data-testid="settings-trigger"]', { state: 'visible' });
   await t.page.waitForTimeout(500);
 
   const screenshot = await t.shot('home');
   t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
   t.log('home screenshot:', screenshot);
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const tabs = await t.page.getByRole('tab').allTextContents();
   t.assert(

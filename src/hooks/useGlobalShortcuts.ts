@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useLayoutStore } from '../store/layoutStore';
 import {
   dismissTopOverlay,
+  getActiveOverlayLayers,
   hasBlockingOverlay,
   isEditableTarget,
   isEscapeEventHandled,
@@ -86,7 +87,8 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         if (
           state.isAddShortcutOpen ||
           state.isDeletePageDialogOpen ||
-          state.isCommandPaletteOpen
+          state.isCommandPaletteOpen ||
+          state.isShortcutHelpOpen
         ) {
           return;
         }
@@ -192,6 +194,31 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         if (!input) return;
         event.preventDefault();
         input.focus();
+        return;
+      }
+
+      // 8. `?`: toggle ShortcutHelpModal outside editable targets and other blocking overlays.
+      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (isEditableTarget(event.target)) {
+          return;
+        }
+
+        if (state.isShortcutHelpOpen) {
+          const activeLayers = getActiveOverlayLayers();
+          if (activeLayers.length === 0 || activeLayers[0] === 'shortcut-help-modal') {
+            event.preventDefault();
+            state.setShortcutHelpOpen(false);
+          }
+          return;
+        }
+
+        if (hasBlockingOverlay()) {
+          return;
+        }
+
+        event.preventDefault();
+        onCloseAddMenuRef.current?.();
+        state.setShortcutHelpOpen(true);
       }
     };
 

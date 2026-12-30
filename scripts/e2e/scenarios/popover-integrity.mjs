@@ -118,8 +118,8 @@ export default async function popoverIntegrity(t) {
   await engineMenu.waitFor({ state: 'hidden' });
 
   // --- Check 2: widget-appearance-menu on earlier-DOM Clock next to later-DOM Calendar ---
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   await t.page.waitForTimeout(250);
 
   const clockWidget = t.page.locator('[data-widget-id="clock-1"]');
@@ -202,7 +202,7 @@ export default async function popoverIntegrity(t) {
   // Escape closes AddWidgetMenu without exiting Edit Mode
   await t.page.keyboard.press('Escape');
   await addMenu.waitFor({ state: 'hidden' });
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   // --- Check 4: Toaster vs PageIndicator zero overlap at 1280x800 and 1440x900 ---
   for (const vp of [

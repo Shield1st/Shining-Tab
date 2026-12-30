@@ -1,11 +1,10 @@
 import { X, Pin, LayoutTemplate, Edit2 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
-import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
 import { forwardRef, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { AnchoredPopover } from './AnchoredPopover';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 
 interface WidgetContainerProps {
   id: string;
@@ -44,6 +43,10 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
     const isAppearanceMenuOpen = isEditMode && appearanceOpen;
     const variants = type ? WIDGET_VARIANTS[type as keyof typeof WIDGET_VARIANTS] : undefined;
     const compact = type === 'shortcut' || type === 'folder';
+    const { shouldRender: showEditActions, isVisible: editActionsVisible } = useAnimatedPresence(
+      isEditMode,
+      160,
+    );
 
     const handlePointerDown = () => {
       if (isEditMode) return;
@@ -103,151 +106,141 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
           onTouchEnd?.(e);
         }}
         onTouchCancel={handlePointerUp}
-        className={twMerge(
-          clsx(
-            'group relative rounded-[var(--widget-radius)] transition-[transform,background-color,border-color,box-shadow,opacity,filter] duration-300 ease-out',
-            'h-full w-full',
-            'overflow-visible', // Changed to visible so buttons can be outside
-            transparent
-              ? 'bg-transparent border-none shadow-none ring-0 backdrop-blur-none'
-              : 'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] shadow-xl ring-1 ring-black/5 dark:ring-white/5',
-            !isEditMode &&
-              !transparent &&
-              'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
-            isEditMode && 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-20',
-            className
-          )
+        className={clsx(
+          'group relative rounded-[var(--widget-radius)] transition-[transform,background-color,border-color,box-shadow,opacity,filter] duration-300 ease-out',
+          'h-full w-full',
+          'overflow-visible', // Changed to visible so buttons can be outside
+          transparent
+            ? 'bg-transparent border-none shadow-none backdrop-blur-none'
+            : 'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] shadow-xl',
+          isEditMode
+            ? 'ring-2 ring-[var(--accent)] cursor-grab active:cursor-grabbing z-20'
+            : transparent
+              ? 'ring-0'
+              : 'ring-1 ring-black/5 dark:ring-white/5',
+          !isEditMode &&
+            !transparent &&
+            'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',
+          className,
         )}
         {...props}
       >
         {/* Action Buttons - positioned OUTSIDE the widget (top-right corner, offset) */}
-        <AnimatePresence>
-          {isEditMode && (
-            <motion.div
-              key="widget-top-actions"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0, opacity: 0 }}
-              // Shortcuts and folders are only one cell wide, so a right-aligned cluster would put the pin over the top of the icon; split them: pin on the left, delete on the right.
-              className={clsx(
-                'absolute -top-2 z-[60] flex items-center',
-                compact ? 'pointer-events-none -inset-x-2 justify-between' : '-right-2 gap-1',
-              )}
-            >
-              {/* Appearance Button (DESIGN §13.7): same list as the context menu */}
-              {variants && (
-                <div className="relative">
-                  <motion.button
-                    ref={appearanceButtonRef}
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      setAppearanceOpen((open) => !open);
-                    }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    className="no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
-                    title="更改外观"
-                    data-testid="widget-appearance"
-                  >
-                    <LayoutTemplate size={10} strokeWidth={2.5} />
-                  </motion.button>
-                  <AnchoredPopover
-                    open={isAppearanceMenuOpen}
-                    anchorRef={appearanceButtonRef}
-                    onClose={() => setAppearanceOpen(false)}
-                    layer="widget-appearance-popover"
-                    placement="bottom-end"
-                    offset={6}
-                    testId="widget-appearance-menu"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    className="no-drag w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
-                  >
-                    {variants.map((variant) => (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAppearanceOpen(false);
-                          changeVariant(id, variant.id, variant.w, variant.h);
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+        {showEditActions && (
+          <div
+            // Shortcuts and folders are only one cell wide, so a right-aligned cluster would put the pin over the top of the icon; split them: pin on the left, delete on the right.
+            className={clsx(
+              'absolute -top-2 z-[60] flex items-center transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none',
+              compact ? 'pointer-events-none -inset-x-2 justify-between' : '-right-2 gap-1',
+              editActionsVisible ? 'scale-100 opacity-100' : 'pointer-events-none scale-0 opacity-0',
+            )}
+          >
+            {/* Appearance Button (DESIGN §13.7): same list as the context menu */}
+            {variants && (
+              <div className="relative">
+                <button
+                  ref={appearanceButtonRef}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setAppearanceOpen((open) => !open);
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  className="no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-[transform,background-color,color] duration-150 ease-out hover:scale-110 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 border-2 border-white dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
+                  title="更改外观"
+                  data-testid="widget-appearance"
+                >
+                  <LayoutTemplate size={10} strokeWidth={2.5} />
+                </button>
+                <AnchoredPopover
+                  open={isAppearanceMenuOpen}
+                  anchorRef={appearanceButtonRef}
+                  onClose={() => setAppearanceOpen(false)}
+                  layer="widget-appearance-popover"
+                  placement="bottom-end"
+                  offset={6}
+                  testId="widget-appearance-menu"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  className="no-drag w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
+                >
+                  {variants.map((variant) => (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAppearanceOpen(false);
+                        changeVariant(id, variant.id, variant.w, variant.h);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+                    >
+                      <span
+                        className={
+                          currentVariant === variant.id
+                            ? 'opacity-100'
+                            : 'opacity-0'
+                        }
                       >
-                        <span
-                          className={
-                            currentVariant === variant.id
-                              ? 'opacity-100'
-                              : 'opacity-0'
-                          }
-                        >
-                          •
-                        </span>
-                        <span>{variant.name}</span>
-                      </button>
-                    ))}
-                  </AnchoredPopover>
-                </div>
-              )}
+                        •
+                      </span>
+                      <span>{variant.name}</span>
+                    </button>
+                  ))}
+                </AnchoredPopover>
+              </div>
+            )}
 
-              {/* Pin Button */}
-              <motion.button
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                onClick={handleTogglePin}
-                onMouseDown={(e) => e.stopPropagation()}
-                className={clsx(
-                  "no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-colors border-2 border-white dark:border-zinc-800",
-                  pinned
-                    ? "bg-[var(--accent)] text-white hover:brightness-95"
-                    : "bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
-                )}
-                title={pinned ? "取消固定" : "固定到所有页面"}
-              >
-                <Pin size={10} strokeWidth={2.5} className={pinned ? "fill-current" : ""} />
-              </motion.button>
-
-              {/* Delete Button */}
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
-                  removeItem(id);
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                className="no-drag pointer-events-auto p-1.5 bg-red-500 text-white rounded-full shadow-lg cursor-pointer hover:bg-red-600 flex items-center justify-center border-2 border-white dark:border-zinc-800"
-                title="删除"
-                aria-label="删除"
-              >
-                <X size={10} strokeWidth={3} />
-              </motion.button>
-            </motion.div>
-          )}
-          {isEditMode && type === 'shortcut' && (
-            <motion.button
-              key="widget-shortcut-edit"
+            {/* Pin Button */}
+            <button
               type="button"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0, opacity: 0 }}
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
-              onClick={handleEditShortcut}
+              onClick={handleTogglePin}
               onMouseDown={(e) => e.stopPropagation()}
-              className="no-drag pointer-events-auto absolute -bottom-2 -right-2 z-[60] flex cursor-pointer items-center justify-center rounded-full border-2 border-white bg-zinc-100 p-1.5 text-zinc-600 shadow-lg transition-colors hover:bg-[var(--accent)] hover:text-white dark:border-zinc-800 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white"
-              title="编辑快捷方式"
-              aria-label="编辑快捷方式"
-              data-testid="widget-edit"
+              className={clsx(
+                "no-drag pointer-events-auto p-1.5 rounded-full shadow-lg cursor-pointer flex items-center justify-center transition-[transform,background-color,color,filter] duration-150 ease-out hover:scale-110 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 border-2 border-white dark:border-zinc-800",
+                pinned
+                  ? "bg-[var(--accent)] text-white hover:brightness-95"
+                  : "bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-600"
+              )}
+              title={pinned ? "取消固定" : "固定到所有页面"}
             >
-              <Edit2 size={10} strokeWidth={2.5} />
-            </motion.button>
-          )}
-        </AnimatePresence>
+              <Pin size={10} strokeWidth={2.5} className={pinned ? "fill-current" : ""} />
+            </button>
+
+            {/* Delete Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                removeItem(id);
+              }}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="no-drag pointer-events-auto p-1.5 bg-red-500 text-white rounded-full shadow-lg cursor-pointer transition-[transform,background-color] duration-150 ease-out hover:scale-110 hover:bg-red-600 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 flex items-center justify-center border-2 border-white dark:border-zinc-800"
+              title="删除"
+              aria-label="删除"
+            >
+              <X size={10} strokeWidth={3} />
+            </button>
+          </div>
+        )}
+        {showEditActions && type === 'shortcut' && (
+          <button
+            type="button"
+            onClick={handleEditShortcut}
+            onMouseDown={(e) => e.stopPropagation()}
+            className={clsx(
+              "no-drag absolute -bottom-2 -right-2 z-[60] flex cursor-pointer items-center justify-center rounded-full border-2 border-white bg-zinc-100 p-1.5 text-zinc-600 shadow-lg transition-[transform,opacity,background-color,color] duration-150 ease-out hover:scale-110 hover:bg-[var(--accent)] hover:text-white active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 dark:border-zinc-800 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white",
+              editActionsVisible ? 'pointer-events-auto scale-100 opacity-100' : 'pointer-events-none scale-0 opacity-0',
+            )}
+            title="编辑快捷方式"
+            aria-label="编辑快捷方式"
+            data-testid="widget-edit"
+          >
+            <Edit2 size={10} strokeWidth={2.5} />
+          </button>
+        )}
 
         {/* Content */}
         <div className={clsx("w-full h-full relative", contentClassName)}>

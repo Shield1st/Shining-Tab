@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { Z_INDEX } from '../utils/overlayGuard';
 import {
   getWorkspaceTabAriaLabel,
@@ -49,6 +49,10 @@ export function PageIndicator() {
   const [isTemplatePopoverOpen, setIsTemplatePopoverOpen] = useState(false);
   const switcherNavRef = useRef<HTMLElement>(null);
   const addPageButtonRef = useRef<HTMLButtonElement>(null);
+  const { shouldRender: showEditControls, isVisible: editControlsVisible } = useAnimatedPresence(
+    isEditMode,
+    180,
+  );
 
   const canAddPage = totalPages < MAX_PAGES;
   const canRemovePage = totalPages > 1 && currentPage !== 0;
@@ -135,13 +139,14 @@ export function PageIndicator() {
           />
         )}
 
-        <motion.nav
+        <nav
           ref={switcherNavRef}
           data-testid="page-indicator"
           aria-label="工作区切换"
-          initial={{ y: position === 'top' ? -12 : 16, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2 py-1.5 shadow-lg backdrop-blur-[length:var(--glass-blur)]"
+          className={clsx(
+            position === 'top' ? 'page-indicator-enter-top' : 'page-indicator-enter-bottom',
+            'flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2 py-1.5 shadow-lg backdrop-blur-[length:var(--glass-blur)]',
+          )}
         >
           <div
             data-testid="workspace-tab-strip"
@@ -187,14 +192,17 @@ export function PageIndicator() {
           </div>
 
           {/* Edit Mode: Rename + Add/Remove Page Buttons */}
-          <AnimatePresence>
-            {isEditMode && (
-              <motion.div
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 'auto', opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                className="ml-1 flex shrink-0 items-center gap-1 overflow-hidden border-l border-zinc-300/50 pl-2 dark:border-white/20"
-              >
+          {showEditControls && (
+            <div
+              className={clsx(
+                'grid shrink-0 transition-[grid-template-columns,opacity,margin] duration-200 ease-out motion-reduce:transition-none',
+                editControlsVisible
+                  ? 'ml-1 grid-cols-[1fr] opacity-100'
+                  : 'pointer-events-none ml-0 grid-cols-[0fr] opacity-0',
+              )}
+            >
+              <div className="min-w-0 overflow-hidden">
+                <div className="flex shrink-0 items-center gap-1 border-l border-zinc-300/50 pl-2 dark:border-white/20">
                 {totalPages > 1 && (
                   <>
                     <button
@@ -297,10 +305,11 @@ export function PageIndicator() {
                 >
                   <Plus size={15} />
                 </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.nav>
+                </div>
+              </div>
+            </div>
+          )}
+        </nav>
 
         {/* Subtle Page Counter - only show if more than 1 page */}
         {totalPages > 1 && (

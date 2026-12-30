@@ -1,10 +1,11 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import clsx from 'clsx';
 import { useLayoutStore } from '../store/layoutStore';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { getPageDisplayName } from '../utils/workspacePages';
 import { WorkspaceIcon } from './WorkspaceIcon';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 
 export function DeletePageDialog() {
     const {
@@ -31,37 +32,40 @@ export function DeletePageDialog() {
 
     const pageName = getPageDisplayName(currentPage, pageMeta);
     const pageIcon = pageMeta[currentPage]?.icon;
+    const { shouldRender, isVisible } = useAnimatedPresence(isDeletePageDialogOpen, 180);
 
     const handleConfirm = () => {
         removePage(currentPage);
     };
 
-    return (
-        <AnimatePresence>
-            {isDeletePageDialogOpen && (
-                <>
-                    {/* Backdrop */}
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={toggleDeletePageDialog}
-                        style={{ zIndex: Z_INDEX.dialog }}
-                        className="fixed inset-0 bg-black/50 backdrop-blur-sm"
-                    />
+    if (!shouldRender) {
+        return null;
+    }
 
-                    {/* Dialog */}
-                    <motion.div
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label="删除页面"
-                        data-overlay-surface
-                        initial={{ scale: 0.9, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0.9, opacity: 0 }}
-                        style={{ zIndex: Z_INDEX.dialog + 1 }}
-                        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm"
-                    >
+    return (
+        <>
+            {/* Backdrop */}
+            <div
+                onClick={toggleDeletePageDialog}
+                style={{ zIndex: Z_INDEX.dialog }}
+                className={clsx(
+                    'fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-200 ease-out motion-reduce:transition-none',
+                    isVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
+                )}
+            />
+
+            {/* Dialog */}
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="删除页面"
+                data-overlay-surface
+                style={{ zIndex: Z_INDEX.dialog + 1 }}
+                className={clsx(
+                    'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none',
+                    isVisible ? 'scale-100 opacity-100' : 'pointer-events-none scale-90 opacity-0',
+                )}
+            >
                         <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
                             {/* Header */}
                             <div className="flex items-center gap-3 px-5 py-4 border-b border-zinc-100 dark:border-zinc-800">
@@ -117,9 +121,7 @@ export function DeletePageDialog() {
                                 </button>
                             </div>
                         </div>
-                    </motion.div>
-                </>
-            )}
-        </AnimatePresence>
+                    </div>
+        </>
     );
 }

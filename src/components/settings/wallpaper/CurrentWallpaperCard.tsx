@@ -1,5 +1,5 @@
 import { thumbFrameClass } from '../ui/styles';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronRight, Heart, Lock, LockOpen, MoreHorizontal } from 'lucide-react';
 import { useLayoutStore } from '../../../store/layoutStore';
 import { useWallpaperRuntime } from '../../../wallpaper/runtime';
@@ -7,7 +7,8 @@ import { getColorPreset } from '../../../wallpaper/colorPresets';
 import { cardSubtitle, dislikeLabel, mainInfo } from '../../../wallpaper/presentation';
 import { SettingsSection } from '../ui/SettingsSection';
 import { WallpaperThumb } from '../WallpaperThumb';
-import { markEscapeEventHandled } from '../../../utils/overlayGuard';
+import { useDismissibleLayer } from '../../../hooks/useDismissibleLayer';
+import { FLOATING_GLASS_SURFACE_CLASS } from '../../ui/GlassModal';
 
 const buttonClass =
   'flex items-center gap-1.5 rounded-[10px] bg-white/70 px-3 py-2 text-xs text-zinc-700 hover:bg-white disabled:cursor-default disabled:opacity-40 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15';
@@ -27,27 +28,18 @@ export function CurrentWallpaperCard() {
   const menuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onMouseDown = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        markEscapeEventHandled(event);
-        setMenuOpen(false);
-        moreButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [menuOpen]);
+  useDismissibleLayer({
+    open: menuOpen,
+    layer: 'current-wallpaper-menu',
+    containerRef: menuRef,
+    triggerRef: moreButtonRef,
+    onDismiss: () => setMenuOpen(false),
+    onEscape: () => {
+      setMenuOpen(false);
+      moreButtonRef.current?.focus();
+      return true;
+    },
+  });
 
   if (wallpaper.source === 'color') {
     const custom = wallpaper.customColor.trim();
@@ -136,7 +128,7 @@ export function CurrentWallpaperCard() {
                 <div
                   role="menu"
                   aria-label="当前壁纸更多操作"
-                  className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl border border-black/5 bg-white/95 p-1 text-sm text-zinc-700 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95 dark:text-zinc-200"
+                  className={`absolute right-0 top-full z-10 mt-1 w-44 rounded-[14px] p-1 text-sm text-zinc-700 dark:text-zinc-200 ${FLOATING_GLASS_SURFACE_CLASS}`}
                 >
                   <button
                     type="button"

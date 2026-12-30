@@ -9,7 +9,8 @@ import { AppearanceTab } from './settings/AppearanceTab';
 import { WidgetsTab } from './settings/WidgetsTab';
 import { SearchTab } from './settings/SearchTab';
 import { DataTab } from './settings/DataTab';
-import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX } from '../utils/overlayGuard';
+import { useDismissibleLayer } from '../hooks/useDismissibleLayer';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 const TABS: { id: SettingsTab; name: string }[] = [
@@ -50,10 +51,15 @@ export function SettingsPanel() {
     return () => window.removeEventListener(SETTINGS_TAB_EVENT, onTab);
   }, []);
 
-  useOverlayEscape('settings-panel', isSettingsOpen, () => {
-    if (useLayoutStore.getState().isSettingsOpen) {
-      toggleSettings();
-    }
+  useDismissibleLayer({
+    open: isSettingsOpen,
+    layer: 'settings-panel',
+    onDismiss: () => {
+      if (useLayoutStore.getState().isSettingsOpen) {
+        toggleSettings();
+      }
+    },
+    dismissOnOutsideClick: false,
   });
 
   const selectTab = (next: SettingsTab) => {

@@ -13,8 +13,9 @@ import { useShallow } from 'zustand/react/shallow'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
-import { Z_INDEX, markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
+import { Z_INDEX, markEscapeEventHandled } from '../utils/overlayGuard'
 import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
+import { useDismissibleLayer } from '../hooks/useDismissibleLayer'
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 
 function getOriginMotion(originElement: HTMLElement | null) {
@@ -420,8 +421,13 @@ export function ShortcutFolderPanel() {
     }
   }, [folderItem, openFolderId, setOpenFolderId])
 
-  useOverlayEscape('shortcut-folder-panel', Boolean(openFolderId), () => {
-    setOpenFolderId(null)
+  useDismissibleLayer({
+    open: Boolean(openFolderId),
+    layer: 'shortcut-folder-panel',
+    onDismiss: () => {
+      setOpenFolderId(null)
+    },
+    dismissOnOutsideClick: false,
   })
 
   useDialogFocusTrap(panelRef, Boolean(folderItem), {

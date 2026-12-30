@@ -127,6 +127,7 @@ export type WidgetType =
   | 'search'
   | 'weather'
   | 'calendar'
+  | 'time-progress'
   | 'todo'
   | 'note'
   | 'pomodoro'
@@ -395,6 +396,8 @@ function getItemLabel(item: LayoutItem): string {
       return '天气';
     case 'calendar':
       return '日历';
+    case 'time-progress':
+      return '时间进度';
     case 'todo':
       return '待办清单';
     case 'note':

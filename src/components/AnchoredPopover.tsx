@@ -176,6 +176,7 @@ export function AnchoredPopover({
         top: position?.top ?? -9999,
         left: position?.left ?? -9999,
         visibility: position ? 'visible' : 'hidden',
+        transitionProperty: 'none',
         zIndex: resolvedZIndex,
         ...style,
       }}

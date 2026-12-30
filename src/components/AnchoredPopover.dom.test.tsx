@@ -178,6 +178,7 @@ describe('AnchoredPopover', () => {
     expect(popover.parentElement).toBe(document.body);
     expect(transformedParent.contains(popover)).toBe(false);
     expect(popover.style.position).toBe('fixed');
+    expect(popover.style.transitionProperty).toBe('none');
     expect(popover.style.zIndex).toBe(String(OVERLAY_Z_INDEX['widget-appearance-popover']));
 
     // Mock popover dimensions and trigger resize -> repositions accurately

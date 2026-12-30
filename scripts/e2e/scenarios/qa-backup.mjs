@@ -25,7 +25,7 @@ const state = {
 };
 
 const openData = async (t) => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
 };
@@ -43,7 +43,7 @@ export default async function qaBackup(t) {
   await t.clearAll();
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state, version: 5 }) });
   await t.reload();
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('local-file-input').setInputFiles(FILES);
   await t.page.waitForFunction(() => document.querySelectorAll('[data-testid="local-tile"]').length === 2, undefined, { timeout: 40_000 });
@@ -118,14 +118,14 @@ export default async function qaBackup(t) {
   const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
   await t.page.waitForTimeout(800);
 
   const restoredState = await t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]).state, LAYOUT_KEY);
   t.log('RESTORED SOURCE', restoredState.wallpaper.source);
   t.assert(restoredState.wallpaper.source === 'local', '导入后来源应为 local');
 
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-local').click();
@@ -203,9 +203,9 @@ export default async function qaBackup(t) {
   const v1Load = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await v1Load;
-  await t.page.waitForSelector('button[title="Settings"]');
+  await t.page.waitForSelector('button[title="设置"]');
   await t.page.waitForTimeout(800);
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-local').click();

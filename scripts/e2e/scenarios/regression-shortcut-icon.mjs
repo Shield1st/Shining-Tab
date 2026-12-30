@@ -6,7 +6,7 @@ export default async function regressionShortcutIcon(t) {
 
   await t.clearAll();
   await t.reload();
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   await t.page.mouse.click(300, 700, { button: 'right' });
   await t.page.getByTestId('context-menu').getByText('添加网页快捷方式', { exact: true }).click();

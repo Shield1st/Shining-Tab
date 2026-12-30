@@ -1,4 +1,5 @@
 import {
+  formatClockAriaLabel,
   formatDate,
   formatTime,
   lunarText,
@@ -21,6 +22,8 @@ export function WideClock({ now, settings }: WideClockProps) {
   return (
     <div
       data-testid="clock-wide"
+      role="img"
+      aria-label={formatClockAriaLabel(now, settings)}
       className="flex h-full w-full select-none flex-col"
       style={{
         containerType: 'size',

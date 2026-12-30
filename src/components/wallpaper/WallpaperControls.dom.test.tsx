@@ -148,17 +148,18 @@ describe('WallpaperControls', () => {
     expect(refillSource).not.toHaveBeenCalled();
   });
 
-  it('dims to low idle opacity in Zen mode and reveals on hover, focus-within, or open menu', () => {
+  it('hides at opacity-0 when idle in Zen mode and reveals on hover, focus-within, or open menu', () => {
     useLayoutStore.setState({ isZenMode: true });
     render(<WallpaperControls />);
 
     const bar = screen.getByTestId('wallpaper-controls');
-    expect(bar.className).toContain('opacity-15');
+    expect(bar.className).toContain('opacity-0');
+    expect(bar.className).not.toContain('opacity-15');
     expect(bar.className).toContain('hover:opacity-100');
     expect(bar.className).toContain('focus-within:opacity-100');
 
     fireEvent.click(screen.getByTitle('更多'));
     expect(bar.className).toContain('opacity-100');
-    expect(bar.className).not.toContain('opacity-15');
+    expect(bar.className).not.toContain('opacity-0');
   });
 });

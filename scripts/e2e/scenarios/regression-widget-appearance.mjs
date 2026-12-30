@@ -79,7 +79,7 @@ const waitVariant = async (t, id, expected) => {
 };
 
 const enterEditMode = async (t) => {
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(400);
 };
 
@@ -87,7 +87,7 @@ const openAppearance = async (t, widgetId) => {
   const button = t.page.locator(`[data-widget-id="${widgetId}"] [data-testid="widget-appearance"]`);
   await button.waitFor({ state: 'visible', timeout: 10_000 });
   await button.click();
-  const menu = t.page.locator(`[data-widget-id="${widgetId}"] [data-testid="widget-appearance-menu"]`);
+  const menu = t.page.getByTestId('widget-appearance-menu');
   await menu.waitFor({ state: 'visible', timeout: 10_000 });
   return menu;
 };

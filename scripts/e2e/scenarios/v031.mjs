@@ -86,17 +86,17 @@ const waitStored = async (t, predicate, label) => {
 };
 
 const enterEditMode = async (t) => {
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(400);
 };
 
 const openSearchAppearance = async (t) => {
   await t.page.locator('[data-widget-id="search"] [data-testid="widget-appearance"]').click();
-  await t.page.locator('[data-widget-id="search"] [data-testid="widget-appearance-menu"]').waitFor({ state: 'visible' });
+  await t.page.getByTestId('widget-appearance-menu').waitFor({ state: 'visible' });
 };
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };
@@ -228,7 +228,7 @@ export default async function v031(t) {
   await seed(t, makeState({ pages: [searchPage] }));
   await enterEditMode(t);
   await openSearchAppearance(t);
-  await t.page.locator('[data-widget-id="search"] [data-testid="widget-appearance-menu"]').getByText('长 (10×1)', { exact: true }).click();
+  await t.page.getByTestId('widget-appearance-menu').getByText('长 (10×1)', { exact: true }).click();
   await waitStored(t, (stored) => stored.state.pages[0][0]?.data?.variant === 'long', '搜索 variant=long');
   await t.page.waitForTimeout(400);
   const longWidth = await t.page.locator('[data-widget-id="search"]').evaluate((el) => el.getBoundingClientRect().width);
@@ -258,7 +258,7 @@ export default async function v031(t) {
   await seed(t, makeState({ pages: [fullPage] }));
   await enterEditMode(t);
   await openSearchAppearance(t);
-  await t.page.locator('[data-widget-id="search"] [data-testid="widget-appearance-menu"]').getByText('长 (10×1)', { exact: true }).click();
+  await t.page.getByTestId('widget-appearance-menu').getByText('长 (10×1)', { exact: true }).click();
   await t.page.getByText('当前页空间不足，无法切换为该样式', { exact: true }).waitFor({ timeout: 10_000 });
   await t.page.waitForTimeout(400);
   const afterFull = await readStored(t);

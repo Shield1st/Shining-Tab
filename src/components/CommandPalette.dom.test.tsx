@@ -296,7 +296,7 @@ describe('CommandPalette', () => {
 
   it('dismisses on Esc and restores focus to the previously focused element', () => {
     render(<App />);
-    const settingsButton = screen.getByTitle('Settings');
+    const settingsButton = screen.getByTitle('设置');
     settingsButton.focus();
     expect(document.activeElement).toBe(settingsButton);
 

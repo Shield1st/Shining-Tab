@@ -56,7 +56,7 @@ export default async function searchPrefixes(t) {
   await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
 
   const openSearchSettings = async () => {
-    await t.page.locator('button[title="Settings"]').click();
+    await t.page.locator('button[title="设置"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('settings-tab-search').click();
     await t.page.getByTestId('settings-panel-search').waitFor({ state: 'visible' });

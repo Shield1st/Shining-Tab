@@ -37,7 +37,7 @@ const makeState = (overrides = {}) => ({
 const readStored = (t) => t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]).state, LAYOUT_KEY);
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };
@@ -249,7 +249,7 @@ export default async function qaWidgetsSearch(t) {
   await t.shot('28-icon-large');
 
   // ---------- 编辑模式 ----------
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   // 添加快捷方式
   await t.page.mouse.click(200, 600, { button: 'right' });
@@ -297,7 +297,7 @@ export default async function qaWidgetsSearch(t) {
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: crossState, version: 5 }) });
   await t.reload();
   await t.page.waitForSelector('.layout');
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   const clockWidget = t.page.locator('[data-widget-id="clock"]');
   await clockWidget.locator('button[title="固定到所有页面"]').click();
@@ -310,7 +310,7 @@ export default async function qaWidgetsSearch(t) {
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   t.assert(!overlaps(pinnedClock, page2Item), `固定项不应与其它页占用同位: ${JSON.stringify({ pinnedClock, page2Item })}`);
   await t.shot('31-pinned-across-pages');
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
 
   // ---------- 刷新持久化 ----------
   await openSettings(t, 'search');

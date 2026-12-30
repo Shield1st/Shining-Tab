@@ -1,16 +1,16 @@
-import { ChevronDown, Search } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useGridMetrics } from '../../layout/gridMetrics';
 import { useLayoutStore } from '../../store/layoutStore';
 import {
   buildSearchUrl,
-  getSearchEngineLabel,
+  getActiveSearchEngineLabel,
   isLikelyUrl,
+  matchSearchPrefixToken,
   normalizeUrl,
   parseSearchPrefix,
-  type SearchEngineId,
 } from '../../utils/searchEngine';
-import { EngineMenu } from './EngineMenu';
+import { EngineMenu, type EngineSelection } from './EngineMenu';
 import { SearchEngineIcon } from './engineIcons';
 import { useSuggestions } from './useSuggestions';
 import { openExternalUrl } from '../../utils/safeUrl';
@@ -110,6 +110,18 @@ export function SearchWidget() {
       return;
     }
 
+    if (event.key === 'Tab' && !activePrefix) {
+      const matched = matchSearchPrefixToken(query, general.customSearchEngines);
+      if (matched) {
+        event.preventDefault();
+        setQuery(matched.rawPrefix);
+        setBaseQuery(matched.rawPrefix);
+        setSelectedIndex(-1);
+        setSuggestionsDismissed(false);
+        return;
+      }
+    }
+
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (!showSuggestions) return;
       event.preventDefault();
@@ -171,7 +183,7 @@ export function SearchWidget() {
                 ref={engineButtonRef}
                 type="button"
                 data-testid="search-engine-button"
-                title={getSearchEngineLabel(general.searchEngine)}
+                title={getActiveSearchEngineLabel(general)}
                 aria-label="搜索引擎"
                 aria-haspopup="menu"
                 aria-expanded={engineMenuOpen}
@@ -200,8 +212,8 @@ export function SearchWidget() {
               {engineMenuOpen && (
                 <EngineMenu
                   id={engineMenuId}
-                  onSelect={(engine: SearchEngineId) => {
-                    setGeneralConfig({ searchEngine: engine });
+                  onSelect={({ searchEngine, activeCustomEngineId }: EngineSelection) => {
+                    setGeneralConfig({ searchEngine, activeCustomEngineId });
                     setEngineMenuOpen(false);
                     inputRef.current?.focus();
                   }}
@@ -219,13 +231,30 @@ export function SearchWidget() {
               <span
                 data-testid="search-prefix-badge"
                 title={`临时使用 ${activePrefix.label} 搜索`}
-                className="ml-1 flex max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-xs font-medium text-indigo-700 backdrop-blur-md dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
+                className="ml-1 flex max-w-[148px] shrink-0 items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/12 py-0.5 pl-2 pr-1 text-xs font-medium text-indigo-700 backdrop-blur-md dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
               >
                 <SearchEngineIcon
                   engine={activePrefix.engine}
                   size={Math.max(12, Math.round(pillHeight * 0.32))}
                 />
                 <span className="truncate">{activePrefix.label}</span>
+                <button
+                  type="button"
+                  data-testid="search-prefix-remove"
+                  aria-label={`移除 ${activePrefix.label} 前缀`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const stripped = activePrefix.query;
+                    setQuery(stripped);
+                    setBaseQuery(stripped);
+                    setSelectedIndex(-1);
+                    setSuggestionsDismissed(false);
+                    inputRef.current?.focus();
+                  }}
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-indigo-700/75 transition-colors hover:bg-indigo-500/20 hover:text-indigo-900 dark:text-indigo-200/80 dark:hover:bg-indigo-300/20 dark:hover:text-white"
+                >
+                  <X size={11} strokeWidth={2.4} />
+                </button>
               </span>
             )}
 

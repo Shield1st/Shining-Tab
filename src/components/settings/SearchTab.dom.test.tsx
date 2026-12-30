@@ -12,7 +12,7 @@ describe('SearchTab custom search engines CRUD and validation', () => {
       general: {
         ...initialGeneral,
         searchEngine: 'google',
-        customSearchTemplate: 'https://www.google.com/search?q=%s',
+        activeCustomEngineId: null,
         customSearchEngines: [],
         openInNewTab: true,
       },
@@ -28,14 +28,56 @@ describe('SearchTab custom search engines CRUD and validation', () => {
     useLayoutStore.setState({ general: initialGeneral });
   });
 
-  it('displays built-in shorthand prefix reference hint and keeps form hidden by default', () => {
+  it('displays explicit ! built-in prefix reference hint and keeps form hidden by default', () => {
     render(<SearchTab />);
     const hint = screen.getByTestId('search-prefix-hint');
-    expect(hint.textContent).toContain('g (Google)');
-    expect(hint.textContent).toContain('b (Bing)');
-    expect(hint.textContent).toContain('bd (Baidu)');
-    expect(hint.textContent).toContain('ddg (DuckDuckGo)');
+    expect(hint.textContent).toContain('!g (Google)');
+    expect(hint.textContent).toContain('!b (Bing)');
+    expect(hint.textContent).toContain('!bd (Baidu)');
+    expect(hint.textContent).toContain('!ddg (DuckDuckGo)');
+    expect(hint.textContent).toContain('!前缀 + 空格');
     expect(screen.queryByTestId('custom-engine-form')).toBeNull();
+    expect(screen.queryByLabelText('自定义搜索 URL')).toBeNull();
+  });
+
+  it('adds a custom engine via quick-fill preset chip and exposes it in the default engine ChipGroup', () => {
+    render(<SearchTab />);
+    fireEvent.click(screen.getByTestId('custom-engine-add-button'));
+
+    expect(screen.getByTestId('custom-engine-presets')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('custom-engine-preset-gh'));
+
+    expect((screen.getByTestId('custom-engine-name-input') as HTMLInputElement).value).toBe(
+      'GitHub',
+    );
+    expect((screen.getByTestId('custom-engine-keyword-input') as HTMLInputElement).value).toBe(
+      'gh',
+    );
+    expect((screen.getByTestId('custom-engine-template-input') as HTMLInputElement).value).toBe(
+      'https://github.com/search?q=%s',
+    );
+
+    fireEvent.click(screen.getByTestId('custom-engine-save'));
+    const saved = useLayoutStore.getState().general.customSearchEngines;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      name: 'GitHub',
+      keyword: 'gh',
+      template: 'https://github.com/search?q=%s',
+    });
+
+    // Newly saved custom engine appears in default engine ChipGroup and can be selected as default
+    const customChip = screen.getByTestId(`search-engine-chip-custom:${saved[0].id}`);
+    expect(customChip.textContent).toBe('GitHub');
+    fireEvent.click(customChip);
+    expect(useLayoutStore.getState().general.searchEngine).toBe('custom');
+    expect(useLayoutStore.getState().general.activeCustomEngineId).toBe(saved[0].id);
+
+    // Deleting the active default custom engine resets default back to google
+    fireEvent.click(screen.getByTestId(`custom-engine-delete-${saved[0].id}`));
+    expect(useLayoutStore.getState().general.customSearchEngines).toEqual([]);
+    expect(useLayoutStore.getState().general.searchEngine).toBe('google');
+    expect(useLayoutStore.getState().general.activeCustomEngineId).toBeNull();
   });
 
   it('validates XSS templates, missing %s, invalid keywords, and duplicate keywords in Simplified Chinese', () => {

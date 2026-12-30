@@ -52,7 +52,7 @@ export default async function qaMigrate(t) {
       appearance: stored.state.appearance,
       pages: stored.state.pages.map((page) => page.map((entry) => ({ i: entry.i, x: entry.x, y: entry.y, w: entry.w, h: entry.h }))),
     }));
-    t.assert(stored.version === 5, `${item.name}: version 应为 5，实际 ${stored.version}`);
+    t.assert(stored.version === 6, `${item.name}: version 应为 6，实际 ${stored.version}`);
     t.assert(wallpaper.source === item.expect.source, `${item.name}: source 应为 ${item.expect.source}，实际 ${wallpaper.source}`);
     if (item.expect.wallhavenTopic) t.assert(wallpaper.wallhavenTopic === item.expect.wallhavenTopic, `${item.name}: 话题映射错误`);
     if (item.expect.colorId) t.assert(wallpaper.colorId === item.expect.colorId, `${item.name}: 配色映射错误`);

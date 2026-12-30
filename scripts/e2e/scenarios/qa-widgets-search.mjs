@@ -159,7 +159,7 @@ export default async function qaWidgetsSearch(t) {
   await engineMenu.waitFor({ state: 'visible' });
   const engineText = await engineMenu.innerText();
   t.log('ENGINE MENU', JSON.stringify(engineText));
-  for (const name of ['Google', 'Bing', 'Baidu', 'DuckDuckGo', '自定义']) {
+  for (const name of ['Google', 'Bing', 'Baidu', 'DuckDuckGo', '管理引擎']) {
     t.assert(engineText.includes(name), `引擎菜单缺少 ${name}`);
   }
   await t.page.getByTestId('search-engine-option-baidu').click();

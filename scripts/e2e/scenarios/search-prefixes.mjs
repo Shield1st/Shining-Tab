@@ -1,4 +1,4 @@
-// E2E：快捷前缀搜索与多自定义搜索引擎管理（100% 离线）。
+// E2E：统一自定义搜索引擎、常用预设、EngineMenu 选择与显式 ! 快捷前缀（100% 离线）。
 const LAYOUT_KEY = 'shining-layout-storage';
 
 const initialState = {
@@ -11,7 +11,7 @@ const initialState = {
   currentPage: 0,
   general: {
     searchEngine: 'google',
-    customSearchTemplate: 'https://www.google.com/search?q=%s',
+    activeCustomEngineId: null,
     customSearchEngines: [],
     openInNewTab: true,
   },
@@ -50,18 +50,21 @@ export default async function searchPrefixes(t) {
   });
 
   await t.clearAll();
-  await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: initialState, version: 5 }) });
+  await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state: initialState, version: 6 }) });
   await t.reload();
   await t.page.setViewportSize({ width: 1280, height: 900 });
   await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
 
-  // 1. 打开设置 -> 搜索分栏，添加自定义引擎并验证 XSS 拦截
+  // 1. 打开设置 -> 搜索分栏，验证 XSS 拦截，然后通过常用预设芯片一键添加 GitHub
   await t.page.locator('button[title="Settings"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-search').click();
   await t.page.getByTestId('settings-panel-search').waitFor({ state: 'visible' });
 
   await t.page.getByTestId('custom-engine-add-button').click();
+  await t.page.getByTestId('custom-engine-presets').waitFor({ state: 'visible' });
+  await t.shot('00-search-tab-presets-form');
+
   await t.page.getByTestId('custom-engine-name-input').fill('GitHub');
   await t.page.getByTestId('custom-engine-keyword-input').fill('gh');
   await t.page.getByTestId('custom-engine-template-input').fill('javascript:alert(%s)');
@@ -73,8 +76,8 @@ export default async function searchPrefixes(t) {
     `预期拦截 javascript: 模板，实际提示: ${errorText}`,
   );
 
-  // 填入合法模板并保存
-  await t.page.getByTestId('custom-engine-template-input').fill('https://github.com/search?q=%s');
+  // 点击 GitHub 预设芯片并保存（两步完成）
+  await t.page.getByTestId('custom-engine-preset-gh').click();
   await t.page.getByTestId('custom-engine-save').click();
   await t.page.getByTestId('custom-engine-list').waitFor({ state: 'visible' });
   await t.shot('01-search-tab-custom-engines');
@@ -86,9 +89,35 @@ export default async function searchPrefixes(t) {
   await t.page.setViewportSize({ width: 1280, height: 900 });
   await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
 
-  // 2. SearchWidget：内置前缀 !b 临时搜索 Bing
+  // 2. 验证 EngineMenu 列出自定义引擎 GitHub 与「管理引擎」
+  await t.page.getByTestId('search-engine-button').click();
+  const engineMenu = t.page.getByTestId('search-engine-menu');
+  await engineMenu.waitFor({ state: 'visible' });
+  const menuText = await engineMenu.innerText();
+  t.assert(menuText.includes('GitHub'), `EngineMenu 应包含自定义引擎 GitHub，实际: ${menuText}`);
+  t.assert(menuText.includes('管理引擎'), `EngineMenu 应包含管理引擎入口，实际: ${menuText}`);
+  await t.shot('01b-engine-menu-with-custom');
+
+  // 从 EngineMenu 选中 GitHub 作为默认引擎并搜索
+  await engineMenu.getByRole('menuitemradio', { name: /GitHub/ }).click();
   const searchInput = t.page.locator('[data-search-input]');
-  await searchInput.fill('!b hello world');
+  await searchInput.fill('zustand');
+  await searchInput.press('Enter');
+
+  // 切回 Google 默认引擎
+  await t.page.getByTestId('search-engine-button').click();
+  await t.page.getByTestId('search-engine-option-google').click();
+
+  // 3. 普通查询 "b test" 不被劫持（保持在当前默认引擎 Google，不显示前缀徽章）
+  await searchInput.fill('b test');
+  t.assert(
+    (await t.page.getByTestId('search-prefix-badge').count()) === 0,
+    '普通查询 "b test" 不应触发前缀徽章',
+  );
+  await searchInput.press('Enter');
+
+  // 4. SearchWidget：显式前缀 !b test 临时搜索 Bing
+  await searchInput.fill('!b test');
   const bingBadge = t.page.getByTestId('search-prefix-badge');
   await bingBadge.waitFor({ state: 'visible' });
   t.assert(
@@ -97,23 +126,31 @@ export default async function searchPrefixes(t) {
   );
   await searchInput.press('Enter');
 
-  // 3. SearchWidget：自定义前缀 gh 搜索 GitHub
-  await searchInput.fill('gh react');
+  // 5. SearchWidget：输入 !gh 后按 Tab 激活可移除徽章并搜索 GitHub
+  await searchInput.fill('!gh');
+  await searchInput.press('Tab');
   const ghBadge = t.page.getByTestId('search-prefix-badge');
   await ghBadge.waitFor({ state: 'visible' });
   t.assert(
     (await ghBadge.textContent())?.includes('GitHub'),
-    `预期显示 GitHub 徽章，实际: ${await ghBadge.textContent()}`,
+    `预期 Tab 激活 GitHub 徽章，实际: ${await ghBadge.textContent()}`,
   );
+  await searchInput.fill('!gh react');
   await t.shot('02-search-widget-prefix-badge');
   await searchInput.press('Enter');
 
-  // 4. CommandPalette：自定义前缀 gh 与内置前缀 !ddg
+  // 6. CommandPalette：显式前缀 !gh 与 !ddg，且普通查询 "g major" 不被劫持
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
   const paletteInput = t.page.getByTestId('command-palette-input');
-  await paletteInput.fill('gh typescript');
+  await paletteInput.fill('g major');
+  const bareFallbackText = await t.page.getByTestId('palette-item-web-fallback').textContent();
+  t.assert(
+    bareFallbackText?.includes('使用 Google 搜索「g major」'),
+    `普通查询 "g major" 不应被劫持，实际: ${bareFallbackText}`,
+  );
 
+  await paletteInput.fill('!gh typescript');
   const paletteFallback = t.page.getByTestId('palette-item-web-fallback');
   await paletteFallback.waitFor({ state: 'visible' });
   const paletteText = await paletteFallback.textContent();
@@ -134,12 +171,20 @@ export default async function searchPrefixes(t) {
   await t.page.keyboard.press('Enter');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
 
-  // 5. 验证打开的 URL 与默认搜索引擎未被修改
+  // 7. 验证打开的 URL 与默认搜索引擎未被临时前缀修改
   const opened = await t.page.evaluate(() => window.__openedUrls);
   t.log('OPENED URLS', JSON.stringify(opened));
   t.assert(
-    opened.includes('https://www.bing.com/search?q=hello%20world'),
-    `缺少 Bing 搜索 URL: ${JSON.stringify(opened)}`,
+    opened.includes('https://github.com/search?q=zustand'),
+    `缺少 EngineMenu 选中 GitHub 的默认搜索 URL: ${JSON.stringify(opened)}`,
+  );
+  t.assert(
+    opened.includes('https://www.google.com/search?q=b%20test'),
+    `普通查询 "b test" 应在默认引擎 Google 搜索: ${JSON.stringify(opened)}`,
+  );
+  t.assert(
+    opened.includes('https://www.bing.com/search?q=test'),
+    `缺少 !b test 的 Bing 搜索 URL: ${JSON.stringify(opened)}`,
   );
   t.assert(
     opened.includes('https://github.com/search?q=react'),

@@ -1,7 +1,14 @@
-export type SearchEngineId = 'google' | 'bing' | 'baidu' | 'duckduckgo' | 'custom';
+export type BuiltinSearchEngineId = 'google' | 'bing' | 'baidu' | 'duckduckgo';
+export type SearchEngineId = BuiltinSearchEngineId | 'custom';
 
 export interface CustomSearchEngine {
   id: string;
+  name: string;
+  keyword: string;
+  template: string;
+}
+
+export interface CustomSearchEnginePreset {
   name: string;
   keyword: string;
   template: string;
@@ -13,15 +20,22 @@ export interface SearchEngineOption {
   template?: string;
 }
 
+export interface BuiltinSearchEngineOption {
+  id: BuiltinSearchEngineId;
+  label: string;
+  template: string;
+}
+
 export interface SearchConfigLike {
   searchEngine: SearchEngineId;
+  activeCustomEngineId?: string | null;
   customSearchTemplate?: string;
   customSearchEngines?: readonly CustomSearchEngine[];
 }
 
 export interface BuiltinSearchPrefix {
   keyword: string;
-  engine: Exclude<SearchEngineId, 'custom'>;
+  engine: BuiltinSearchEngineId;
   label: string;
 }
 
@@ -50,15 +64,27 @@ export const BUILTIN_SEARCH_PREFIXES: readonly BuiltinSearchPrefix[] = [
   { keyword: 'ddg', engine: 'duckduckgo', label: 'DuckDuckGo' },
 ];
 
-export const SEARCH_ENGINE_OPTIONS: SearchEngineOption[] = [
+export const BUILTIN_SEARCH_ENGINE_OPTIONS: readonly BuiltinSearchEngineOption[] = [
   { id: 'google', label: 'Google', template: 'https://www.google.com/search?q=%s' },
   { id: 'bing', label: 'Bing', template: 'https://www.bing.com/search?q=%s' },
   { id: 'baidu', label: 'Baidu', template: 'https://www.baidu.com/s?wd=%s' },
   { id: 'duckduckgo', label: 'DuckDuckGo', template: 'https://duckduckgo.com/?q=%s' },
+];
+
+export const SEARCH_ENGINE_OPTIONS: SearchEngineOption[] = [
+  ...BUILTIN_SEARCH_ENGINE_OPTIONS,
   { id: 'custom', label: '自定义' },
 ];
 
-const PRESET_TEMPLATE_MAP: Record<Exclude<SearchEngineId, 'custom'>, string> = {
+export const POPULAR_CUSTOM_SEARCH_PRESETS: readonly CustomSearchEnginePreset[] = [
+  { name: 'GitHub', keyword: 'gh', template: 'https://github.com/search?q=%s' },
+  { name: 'Bilibili', keyword: 'bili', template: 'https://search.bilibili.com/all?keyword=%s' },
+  { name: '知乎', keyword: 'zhihu', template: 'https://www.zhihu.com/search?type=content&q=%s' },
+  { name: '维基百科', keyword: 'wiki', template: 'https://zh.wikipedia.org/w/index.php?search=%s' },
+  { name: 'MDN', keyword: 'mdn', template: 'https://developer.mozilla.org/zh-CN/search?q=%s' },
+];
+
+const PRESET_TEMPLATE_MAP: Record<BuiltinSearchEngineId, string> = {
   google: 'https://www.google.com/search?q=%s',
   bing: 'https://www.bing.com/search?q=%s',
   baidu: 'https://www.baidu.com/s?wd=%s',
@@ -95,14 +121,32 @@ export function getSearchEngineLabel(engine: SearchEngineId): string {
   return SEARCH_ENGINE_OPTIONS.find((option) => option.id === engine)?.label ?? 'Google';
 }
 
-export function parseSearchPrefix(
-  rawInput: string,
-  customEngines: readonly CustomSearchEngine[] = [],
-): ResolvedSearchPrefix | null {
-  const match = /^(\s*!?([^\s]+)\s+)(.*)$/s.exec(rawInput);
-  if (!match) return null;
+export function resolveActiveCustomEngine(config: SearchConfigLike): CustomSearchEngine | null {
+  if (config.searchEngine !== 'custom') return null;
+  const activeId = config.activeCustomEngineId?.trim();
+  if (!activeId || !config.customSearchEngines) return null;
 
-  const [, rawPrefix, rawToken, rest] = match;
+  const found = config.customSearchEngines.find((engine) => engine.id === activeId);
+  if (!found || !isValidCustomSearchTemplate(found.template)) return null;
+  return found;
+}
+
+export function getActiveSearchEngineLabel(config: SearchConfigLike): string {
+  if (config.searchEngine === 'custom') {
+    const customEngine = resolveActiveCustomEngine(config);
+    if (customEngine) {
+      return customEngine.name.trim() || customEngine.keyword;
+    }
+  }
+  return getSearchEngineLabel(config.searchEngine);
+}
+
+function resolvePrefixKeyword(
+  rawToken: string,
+  rawPrefix: string,
+  query: string,
+  customEngines: readonly CustomSearchEngine[],
+): ResolvedSearchPrefix | null {
   const keyword = normalizeSearchKeyword(rawToken);
   if (!keyword) return null;
 
@@ -114,7 +158,7 @@ export function parseSearchPrefix(
     return {
       keyword,
       rawPrefix,
-      query: rest.trim(),
+      query,
       isCustom: true,
       engine: 'custom',
       label: engine.name.trim() || keyword,
@@ -128,7 +172,7 @@ export function parseSearchPrefix(
     return {
       keyword,
       rawPrefix,
-      query: rest.trim(),
+      query,
       isCustom: false,
       engine: builtin.engine,
       label: builtin.label,
@@ -137,6 +181,31 @@ export function parseSearchPrefix(
   }
 
   return null;
+}
+
+export function parseSearchPrefix(
+  rawInput: string,
+  customEngines: readonly CustomSearchEngine[] = [],
+): ResolvedSearchPrefix | null {
+  const match = /^(\s*!([^\s]+)\s+)(.*)$/s.exec(rawInput);
+  if (!match) return null;
+
+  const [, rawPrefix, rawToken, rest] = match;
+  return resolvePrefixKeyword(rawToken, rawPrefix, rest.trim(), customEngines);
+}
+
+/** Matches a standalone `!keyword` token (before space) for Tab activation in SearchWidget. */
+export function matchSearchPrefixToken(
+  rawInput: string,
+  customEngines: readonly CustomSearchEngine[] = [],
+): ResolvedSearchPrefix | null {
+  const match = /^\s*!([^\s]+)$/.exec(rawInput);
+  if (!match) return null;
+
+  const [, rawToken] = match;
+  const keyword = normalizeSearchKeyword(rawToken);
+  if (!keyword) return null;
+  return resolvePrefixKeyword(rawToken, `!${keyword} `, '', customEngines);
 }
 
 /** DESIGN §10.5: a dotted domain or an explicit http(s) scheme counts as a URL; `localhost:3000` does not. */
@@ -167,12 +236,17 @@ export function buildSearchUrl(config: SearchConfigLike, query: string): string 
   const encodedQuery = encodeURIComponent(trimmedQuery);
 
   if (config.searchEngine === 'custom') {
-    const template = config.customSearchTemplate?.trim() ?? '';
-    if (!isValidCustomSearchTemplate(template)) {
-      return null;
+    const activeCustom = resolveActiveCustomEngine(config);
+    if (activeCustom) {
+      return activeCustom.template.trim().replaceAll('%s', encodedQuery);
     }
 
-    return template.replaceAll('%s', encodedQuery);
+    const legacyTemplate = config.customSearchTemplate?.trim() ?? '';
+    if (isValidCustomSearchTemplate(legacyTemplate)) {
+      return legacyTemplate.replaceAll('%s', encodedQuery);
+    }
+
+    return null;
   }
 
   return PRESET_TEMPLATE_MAP[config.searchEngine].replace('%s', encodedQuery);

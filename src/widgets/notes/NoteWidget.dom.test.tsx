@@ -94,4 +94,30 @@ describe('NoteWidget', () => {
 
     window.removeEventListener(PRODUCTIVITY_TAB_EVENT, tabListener);
   });
+
+  it('supports compact single-pane mode toggle on short cards and renders full (4×4) variant', () => {
+    useLayoutStore.getState().setNotes('会议笔记\n- [ ] 检查清单\n- [x] 已完成');
+
+    const view = render(<NoteWidget id="note-compact" />);
+    const compactRoot = view.getByTestId('note-widget-compact');
+    expect(compactRoot.style.containerType).toBe('size');
+
+    // Editor-first on short cards: checklist hidden under cq-note-single until toggled
+    const toggleBtn = view.getByTestId('note-widget-mode-toggle');
+    expect(toggleBtn.className).toContain('cq-note-single:flex');
+    expect(view.getByTestId('note-widget-checklist').className).toContain('cq-note-single:hidden');
+
+    fireEvent.click(toggleBtn);
+    expect(view.getByTestId('note-widget-textarea').className).toContain('cq-note-single:hidden');
+    expect(view.getByTestId('note-widget-checklist').className).toContain('cq-note-single:flex-1');
+
+    act(() => {
+      useLayoutStore.getState().changeVariant('note-compact', 'full', 4, 4);
+    });
+    const fullRoot = view.getByTestId('note-widget-full');
+    expect(fullRoot.style.containerType).toBe('size');
+    expect(view.getByTestId('note-widget-textarea')).toBeTruthy();
+    expect(view.getByTestId('note-widget-checklist')).toBeTruthy();
+    expect(view.queryByTestId('note-widget-mode-toggle')).toBeNull();
+  });
 });

@@ -101,4 +101,23 @@ describe('TodoWidget', () => {
 
     window.removeEventListener(PRODUCTIVITY_TAB_EVENT, tabListener);
   });
+
+  it('renders full (4×4) variant and sets containerType size with short-card density classes', () => {
+    useLayoutStore.getState().setDailyFocus('完成季度评审');
+    useLayoutStore.getState().addTodo('整理会议纪要');
+
+    const wide = render(<TodoWidget id="todo-wide" />);
+    const wideRoot = wide.getByTestId('todo-widget-wide');
+    expect(wideRoot.style.containerType).toBe('size');
+    expect(wide.getByTestId('todo-widget-input').className).toContain('cq-short:h-6');
+    expect(wide.getByTestId('todo-widget-scroll')).toBeTruthy();
+
+    act(() => {
+      useLayoutStore.getState().changeVariant('todo-wide', 'full', 4, 4);
+    });
+    const fullRoot = wide.getByTestId('todo-widget-full');
+    expect(fullRoot.style.containerType).toBe('size');
+    expect(wide.getByTestId('todo-widget-daily-focus').textContent).toContain('完成季度评审');
+    expect(wide.getByTestId('todo-widget-input').className).toContain('h-8');
+  });
 });

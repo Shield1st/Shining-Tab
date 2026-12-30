@@ -147,4 +147,30 @@ describe('HabitWidget', () => {
     fireEvent.mouseDown(rowBtn);
     expect(parentMouseDown).not.toHaveBeenCalled();
   });
+
+  it('renders full (4×4) variant with daily completion summary, containerType size, and responsive columns', () => {
+    useLayoutStore.setState((state) => ({
+      ...state,
+      pages: [
+        [
+          ...state.pages[0],
+          { i: 'habit-full', x: 6, y: 0, w: 4, h: 4, type: 'habit', data: { variant: 'full' } },
+        ],
+      ],
+    }));
+    useLayoutStore.getState().addHabit('喝水', '💧');
+    const habit = useLayoutStore.getState().productivity.habits[0];
+
+    const { getByTestId } = render(<HabitWidget id="habit-full" />);
+    const root = getByTestId('habit-widget-full');
+    expect(root.style.containerType).toBe('size');
+    expect(getByTestId('habit-widget-full-summary').textContent).toContain('0%');
+
+    const dots = getByTestId(`habit-dots-${habit.id}`);
+    expect(dots.className).toContain('hidden');
+    expect(dots.className).toContain('@[240px]:grid');
+
+    fireEvent.click(getByTestId(`habit-row-${habit.id}`));
+    expect(getByTestId('habit-widget-full-summary').textContent).toContain('100%');
+  });
 });

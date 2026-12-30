@@ -36,10 +36,12 @@ export const WIDGET_VARIANTS = {
   todo: [
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+    { id: 'full', name: '大卡片 (4×4)', w: 4, h: 4 },
   ],
   note: [
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+    { id: 'full', name: '大卡片 (4×4)', w: 4, h: 4 },
   ],
   pomodoro: [
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
@@ -48,6 +50,7 @@ export const WIDGET_VARIANTS = {
   habit: [
     { id: 'default', name: '紧凑 (2×2)', w: 2, h: 2 },
     { id: 'wide', name: '宽幅 (4×2)', w: 4, h: 2 },
+    { id: 'full', name: '大卡片 (4×4)', w: 4, h: 4 },
   ],
 } as const;
 

@@ -106,4 +106,16 @@ describe('PomodoroWidget', () => {
 
     window.removeEventListener(PRODUCTIVITY_TAB_EVENT, tabListener);
   });
+
+  it('enables containerType size and keeps toggle buttons single-line with responsive wide badge', () => {
+    const compact = render(<PomodoroWidget id="pomo-compact" />);
+    expect(compact.getByTestId('pomodoro-widget-compact').style.containerType).toBe('size');
+    expect(compact.getByTestId('pomodoro-widget-toggle').className).toContain('whitespace-nowrap');
+    compact.unmount();
+
+    const wide = render(<PomodoroWidget id="pomo-wide" />);
+    expect(wide.getByTestId('pomodoro-widget-wide').style.containerType).toBe('size');
+    expect(wide.getByTestId('pomodoro-widget-toggle').className).toContain('whitespace-nowrap');
+    expect(wide.getByTestId('pomodoro-widget-completed').className).toContain('whitespace-nowrap');
+  });
 });

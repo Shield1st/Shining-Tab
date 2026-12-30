@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant cq-short (@container (max-height: 152px));
+@custom-variant cq-xs-h (@container (max-height: 112px));
+@custom-variant cq-note-single (@container (max-height: 136px));
 
 :root {
   --icon-size: 48px;

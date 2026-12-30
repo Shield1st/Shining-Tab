@@ -124,4 +124,13 @@ describe('TimeProgressWidget', () => {
 
     expect(getByTestId('time-progress-remaining-day').textContent).toBe('剩余 12 小时');
   });
+
+  it('sets containerType size on the outer wrapper in both compact and wide variants', () => {
+    const compact = render(<TimeProgressWidget id="tp-compact" />);
+    expect(compact.getByTestId('time-progress-compact').style.containerType).toBe('size');
+    compact.unmount();
+
+    const wide = render(<TimeProgressWidget id="tp-wide" />);
+    expect(wide.getByTestId('time-progress-wide').style.containerType).toBe('size');
+  });
 });

@@ -10,7 +10,7 @@ const stopPointer = (event: SyntheticEvent) => {
   event.stopPropagation();
 };
 
-/** Glassmorphic todo checklist grid widget supporting compact (2×2) and wide (4×2) variants. */
+/** Glassmorphic todo checklist grid widget supporting compact (2×2), wide (4×2), and full (4×4) variants. */
 export function TodoWidget({ id }: { id?: string }) {
   const {
     dailyFocus,
@@ -32,6 +32,8 @@ export function TodoWidget({ id }: { id?: string }) {
 
   const variant = useWidgetVariant(id);
   const isWide = variant === 'wide';
+  const isFull = variant === 'full';
+  const isExpanded = isWide || isFull;
   const [draft, setDraft] = useState('');
 
   const trimmedFocus = dailyFocus.trim();
@@ -47,23 +49,39 @@ export function TodoWidget({ id }: { id?: string }) {
 
   return (
     <div
-      data-testid={isWide ? 'todo-widget-wide' : 'todo-widget-compact'}
-      className={clsx(
-        'flex h-full w-full flex-col overflow-hidden text-zinc-900 dark:text-zinc-100',
-        isWide ? 'gap-2 p-3' : 'gap-1.5 p-2.5',
-      )}
+      data-testid={
+        isFull ? 'todo-widget-full' : isWide ? 'todo-widget-wide' : 'todo-widget-compact'
+      }
+      style={{ containerType: 'size' }}
+      className="h-full w-full overflow-hidden"
     >
+      <div
+        className={clsx(
+          'flex h-full w-full flex-col overflow-hidden text-zinc-900 dark:text-zinc-100',
+          isFull
+            ? 'gap-2 p-2.5 @[260px]:gap-2.5 @[260px]:p-3.5'
+            : isWide
+              ? 'gap-2 p-3 cq-short:gap-1 cq-short:px-2.5 cq-short:py-1.5 cq-xs-h:gap-0.5 cq-xs-h:px-2 cq-xs-h:py-1'
+              : 'gap-1.5 p-2.5 cq-short:gap-1 cq-short:p-2 cq-xs-h:gap-0.5 cq-xs-h:p-1.5',
+        )}
+      >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <ListTodo size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <ListTodo
+            size={14}
+            className={clsx(
+              'shrink-0 text-emerald-600 dark:text-emerald-400',
+              !isExpanded && 'hidden @[120px]:block',
+            )}
+          />
           <span className="truncate text-xs font-semibold tracking-tight">待办清单</span>
           {todos.length > 0 && (
             <span
               data-testid="todo-widget-count"
               className="shrink-0 rounded-full bg-black/5 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
             >
-              {isWide ? `${completedCount}/${todos.length}` : pendingCount}
+              {isExpanded ? `${completedCount}/${todos.length}` : pendingCount}
             </span>
           )}
         </div>
@@ -75,7 +93,10 @@ export function TodoWidget({ id }: { id?: string }) {
           onMouseDown={stopPointer}
           onTouchStart={stopPointer}
           onClick={() => openProductivityTab('todo')}
-          className="no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+          className={clsx(
+            'no-drag flex shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100',
+            isFull ? 'h-6 w-6' : 'h-6 w-6 cq-short:h-5 cq-short:w-5 cq-xs-h:h-4 cq-xs-h:w-4',
+          )}
         >
           <ArrowUpRight size={13} />
         </button>
@@ -85,7 +106,12 @@ export function TodoWidget({ id }: { id?: string }) {
       {trimmedFocus.length > 0 && (
         <div
           data-testid="todo-widget-daily-focus"
-          className="no-drag flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-2 py-1"
+          className={clsx(
+            'no-drag flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-soft)]',
+            isFull
+              ? 'px-2.5 py-2'
+              : 'px-2 py-1 cq-short:px-1.5 cq-short:py-0.5 cq-xs-h:py-0',
+          )}
           onMouseDown={stopPointer}
           onTouchStart={stopPointer}
         >
@@ -104,15 +130,18 @@ export function TodoWidget({ id }: { id?: string }) {
           >
             <Check size={9} strokeWidth={3} />
           </button>
-          {isWide && (
-            <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-[var(--accent)]">
+          {isExpanded && (
+            <span className="hidden @[240px]:inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-[var(--accent)]">
               <Target size={10} />
               今日专注
             </span>
           )}
           <span
             className={clsx(
-              'min-w-0 flex-1 truncate text-xs font-medium',
+              'min-w-0 flex-1 truncate font-medium',
+              isFull
+                ? 'text-xs'
+                : 'text-xs cq-short:text-[11px] cq-short:leading-tight cq-xs-h:text-[10px] cq-xs-h:leading-4',
               dailyFocusCompleted
                 ? 'text-zinc-400 line-through dark:text-zinc-500'
                 : 'text-zinc-800 dark:text-zinc-100',
@@ -126,6 +155,7 @@ export function TodoWidget({ id }: { id?: string }) {
 
       {/* Checklist */}
       <div
+        data-testid="todo-widget-scroll"
         className="no-drag min-h-0 flex-1 overflow-y-auto pr-0.5"
         onMouseDown={stopPointer}
         onTouchStart={stopPointer}
@@ -135,15 +165,24 @@ export function TodoWidget({ id }: { id?: string }) {
             data-testid="todo-widget-empty"
             className="flex h-full items-center justify-center text-center text-xs text-zinc-500 dark:text-zinc-400"
           >
-            {isWide ? '暂无待办，下方快速添加' : '暂无待办'}
+            {isExpanded ? '暂无待办，下方快速添加' : '暂无待办'}
           </div>
         ) : (
-          <ul data-testid="todo-widget-list" className="flex flex-col gap-1">
+          <ul
+            data-testid="todo-widget-list"
+            className={clsx(
+              'flex flex-col',
+              isFull ? 'gap-1.5' : 'gap-1 cq-short:gap-0.5',
+            )}
+          >
             {todos.map((item) => (
               <li
                 key={item.id}
                 data-testid="todo-widget-item"
-                className="flex items-center gap-1.5 rounded-lg px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className={clsx(
+                  'flex items-center gap-1.5 rounded-lg px-1 transition-colors hover:bg-black/5 dark:hover:bg-white/5',
+                  isFull ? 'py-1' : 'py-0.5 cq-xs-h:py-0',
+                )}
               >
                 <button
                   type="button"
@@ -184,7 +223,10 @@ export function TodoWidget({ id }: { id?: string }) {
         onSubmit={handleSubmit}
         onMouseDown={stopPointer}
         onTouchStart={stopPointer}
-        className="no-drag flex shrink-0 items-center gap-1 pt-0.5"
+        className={clsx(
+          'no-drag flex shrink-0 items-center gap-1',
+          isFull ? 'pt-1' : 'pt-0.5 cq-short:pt-0',
+        )}
       >
         <input
           type="text"
@@ -194,8 +236,13 @@ export function TodoWidget({ id }: { id?: string }) {
           onChange={(event) => setDraft(event.target.value)}
           onMouseDown={stopPointer}
           onTouchStart={stopPointer}
-          placeholder={isWide ? '添加待办，回车确认…' : '添加待办…'}
-          className="no-drag h-7 min-w-0 flex-1 rounded-lg border border-black/10 bg-white/60 px-2 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-[var(--accent)] focus:outline-none dark:border-white/10 dark:bg-black/25 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          placeholder={isExpanded ? '添加待办，回车确认…' : '添加待办…'}
+          className={clsx(
+            'no-drag min-w-0 flex-1 rounded-lg border border-black/10 bg-white/60 px-2 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-[var(--accent)] focus:outline-none dark:border-white/10 dark:bg-black/25 dark:text-zinc-100 dark:placeholder:text-zinc-500',
+            isFull
+              ? 'h-8'
+              : 'h-7 cq-short:h-6 cq-xs-h:h-5 cq-xs-h:px-1.5 cq-xs-h:text-[11px]',
+          )}
         />
         <button
           type="submit"
@@ -204,11 +251,17 @@ export function TodoWidget({ id }: { id?: string }) {
           disabled={draft.trim().length === 0}
           onMouseDown={stopPointer}
           onTouchStart={stopPointer}
-          className="no-drag flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-all hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+          className={clsx(
+            'no-drag flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-all hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40',
+            isFull
+              ? 'h-8 w-8'
+              : 'h-7 w-7 cq-short:h-6 cq-short:w-6 cq-xs-h:h-5 cq-xs-h:w-5',
+          )}
         >
           <Plus size={13} />
         </button>
       </form>
+      </div>
     </div>
   );
 }

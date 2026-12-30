@@ -455,6 +455,29 @@ const layoutStorage: StateStorage = {
   },
 };
 
+const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const mergePersistedLayoutState = (persisted: unknown, current: LayoutState): LayoutState => {
+  const migrated = migrateLayoutState(persisted, PERSIST_VERSION);
+  const currentRecord = current as unknown as Record<string, unknown>;
+  const mergedRecord: Record<string, unknown> = { ...currentRecord };
+
+  for (const [key, value] of Object.entries(migrated)) {
+    if (UNSAFE_MERGE_KEYS.has(key)) continue;
+    if (value === undefined) continue;
+    if (typeof currentRecord[key] === 'function') continue;
+    mergedRecord[key] = value;
+  }
+
+  const nextPages = Array.isArray(mergedRecord.pages)
+    ? (mergedRecord.pages as LayoutItem[][])
+    : current.pages;
+  const maxPageIndex = Math.max(0, nextPages.length - 1);
+  mergedRecord.currentPage = Math.min(Math.max(0, current.currentPage), maxPageIndex);
+
+  return mergedRecord as unknown as LayoutState;
+};
+
 export const useLayoutStore = create<LayoutState>()(
   persist(
     (set, get) => ({
@@ -1576,16 +1599,7 @@ export const useLayoutStore = create<LayoutState>()(
       // Normalize on every load (not only on version upgrades): a partial or hand-edited v4 state
       // (e.g. restored from a backup) must never reach components with missing fields.
       // Keep `currentPage` tab-local and clamp it when another tab reduces the page count.
-      merge: (persisted, current) => {
-        const migrated = migrateLayoutState(persisted, PERSIST_VERSION) as Partial<LayoutState>;
-        const nextPages = Array.isArray(migrated.pages) ? migrated.pages : current.pages;
-        const maxPageIndex = Math.max(0, nextPages.length - 1);
-        return {
-          ...current,
-          ...migrated,
-          currentPage: Math.min(Math.max(0, current.currentPage), maxPageIndex),
-        };
-      },
+      merge: mergePersistedLayoutState,
       version: PERSIST_VERSION,
     },
   ),

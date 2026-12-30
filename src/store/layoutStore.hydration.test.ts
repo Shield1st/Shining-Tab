@@ -77,4 +77,51 @@ describe('layoutStore hydration error recovery', () => {
     expect(state.pages.length).toBeGreaterThanOrEqual(1);
     expect(warnSpy).toHaveBeenCalledWith('[storage] read failed', readError);
   });
+
+  it('preserves store methods when persisted storage contains crafted store action keys', async () => {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [
+            [
+              {
+                i: 'sc-1',
+                x: 2,
+                y: 2,
+                w: 1,
+                h: 1,
+                type: 'shortcut',
+                data: { title: 'Safe', url: 'https://example.com' },
+              },
+            ],
+          ],
+          currentPage: 0,
+          getVisibleLayout: 'corrupted',
+          addItem: 123,
+          setHydrated: null,
+        },
+        version: 5,
+      }),
+    );
+
+    const storeModule = await import('./layoutStore');
+    await flushMicrotasks();
+
+    const state = storeModule.useLayoutStore.getState();
+    expect(state.hasHydrated).toBe(true);
+    expect(typeof state.getVisibleLayout).toBe('function');
+    expect(typeof state.addItem).toBe('function');
+    expect(typeof state.setHydrated).toBe('function');
+    expect(state.getVisibleLayout().map((item) => item.i)).toEqual(['sc-1']);
+
+    // Direct merge guard check
+    const merged = storeModule.mergePersistedLayoutState(
+      { getVisibleLayout: 'pwned', addItem: false, setHydrated: 'nope', pages: state.pages },
+      state,
+    );
+    expect(typeof merged.getVisibleLayout).toBe('function');
+    expect(typeof merged.addItem).toBe('function');
+    expect(typeof merged.setHydrated).toBe('function');
+  });
 });

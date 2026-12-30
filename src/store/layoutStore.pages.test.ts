@@ -1,0 +1,351 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_WALLPAPER_SETTINGS,
+  MAX_PAGES,
+  useLayoutStore,
+  type LayoutItem,
+  type WallpaperSettings,
+} from './layoutStore';
+import { useToastStore } from './toastStore';
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+}
+
+function clearToasts() {
+  useToastStore.getState().toasts.forEach((item) => useToastStore.getState().remove(item.id));
+}
+
+function makeItem(
+  id: string,
+  x: number,
+  y: number,
+  overrides: Partial<LayoutItem> = {},
+): LayoutItem {
+  return {
+    i: id,
+    x,
+    y,
+    w: 1,
+    h: 1,
+    type: 'shortcut',
+    pinned: false,
+    ...overrides,
+  };
+}
+
+beforeAll(() => {
+  vi.stubGlobal('localStorage', createMemoryStorage());
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  clearToasts();
+  useLayoutStore.setState({
+    pages: [[]],
+    currentPage: 0,
+    isDeletePageDialogOpen: false,
+    openFolderId: null,
+    contextMenuTarget: null,
+    editingWidgetId: null,
+    editingFolderShortcut: null,
+    draggingFolderShortcut: null,
+    wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS },
+  });
+});
+
+afterEach(() => {
+  clearToasts();
+});
+
+describe('layoutStore multi-page and pinned state', () => {
+  describe('getVisibleLayout', () => {
+    it('returns pinned items from page 0 followed by non-pinned items on the current page', () => {
+      const pinnedClock = makeItem('clock', 0, 0, { type: 'clock', w: 2, h: 2, pinned: true });
+      const page0Shortcut = makeItem('p0-sc', 3, 0, { pinned: false });
+      const page1Shortcut = makeItem('p1-sc', 4, 0, { pinned: false });
+      const strayPinnedOnPage1 = makeItem('stray-pin', 5, 0, { pinned: true });
+
+      useLayoutStore.setState({
+        pages: [[pinnedClock, page0Shortcut], [page1Shortcut, strayPinnedOnPage1]],
+        currentPage: 0,
+      });
+
+      expect(useLayoutStore.getState().getVisibleLayout().map((item) => item.i)).toEqual([
+        'clock',
+        'p0-sc',
+      ]);
+
+      useLayoutStore.setState({ currentPage: 1 });
+      expect(useLayoutStore.getState().getVisibleLayout().map((item) => item.i)).toEqual([
+        'clock',
+        'p1-sc',
+      ]);
+    });
+  });
+
+  describe('hasNonPinnedItems', () => {
+    it('returns true only when the page exists and contains at least one non-pinned item', () => {
+      const pinnedOnly = [makeItem('clock', 0, 0, { pinned: true })];
+      const mixed = [makeItem('p1-sc', 2, 0, { pinned: false })];
+      useLayoutStore.setState({ pages: [pinnedOnly, mixed, []] });
+
+      const store = useLayoutStore.getState();
+      expect(store.hasNonPinnedItems(0)).toBe(false);
+      expect(store.hasNonPinnedItems(1)).toBe(true);
+      expect(store.hasNonPinnedItems(2)).toBe(false);
+      expect(store.hasNonPinnedItems(-1)).toBe(false);
+      expect(store.hasNonPinnedItems(3)).toBe(false);
+    });
+  });
+
+  describe('updateLayout', () => {
+    it('replaces pages[0] directly when currentPage is 0', () => {
+      const nextPage0 = [
+        makeItem('clock', 1, 1, { type: 'clock', pinned: true }),
+        makeItem('sc-1', 4, 2, { pinned: false }),
+      ];
+      useLayoutStore.setState({ pages: [[makeItem('old', 0, 0)], [makeItem('p1', 0, 0)]], currentPage: 0 });
+
+      useLayoutStore.getState().updateLayout(nextPage0);
+
+      expect(useLayoutStore.getState().pages[0]).toEqual(nextPage0);
+      expect(useLayoutStore.getState().pages[1]).toEqual([makeItem('p1', 0, 0)]);
+    });
+
+    it('syncs pinned item positions back to pages[0] and writes non-pinned items to currentPage when on page > 0', () => {
+      const pinnedClock = makeItem('clock', 0, 0, { type: 'clock', pinned: true });
+      const pinnedSearch = makeItem('search', 2, 0, { type: 'search', pinned: true });
+      const page0Only = makeItem('p0-only', 5, 0, { pinned: false });
+      const page1Item = makeItem('p1-item', 3, 1, { pinned: false });
+
+      useLayoutStore.setState({
+        pages: [[pinnedClock, pinnedSearch, page0Only], [page1Item]],
+        currentPage: 1,
+      });
+
+      const movedClock = { ...pinnedClock, x: 1, y: 2 };
+      const movedPage1Item = { ...page1Item, x: 6, y: 3 };
+      // Intentionally omit pinnedSearch from newLayout to verify existing pinned items are preserved.
+      useLayoutStore.getState().updateLayout([movedClock, movedPage1Item]);
+
+      expect(useLayoutStore.getState().pages[0]).toEqual([movedClock, pinnedSearch, page0Only]);
+      expect(useLayoutStore.getState().pages[1]).toEqual([movedPage1Item]);
+    });
+  });
+
+  describe('addPage and setCurrentPage', () => {
+    it('adds pages up to MAX_PAGES, switches to the new page, and stops at MAX_PAGES', () => {
+      for (let expectedLength = 2; expectedLength <= MAX_PAGES; expectedLength += 1) {
+        useLayoutStore.getState().addPage();
+        expect(useLayoutStore.getState().pages).toHaveLength(expectedLength);
+        expect(useLayoutStore.getState().currentPage).toBe(expectedLength - 1);
+      }
+
+      useLayoutStore.getState().setCurrentPage(1);
+      useLayoutStore.getState().addPage();
+      expect(useLayoutStore.getState().pages).toHaveLength(MAX_PAGES);
+      expect(useLayoutStore.getState().currentPage).toBe(1);
+
+      useLayoutStore.getState().setCurrentPage(-1);
+      useLayoutStore.getState().setCurrentPage(MAX_PAGES);
+      expect(useLayoutStore.getState().currentPage).toBe(1);
+    });
+  });
+
+  describe('removePage', () => {
+    it('guards against removing page 0 or removing when only one page exists', () => {
+      useLayoutStore.setState({ pages: [[makeItem('a', 0, 0)]], currentPage: 0 });
+      useLayoutStore.getState().removePage(0);
+      expect(useLayoutStore.getState().pages).toHaveLength(1);
+
+      useLayoutStore.setState({ pages: [[makeItem('a', 0, 0)], [makeItem('b', 1, 0)]], currentPage: 1 });
+      useLayoutStore.getState().removePage(0);
+      expect(useLayoutStore.getState().pages).toHaveLength(2);
+      expect(useLayoutStore.getState().currentPage).toBe(1);
+    });
+
+    it('removes a non-zero page, clamps currentPage when at the end, and closes delete dialog', () => {
+      useLayoutStore.setState({
+        pages: [[makeItem('p0', 0, 0)], [makeItem('p1', 1, 0)], [makeItem('p2', 2, 0)]],
+        currentPage: 2,
+        isDeletePageDialogOpen: true,
+      });
+
+      useLayoutStore.getState().removePage(2);
+
+      expect(useLayoutStore.getState().pages.map((p) => p[0]?.i)).toEqual(['p0', 'p1']);
+      expect(useLayoutStore.getState().currentPage).toBe(1);
+      expect(useLayoutStore.getState().isDeletePageDialogOpen).toBe(false);
+
+      // Removing page 1 while viewing page 0 keeps currentPage at 0.
+      useLayoutStore.setState({ currentPage: 0, isDeletePageDialogOpen: true });
+      useLayoutStore.getState().removePage(1);
+      expect(useLayoutStore.getState().pages).toHaveLength(1);
+      expect(useLayoutStore.getState().currentPage).toBe(0);
+      expect(useLayoutStore.getState().isDeletePageDialogOpen).toBe(false);
+    });
+  });
+
+  describe('togglePinned', () => {
+    it('pins and unpins an item when no other page conflicts', () => {
+      const item = makeItem('sc-1', 2, 2, { pinned: false });
+      useLayoutStore.setState({ pages: [[], [item]], currentPage: 1 });
+
+      useLayoutStore.getState().togglePinned('sc-1');
+
+      expect(useLayoutStore.getState().pages[0]).toEqual([{ ...item, pinned: true }]);
+      expect(useLayoutStore.getState().pages[1]).toEqual([]);
+      expect(useToastStore.getState().toasts).toEqual([]);
+
+      useLayoutStore.getState().togglePinned('sc-1');
+
+      expect(useLayoutStore.getState().pages[0]).toEqual([]);
+      expect(useLayoutStore.getState().pages[1]).toEqual([{ ...item, pinned: false }]);
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+
+    it('shows a conflict error toast and keeps pages unchanged when another page leaves no free cell', () => {
+      const page0Item = makeItem('sc-p0', 2, 2, { pinned: false });
+      const fullPage1: LayoutItem[] = Array.from({ length: 128 }, (_, index) =>
+        makeItem(`p1-${index}`, index % 16, Math.floor(index / 16), { pinned: false }),
+      );
+      useLayoutStore.setState({ pages: [[page0Item], fullPage1], currentPage: 0 });
+      const before = JSON.stringify(useLayoutStore.getState().pages);
+
+      useLayoutStore.getState().togglePinned('sc-p0');
+
+      expect(JSON.stringify(useLayoutStore.getState().pages)).toBe(before);
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        message: '其它页面在此位置有内容，无法固定',
+        tone: 'error',
+      });
+    });
+  });
+
+  describe('removeItem transient state cleanup', () => {
+    it('clears openFolderId, contextMenuTarget, editingWidgetId, and draggingFolderShortcut for the removed item', () => {
+      const folder = makeItem('folder-1', 1, 1, { type: 'folder', data: { title: 'Work', items: [] } });
+      useLayoutStore.setState({
+        pages: [[folder]],
+        openFolderId: 'folder-1',
+        contextMenuTarget: { type: 'layout-item', itemId: 'folder-1' },
+        editingWidgetId: 'folder-1',
+        draggingFolderShortcut: { folderId: 'folder-1', shortcutId: 'sc-1' },
+      });
+
+      useLayoutStore.getState().removeItem('folder-1');
+
+      const state = useLayoutStore.getState();
+      expect(state.pages[0]).toEqual([]);
+      expect(state.openFolderId).toBeNull();
+      expect(state.contextMenuTarget).toBeNull();
+      expect(state.editingWidgetId).toBeNull();
+      expect(state.draggingFolderShortcut).toBeNull();
+    });
+
+    it('preserves transient state belonging to other items', () => {
+      const removed = makeItem('sc-remove', 0, 0);
+      const other = makeItem('folder-other', 2, 0, { type: 'folder', data: { items: [] } });
+      useLayoutStore.setState({
+        pages: [[removed, other]],
+        openFolderId: 'folder-other',
+        contextMenuTarget: { type: 'layout-item', itemId: 'folder-other' },
+        editingWidgetId: 'folder-other',
+        draggingFolderShortcut: { folderId: 'folder-other', shortcutId: 'sc-x' },
+      });
+
+      useLayoutStore.getState().removeItem('sc-remove');
+
+      const state = useLayoutStore.getState();
+      expect(state.openFolderId).toBe('folder-other');
+      expect(state.contextMenuTarget).toEqual({ type: 'layout-item', itemId: 'folder-other' });
+      expect(state.editingWidgetId).toBe('folder-other');
+      expect(state.draggingFolderShortcut).toEqual({ folderId: 'folder-other', shortcutId: 'sc-x' });
+    });
+  });
+});
+
+describe('layoutStore setWallpaperSettings GALLERY_KEYS pause reset', () => {
+  const galleryMutations: Array<[keyof WallpaperSettings, Partial<WallpaperSettings>]> = [
+    ['source', { source: 'wallhaven' }],
+    ['bingMarket', { bingMarket: 'en-US' }],
+    ['unsplashTopic', { unsplashTopic: 'architecture' }],
+    ['unsplashCustom', { unsplashCustom: 'minimalist desk' }],
+    ['unsplashOrder', { unsplashOrder: 'latest' }],
+    ['wallhavenTopic', { wallhavenTopic: 'space' }],
+    ['wallhavenCustom', { wallhavenCustom: 'cyberpunk' }],
+    ['wallhavenRange', { wallhavenRange: '1y' }],
+  ];
+
+  it.each(galleryMutations)(
+    'resets paused to false when gallery key "%s" changes',
+    (_key, patch) => {
+      useLayoutStore.setState({
+        wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS, paused: true },
+      });
+
+      useLayoutStore.getState().setWallpaperSettings(patch);
+
+      expect(useLayoutStore.getState().wallpaper).toMatchObject({
+        ...patch,
+        paused: false,
+      });
+    },
+  );
+
+  it('keeps paused intact when setting a gallery key to its already-current value', () => {
+    useLayoutStore.setState({
+      wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS, paused: true },
+    });
+
+    useLayoutStore.getState().setWallpaperSettings({
+      source: DEFAULT_WALLPAPER_SETTINGS.source,
+      bingMarket: DEFAULT_WALLPAPER_SETTINGS.bingMarket,
+    });
+
+    expect(useLayoutStore.getState().wallpaper.paused).toBe(true);
+  });
+
+  it('keeps paused intact when changing non-gallery wallpaper settings', () => {
+    useLayoutStore.setState({
+      wallpaper: { ...DEFAULT_WALLPAPER_SETTINGS, paused: true },
+    });
+
+    useLayoutStore.getState().setWallpaperSettings({
+      blur: 12,
+      dim: 35,
+      rotation: 'hourly',
+      colorId: 'slate',
+      customColor: '#112233',
+      unsplashKey: 'test-key',
+    });
+
+    expect(useLayoutStore.getState().wallpaper).toMatchObject({
+      blur: 12,
+      dim: 35,
+      rotation: 'hourly',
+      colorId: 'slate',
+      customColor: '#112233',
+      unsplashKey: 'test-key',
+      paused: true,
+    });
+  });
+});

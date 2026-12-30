@@ -548,4 +548,73 @@ describe('CommandPalette', () => {
     expect(winTrigger.getAttribute('title')).toBe('命令面板 (Ctrl+K)');
     expect(winTrigger.getAttribute('aria-label')).toBe('命令面板 (Ctrl+K)');
   });
+
+  it('surfaces named workspace switch commands with icons and replaces 第 N 页 badges with workspace names', () => {
+    useLayoutStore.setState({
+      currentPage: 0,
+      pageMeta: [
+        { name: '主页', icon: { type: 'lucide', name: 'home' } },
+        { name: '开发', icon: { type: 'lucide', name: 'code' } },
+      ],
+    });
+
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '开发' } });
+
+    const switchCmd = screen.getByTestId('palette-item-command:switch-page:1');
+    expect(switchCmd.textContent).toContain('切换到「开发」');
+    expect(switchCmd.querySelector('[data-workspace-icon="lucide:code"]')).toBeTruthy();
+
+    // Folder and nested shortcut on page 1 display workspace name badge instead of 第 2 页
+    const linearItem = screen.getByTestId('palette-item-folder-shortcut:folder-work:child-linear');
+    expect(linearItem.textContent).toContain('开发 · 工作区');
+    expect(linearItem.textContent).not.toContain('第 2 页');
+
+    fireEvent.click(switchCmd);
+    expect(useLayoutStore.getState().currentPage).toBe(1);
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+  });
+
+  it('uses CSS theme tokens for glass blur, active selection, icons, and engine badge without hardcoded indigo classes', () => {
+    resetStores();
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const palette = screen.getByTestId('command-palette');
+    expect(palette.className).toContain('backdrop-blur-[length:var(--glass-blur)]');
+    expect(palette.className).not.toContain('backdrop-blur-2xl');
+
+    const activeOption = palette.querySelector('[role="option"][aria-selected="true"]');
+    expect(activeOption).toBeTruthy();
+    expect(activeOption?.className).toContain('bg-[var(--accent-soft)]');
+    expect(activeOption?.className).not.toMatch(/\bindigo-/);
+
+    const input = screen.getByTestId('command-palette-input');
+    fireEvent.change(input, { target: { value: '1+1' } });
+    const calcOption = screen.getByTestId('palette-item-calculator');
+    expect(calcOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(calcOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(calcOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    fireEvent.change(input, { target: { value: '工作区' } });
+    const folderOption = screen.getByTestId('palette-item-folder:folder-work');
+    expect(folderOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(folderOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(folderOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    fireEvent.change(input, { target: { value: '!ddg tokens' } });
+    const fallbackOption = screen.getByTestId('palette-item-web-fallback');
+    expect(fallbackOption.innerHTML).toContain('bg-[var(--accent-soft)]');
+    expect(fallbackOption.innerHTML).toContain('text-[var(--accent)]');
+    expect(fallbackOption.innerHTML).not.toMatch(/\bindigo-/);
+
+    const engineBadge = screen.getByTestId('palette-engine-badge');
+    expect(engineBadge.className).toContain('bg-[var(--accent-soft)]');
+    expect(engineBadge.className).toContain('text-[var(--accent)]');
+    expect(engineBadge.className).toContain('border-[var(--accent)]');
+    expect(engineBadge.className).not.toMatch(/\bindigo-/);
+  });
 });

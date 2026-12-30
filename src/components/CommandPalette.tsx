@@ -40,13 +40,14 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import clsx from 'clsx';
-import { useLayoutStore } from '../store/layoutStore';
+import { useLayoutStore, type PageIcon } from '../store/layoutStore';
 import type { PomodoroStatus } from '../store/migrations';
 import { toast } from '../store/toastStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { openSettingsTab } from './settings/navigation';
 import { openProductivityTab } from './productivityNavigation';
 import { ShortcutIcon } from './ShortcutIcon';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import {
   buildSearchUrl,
   getSearchEngineLabel,
@@ -132,19 +133,21 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function CommandGlyph({
   commandId,
+  pageIcon,
   isZenMode,
   pomodoroStatus,
   wallpaperPaused,
   wallpaperFavorite,
 }: {
   commandId: WorkspaceCommandId;
+  pageIcon?: PageIcon;
   isZenMode: boolean;
   pomodoroStatus: PomodoroStatus;
   wallpaperPaused: boolean;
   wallpaperFavorite: boolean;
 }) {
   if (commandId.startsWith('switch-page:')) {
-    return <Layers size={16} />;
+    return pageIcon ? <WorkspaceIcon icon={pageIcon} size={16} /> : <Layers size={16} />;
   }
 
   switch (commandId) {
@@ -194,6 +197,7 @@ function CommandGlyph({
 export function CommandPalette() {
   const {
     pages,
+    pageMeta,
     currentPage,
     isEditMode,
     isZenMode,
@@ -222,6 +226,7 @@ export function CommandPalette() {
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
+      pageMeta: state.pageMeta,
       currentPage: state.currentPage,
       isEditMode: state.isEditMode,
       isZenMode: state.isZenMode,
@@ -311,6 +316,7 @@ export function CommandPalette() {
     () =>
       searchLocalItems(query, {
         pages,
+        pageMeta,
         currentPage,
         isEditMode,
         isZenMode,
@@ -324,6 +330,7 @@ export function CommandPalette() {
     [
       query,
       pages,
+      pageMeta,
       currentPage,
       isEditMode,
       isZenMode,
@@ -634,7 +641,7 @@ export function CommandPalette() {
         aria-modal="true"
         aria-label="命令面板"
         data-testid="command-palette"
-        className="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/60 bg-white/85 shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/85"
+        className="w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/60 bg-white/85 shadow-[0_24px_64px_-16px_rgba(0,0,0,.28)] backdrop-blur-[length:var(--glass-blur)] dark:border-white/15 dark:bg-zinc-900/85"
       >
         <div className="flex items-center gap-3 border-b border-black/[0.06] px-4 py-3.5 dark:border-white/10">
           <Search
@@ -731,7 +738,7 @@ export function CommandPalette() {
                         className={clsx(
                           'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors',
                           isActive
-                            ? 'bg-indigo-500/12 text-zinc-950 dark:bg-white/15 dark:text-white'
+                            ? 'bg-[var(--accent-soft)] text-zinc-950 dark:text-white'
                             : 'text-zinc-800 hover:bg-black/[0.04] dark:text-zinc-100 dark:hover:bg-white/[0.08]',
                         )}
                       >
@@ -758,7 +765,7 @@ export function CommandPalette() {
 
                         {item.kind === 'calculator' && (
                           <>
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
                               <Calculator size={16} />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -799,15 +806,15 @@ export function CommandPalette() {
                             </div>
                             <span className="shrink-0 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
                               {item.folderTitle
-                                ? `第 ${item.pageNumber} 页 · ${item.folderTitle}`
-                                : `第 ${item.pageNumber} 页`}
+                                ? `${item.pageName} · ${item.folderTitle}`
+                                : item.pageName}
                             </span>
                           </>
                         )}
 
                         {item.kind === 'folder' && (
                           <>
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
                               <FolderOpen size={16} />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -817,7 +824,7 @@ export function CommandPalette() {
                               </div>
                             </div>
                             <span className="shrink-0 rounded-md bg-black/[0.05] px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
-                              第 {item.pageNumber} 页
+                              {item.pageName}
                             </span>
                           </>
                         )}
@@ -827,6 +834,7 @@ export function CommandPalette() {
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05] text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
                               <CommandGlyph
                                 commandId={item.commandId}
+                                pageIcon={item.pageIcon}
                                 isZenMode={isZenMode}
                                 pomodoroStatus={pomodoroStatus}
                                 wallpaperPaused={wallpaperPaused}
@@ -847,7 +855,7 @@ export function CommandPalette() {
 
                         {item.kind === 'web-fallback' && (
                           <>
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
                               {item.mode === 'url' ? (
                                 <Globe size={16} />
                               ) : item.prefixKeyword && item.engineId ? (
@@ -865,7 +873,7 @@ export function CommandPalette() {
                             {item.prefixKeyword && item.engineLabel && (
                               <span
                                 data-testid="palette-engine-badge"
-                                className="shrink-0 rounded-md border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
+                                className="shrink-0 rounded-md border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
                               >
                                 {item.engineLabel}
                               </span>

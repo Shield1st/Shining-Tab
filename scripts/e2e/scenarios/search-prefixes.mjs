@@ -55,11 +55,34 @@ export default async function searchPrefixes(t) {
   await t.page.setViewportSize({ width: 1280, height: 900 });
   await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
 
+  const openSearchSettings = async () => {
+    await t.page.locator('button[title="Settings"]').click();
+    await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
+    await t.page.getByTestId('settings-tab-search').click();
+    await t.page.getByTestId('settings-panel-search').waitFor({ state: 'visible' });
+  };
+
+  const closeSettings = async () => {
+    await t.page.keyboard.press('Escape');
+    await t.page.getByTestId('settings-drawer').waitFor({ state: 'hidden' });
+  };
+
+  const reloadApp = async () => {
+    await t.reload();
+    await t.page.setViewportSize({ width: 1280, height: 900 });
+    await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
+  };
+
+  const readPersistedGeneral = () =>
+    t.page.evaluate(async () => {
+      const stored = await chrome.storage.local.get('shining-layout-storage');
+      const raw = stored['shining-layout-storage'];
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return parsed?.state?.general;
+    });
+
   // 1. 打开设置 -> 搜索分栏，添加自定义引擎并验证 XSS 拦截
-  await t.page.locator('button[title="Settings"]').click();
-  await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
-  await t.page.getByTestId('settings-tab-search').click();
-  await t.page.getByTestId('settings-panel-search').waitFor({ state: 'visible' });
+  await openSearchSettings();
 
   await t.page.getByTestId('custom-engine-add-button').click();
   await t.page.getByTestId('custom-engine-name-input').fill('GitHub');
@@ -79,12 +102,35 @@ export default async function searchPrefixes(t) {
   await t.page.getByTestId('custom-engine-list').waitFor({ state: 'visible' });
   await t.shot('01-search-tab-custom-engines');
 
+  // 1b. 验证非法前缀与大小写不敏感重复前缀校验
+  await t.page.getByTestId('custom-engine-add-button').click();
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'visible' });
+  await t.page.getByTestId('custom-engine-name-input').fill('Invalid Prefix Engine');
+  await t.page.getByTestId('custom-engine-keyword-input').fill('bad prefix');
+  await t.page.getByTestId('custom-engine-template-input').fill('https://example.com/search?q=%s');
+  await t.page.getByTestId('custom-engine-save').click();
+
+  const invalidKeywordError = await t.page.getByTestId('custom-engine-error').textContent();
+  t.assert(
+    invalidKeywordError?.includes('快捷前缀仅支持') && invalidKeywordError?.includes('不能包含空格'),
+    `预期拦截非法前缀 bad prefix，实际提示: ${invalidKeywordError}`,
+  );
+
+  await t.page.getByTestId('custom-engine-keyword-input').fill('GH');
+  await t.page.getByTestId('custom-engine-save').click();
+
+  const duplicateKeywordError = await t.page.getByTestId('custom-engine-error').textContent();
+  t.assert(
+    duplicateKeywordError?.includes('「gh」已存在'),
+    `预期拦截重复前缀 GH（大小写不敏感），实际提示: ${duplicateKeywordError}`,
+  );
+
+  await t.page.getByTestId('custom-engine-cancel').click();
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'hidden' });
+
   // 关闭设置并刷新页面，验证持久化
-  await t.page.keyboard.press('Escape');
-  await t.page.getByTestId('settings-drawer').waitFor({ state: 'hidden' });
-  await t.reload();
-  await t.page.setViewportSize({ width: 1280, height: 900 });
-  await t.page.getByTestId('search-widget').waitFor({ state: 'visible' });
+  await closeSettings();
+  await reloadApp();
 
   // 2. SearchWidget：内置前缀 !b 临时搜索 Bing
   const searchInput = t.page.locator('[data-search-input]');
@@ -154,15 +200,152 @@ export default async function searchPrefixes(t) {
     `缺少 CommandPalette DuckDuckGo 搜索 URL: ${JSON.stringify(opened)}`,
   );
 
-  const persistedEngine = await t.page.evaluate(async () => {
-    const stored = await chrome.storage.local.get('shining-layout-storage');
-    const raw = stored['shining-layout-storage'];
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return parsed?.state?.general?.searchEngine;
-  });
+  const persistedBeforeEdit = await readPersistedGeneral();
   t.assert(
-    persistedEngine === 'google',
-    `全局默认搜索引擎应保持 google，实际: ${persistedEngine}`,
+    persistedBeforeEdit?.searchEngine === 'google',
+    `全局默认搜索引擎应保持 google，实际: ${persistedBeforeEdit?.searchEngine}`,
   );
+
+  // 6. 编辑自定义引擎并覆盖内置前缀 !b，刷新后验证持久化与优先路由
+  await openSearchSettings();
+  const ghRow = t.page.locator('[data-testid^="custom-engine-item-"]', { hasText: 'GitHub' });
+  await ghRow.waitFor({ state: 'visible' });
+  await ghRow.locator('[data-testid^="custom-engine-edit-"]').click();
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'visible' });
+
+  const saveButtonText = (await t.page.getByTestId('custom-engine-save').textContent())?.trim();
+  t.assert(
+    saveButtonText === '保存修改',
+    `编辑模式下保存按钮应显示「保存修改」，实际: ${saveButtonText}`,
+  );
+
+  await t.page.getByTestId('custom-engine-name-input').fill('My Docs');
+  await t.page.getByTestId('custom-engine-keyword-input').fill('b');
+  await t.page
+    .getByTestId('custom-engine-template-input')
+    .fill('https://docs.example.com/search?q=%s');
+  await t.page.getByTestId('custom-engine-save').click();
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'hidden' });
+
+  const editedRow = t.page.locator('[data-testid^="custom-engine-item-"]', { hasText: 'My Docs' });
+  await editedRow.waitFor({ state: 'visible' });
+  const editedRowText = await editedRow.textContent();
+  t.assert(
+    editedRowText?.includes('My Docs') &&
+      editedRowText?.includes('https://docs.example.com/search?q=%s'),
+    `编辑后的行内容不符合预期: ${editedRowText}`,
+  );
+  await t.shot('04-custom-engine-edited');
+
+  await closeSettings();
+  await reloadApp();
+
+  // 刷新后确认编辑结果在存储与设置面板中均已持久化
+  const persistedAfterEdit = await readPersistedGeneral();
+  t.assert(
+    persistedAfterEdit?.customSearchEngines?.length === 1 &&
+      persistedAfterEdit.customSearchEngines[0].name === 'My Docs' &&
+      persistedAfterEdit.customSearchEngines[0].keyword === 'b' &&
+      persistedAfterEdit.customSearchEngines[0].template === 'https://docs.example.com/search?q=%s',
+    `刷新后自定义引擎编辑结果未持久化: ${JSON.stringify(persistedAfterEdit?.customSearchEngines)}`,
+  );
+
+  await openSearchSettings();
+  await t.page
+    .locator('[data-testid^="custom-engine-item-"]', { hasText: 'My Docs' })
+    .waitFor({ state: 'visible' });
+  await closeSettings();
+
+  // SearchWidget：!b hello world 应路由到自定义引擎而非内置 Bing
+  await searchInput.fill('!b hello world');
+  const overrideBadge = t.page.getByTestId('search-prefix-badge');
+  await overrideBadge.waitFor({ state: 'visible' });
+  const overrideBadgeText = await overrideBadge.textContent();
+  t.assert(
+    overrideBadgeText?.includes('My Docs') && !overrideBadgeText?.includes('Bing'),
+    `预期自定义前缀 b 覆盖内置 Bing 徽章，实际: ${overrideBadgeText}`,
+  );
+  await searchInput.press('Enter');
+
+  // CommandPalette：!b hello world 同样应路由到自定义引擎
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
+  await t.page.getByTestId('command-palette-input').fill('!b hello world');
+  await paletteFallback.waitFor({ state: 'visible' });
+  const overridePaletteText = await paletteFallback.textContent();
+  t.assert(
+    overridePaletteText?.includes('使用 My Docs 搜索「hello world」'),
+    `预期命令面板显示自定义引擎 My Docs，实际: ${overridePaletteText}`,
+  );
+  const overridePaletteBadge = await t.page.getByTestId('palette-engine-badge').textContent();
+  t.assert(
+    overridePaletteBadge === 'My Docs',
+    `预期命令面板徽章为 My Docs，实际: ${overridePaletteBadge}`,
+  );
+  await t.page.keyboard.press('Enter');
+  await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
+
+  const openedAfterOverride = await t.page.evaluate(() => window.__openedUrls);
+  t.log('OPENED URLS AFTER OVERRIDE', JSON.stringify(openedAfterOverride));
+  const customOverrideCount = openedAfterOverride.filter(
+    (url) => url === 'https://docs.example.com/search?q=hello%20world',
+  ).length;
+  t.assert(
+    customOverrideCount === 2,
+    `预期 SearchWidget 和 CommandPalette 均打开自定义模板 URL（共 2 次），实际: ${JSON.stringify(openedAfterOverride)}`,
+  );
+  t.assert(
+    !openedAfterOverride.includes('https://www.bing.com/search?q=hello%20world'),
+    `自定义前缀 b 覆盖生效时不应路由到内置 Bing: ${JSON.stringify(openedAfterOverride)}`,
+  );
+
+  // 7. 编辑中删除自定义引擎，验证表单关闭、列表隐藏及刷新后回退内置 Bing
+  await openSearchSettings();
+  const docsRow = t.page.locator('[data-testid^="custom-engine-item-"]', { hasText: 'My Docs' });
+  await docsRow.waitFor({ state: 'visible' });
+  await docsRow.locator('[data-testid^="custom-engine-edit-"]').click();
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'visible' });
+
+  await docsRow.locator('[data-testid^="custom-engine-delete-"]').click();
+  await docsRow.waitFor({ state: 'hidden' });
+  await t.page.getByTestId('custom-engine-form').waitFor({ state: 'hidden' });
+  await t.page.getByTestId('custom-engine-list').waitFor({ state: 'hidden' });
+  await t.shot('05-custom-engine-deleted');
+
+  await closeSettings();
+  await reloadApp();
+
+  const persistedAfterDelete = await readPersistedGeneral();
+  t.assert(
+    Array.isArray(persistedAfterDelete?.customSearchEngines) &&
+      persistedAfterDelete.customSearchEngines.length === 0,
+    `删除并刷新后 customSearchEngines 应为空数组，实际: ${JSON.stringify(persistedAfterDelete?.customSearchEngines)}`,
+  );
+  t.assert(
+    persistedAfterDelete?.searchEngine === 'google',
+    `删除自定义引擎后默认搜索引擎仍应保持 google，实际: ${persistedAfterDelete?.searchEngine}`,
+  );
+
+  // 验证删除后 !b 恢复路由至内置 Bing
+  await searchInput.fill('!b hello world');
+  const restoredBingBadge = t.page.getByTestId('search-prefix-badge');
+  await restoredBingBadge.waitFor({ state: 'visible' });
+  t.assert(
+    (await restoredBingBadge.textContent())?.includes('Bing'),
+    `删除自定义前缀 b 后应恢复显示 Bing 徽章，实际: ${await restoredBingBadge.textContent()}`,
+  );
+  await searchInput.press('Enter');
+
+  const openedAfterDelete = await t.page.evaluate(() => window.__openedUrls);
+  t.log('OPENED URLS AFTER DELETE', JSON.stringify(openedAfterDelete));
+  t.assert(
+    openedAfterDelete.includes('https://www.bing.com/search?q=hello%20world'),
+    `删除自定义前缀 b 后应路由回内置 Bing: ${JSON.stringify(openedAfterDelete)}`,
+  );
+  t.assert(
+    !openedAfterDelete.includes('https://docs.example.com/search?q=hello%20world'),
+    `删除自定义前缀 b 后不应再路由到已删除模板: ${JSON.stringify(openedAfterDelete)}`,
+  );
+
   t.assert(t.pageErrors.length === 0, `存在未捕获页面错误: ${t.pageErrors.length}`);
 }

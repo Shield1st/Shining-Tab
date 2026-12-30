@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
+import { Check, Link2, Pause, Play, Plus, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore, type PomodoroPhase } from '../store/layoutStore';
@@ -261,6 +261,7 @@ function NotesTabView() {
 
 function PomodoroTabView() {
   const {
+    dailyFocus,
     pomodoro,
     settings,
     startPomodoroTimer,
@@ -272,6 +273,7 @@ function PomodoroTabView() {
     setWidgetSettings,
   } = useLayoutStore(
     useShallow((state) => ({
+      dailyFocus: state.productivity.dailyFocus,
       pomodoro: state.productivity.pomodoro,
       settings: state.widgets.pomodoro,
       startPomodoroTimer: state.startPomodoroTimer,
@@ -287,6 +289,9 @@ function PomodoroTabView() {
   const remainingMs = usePomodoroTicker();
   const displayTime = formatPomodoroDisplay(remainingMs, settings.calmMode);
   const phaseName = getPhaseLabel(pomodoro.phase);
+  const trimmedDailyFocus = dailyFocus.trim();
+  const canSyncDailyFocus =
+    trimmedDailyFocus.length > 0 && pomodoro.focusLabel.trim() !== trimmedDailyFocus;
   const statusSubtitle =
     pomodoro.status === 'running'
       ? `${phaseName}进行中`
@@ -336,9 +341,26 @@ function PomodoroTabView() {
             type="text"
             value={pomodoro.focusLabel}
             onChange={(event) => setPomodoroFocusLabel(event.target.value)}
-            placeholder="当前专注事项（可选）"
+            placeholder={
+              trimmedDailyFocus.length > 0
+                ? `默认沿用今日专注：${trimmedDailyFocus}`
+                : '当前专注事项（可选）'
+            }
             className={clsx(inputClass, 'mt-1 text-center')}
           />
+
+          {canSyncDailyFocus && (
+            <button
+              type="button"
+              data-testid="pomodoro-sync-daily-focus"
+              onClick={() => setPomodoroFocusLabel(trimmedDailyFocus)}
+              title={`同步今日专注：${trimmedDailyFocus}`}
+              className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-black/5 px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:bg-black/10 hover:text-zinc-900 dark:bg-white/10 dark:text-zinc-300 dark:hover:bg-white/15 dark:hover:text-white"
+            >
+              <Link2 size={12} className="shrink-0" />
+              <span className="truncate">同步今日专注：{trimmedDailyFocus}</span>
+            </button>
+          )}
 
           <div className="mt-2 flex w-full items-center justify-center gap-2">
             <button

@@ -229,6 +229,38 @@ describe('ProductivityDrawer', () => {
     expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
   });
 
+  it('links dailyFocus with Pomodoro focusLabel via auto-inheritance on start and one-click sync', async () => {
+    resetStore({
+      productivity: {
+        ...DEFAULT_PRODUCTIVITY_STATE,
+        dailyFocus: '完成架构设计评审',
+        pomodoro: { ...DEFAULT_PRODUCTIVITY_STATE.pomodoro, focusLabel: '' },
+      },
+    });
+    localStorage.setItem(PRODUCTIVITY_TAB_KEY, 'pomodoro');
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('productivity-trigger'));
+    await screen.findByTestId('productivity-panel-pomodoro');
+
+    const labelInput = screen.getByTestId('pomodoro-label-input') as HTMLInputElement;
+    expect(labelInput.placeholder).toContain('完成架构设计评审');
+    expect(screen.getByTestId('pomodoro-sync-daily-focus')).toBeTruthy();
+
+    // Starting with blank focusLabel automatically inherits dailyFocus
+    fireEvent.click(screen.getByTestId('pomodoro-toggle-btn'));
+    expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('完成架构设计评审');
+    expect(labelInput.value).toBe('完成架构设计评审');
+    expect(screen.queryByTestId('pomodoro-sync-daily-focus')).toBeNull();
+
+    // Editing focusLabel to something else re-enables one-click sync from dailyFocus
+    fireEvent.change(labelInput, { target: { value: '临时排查线上问题' } });
+    const syncBtn = screen.getByTestId('pomodoro-sync-daily-focus');
+    fireEvent.click(syncBtn);
+    expect(useLayoutStore.getState().productivity.pomodoro.focusLabel).toBe('完成架构设计评审');
+    expect(labelInput.value).toBe('完成架构设计评审');
+  });
+
   it('suppresses desktop context menu inside the ProductivityDrawer dialog', async () => {
     render(<App />);
     fireEvent.click(screen.getByTestId('productivity-trigger'));

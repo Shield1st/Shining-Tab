@@ -10,8 +10,6 @@ import { DeletePageDialog } from './DeletePageDialog';
 import { AddWidgetMenu } from './AddWidgetMenu';
 import { SettingsPanel } from './SettingsPanel';
 import { ContextMenu } from './ContextMenu';
-import { WallpaperControls } from './wallpaper/WallpaperControls';
-import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
 import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import App from '../App';
 
@@ -286,10 +284,13 @@ describe('Overlay Escape and popover dismissal coordination', () => {
     expect(useLayoutStore.getState().isEditMode).toBe(false);
   });
 
-  it('closes WallpaperControls More menu on first Escape without exiting Zen mode, then exits Zen mode on second Escape', () => {
+  it('dismisses WallpaperControls overflow menu in Zen mode on first Escape without exiting Zen mode, then exits on second Escape', () => {
     resetStore({
       isZenMode: true,
-      wallpaper: { ...initialLayoutState.wallpaper, source: 'bing' },
+      wallpaper: {
+        ...initialLayoutState.wallpaper,
+        source: 'bing',
+      },
     });
     useWallpaperRuntime.setState({
       current: {
@@ -310,22 +311,20 @@ describe('Overlay Escape and popover dismissal coordination', () => {
       canGoBack: true,
     });
 
-    function ZenHarness() {
-      useGlobalShortcuts();
-      return <WallpaperControls />;
-    }
-
-    render(<ZenHarness />);
+    render(<App />);
 
     fireEvent.click(screen.getByTitle('更多'));
     expect(screen.getByTestId('wallpaper-controls-menu')).toBeTruthy();
-
-    // First Escape closes only the More menu while Zen mode stays active
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('wallpaper-controls-menu')).toBeNull();
+    expect(screen.getByRole('menu')).toBeTruthy();
     expect(useLayoutStore.getState().isZenMode).toBe(true);
 
-    // Second Escape exits Zen mode
+    // 1st Escape: closes only the wallpaper overflow menu
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('wallpaper-controls-menu')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
+
+    // 2nd Escape: exits Pure Wallpaper mode
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLayoutStore.getState().isZenMode).toBe(false);
   });

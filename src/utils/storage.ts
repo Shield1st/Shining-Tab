@@ -6,6 +6,7 @@ import type { StateStorage } from 'zustand/middleware';
  * `pagehide` / a hidden tab flushes immediately so the last change is never lost.
  */
 export const PERSIST_DEBOUNCE_MS = 250;
+export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 type Backend = {
   get(name: string): Promise<string | null>;
@@ -262,6 +263,7 @@ const storage: StateStorage = {
   async removeItem(name) {
     pending.delete(name);
     removed.add(name);
+    lastKnown.set(name, null);
     schedule();
   },
 };

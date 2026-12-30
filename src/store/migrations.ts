@@ -15,6 +15,7 @@ import {
   type SearchEngineId,
 } from '../utils/searchEngine';
 import { isValidTimeZone } from '../widgets/clock/clockText';
+import { isRecord } from '../utils/record';
 import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 import { DEFAULT_HABIT_ICON, pruneOldCheckIns } from '../widgets/habit/habitUtils';
 
@@ -407,7 +408,6 @@ export const resolveEngineQuery = (settings: WallpaperSettings): string => {
 // ---------------------------------------------------------------------------
 
 type Rec = Record<string, unknown>;
-const isRecord = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const VALID_ITEM_TYPES = new Set([
   'clock',
@@ -814,7 +814,9 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
     city &&
     typeof city.name === 'string' &&
     typeof city.latitude === 'number' &&
-    typeof city.longitude === 'number'
+    Number.isFinite(city.latitude) &&
+    typeof city.longitude === 'number' &&
+    Number.isFinite(city.longitude)
       ? {
           name: city.name,
           latitude: city.latitude,
@@ -1037,9 +1039,6 @@ export const normalizePages = (pages: unknown[]): unknown[][] => {
   return repairPages(typed);
 };
 
-/** Search widths (DESIGN §10.5 revised): short 6 / default 8 / long 10 columns. */
-export const SEARCH_VARIANT_WIDTHS: Record<string, number> = { short: 6, default: 8, long: 10 };
-
 const inferSearchVariant = (w: number): string => (w <= 6 ? 'short' : w <= 8 ? 'default' : 'long');
 
 /** v<5 → v5: shift every item right by V5_COLUMN_SHIFT and give search widgets an explicit width variant. */
@@ -1047,11 +1046,12 @@ const upgradeToV5Pages = (pages: unknown[]): unknown[] =>
   pages.map((page) =>
     (Array.isArray(page) ? page : []).map((item) => {
       if (!isRecord(item)) return item;
-      const next: Rec = { ...item, x: (typeof item.x === 'number' ? item.x : 0) + V5_COLUMN_SHIFT };
+      const baseX = typeof item.x === 'number' && Number.isFinite(item.x) ? item.x : 0;
+      const next: Rec = { ...item, x: baseX + V5_COLUMN_SHIFT };
       if (item.type === 'search') {
         const data = isRecord(item.data) ? item.data : {};
         if (typeof data.variant !== 'string') {
-          const w = typeof item.w === 'number' && item.w > 0 ? item.w : 6;
+          const w = isPositiveFiniteNumber(item.w) ? item.w : 6;
           next.data = { ...data, variant: inferSearchVariant(w) };
         }
       }

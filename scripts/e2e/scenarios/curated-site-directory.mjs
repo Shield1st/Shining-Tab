@@ -100,18 +100,54 @@ export default async function curatedSiteDirectory(t) {
   await t.page.mouse.click(220, 620, { button: 'right' });
   await t.page.getByTestId('context-menu').getByText('添加网页快捷方式', { exact: true }).click();
 
-  const dialog = t.page.getByRole('dialog');
+  const dialog = t.page.getByRole('dialog', { name: '添加网页快捷方式' });
   await dialog.waitFor({ state: 'visible' });
   await dialog.getByRole('tab', { name: '自定义网址' }).waitFor({ state: 'visible' });
-  await dialog.getByRole('tab', { name: '常用网站' }).click();
+  const destinationSelect = dialog.getByLabel('保存到');
+  t.assert((await destinationSelect.inputValue()) === 'page:0', '桌面打开弹窗默认目标应为第 1 页');
 
-  // 2) Verify existing sites across page 2 (GitHub) and folder (Figma) show 已添加 and are disabled.
+  await dialog.getByRole('tab', { name: '常用网站' }).click();
+  t.assert(await destinationSelect.isVisible(), '常用网站标签页应显示共享的保存到选择器');
+  t.assert(
+    await dialog.getByText('点击“添加”可连续加入当前页', { exact: true }).isVisible(),
+    '默认当前页应显示对应底部提示',
+  );
+
+  // 2) Verify destination-scoped 已添加 states when switching between page 1, page 2, and folder-design.
   const githubBtn = dialog.locator('[data-curated-site-id="github"] button');
   const figmaBtn = dialog.locator('[data-curated-site-id="figma"] button');
-  t.assert((await githubBtn.textContent())?.includes('已添加'), '第 2 页已有的 GitHub 应显示已添加');
-  t.assert(await githubBtn.isDisabled(), '已添加的 GitHub 按钮应禁用');
-  t.assert((await figmaBtn.textContent())?.includes('已添加'), '文件夹内已有的 Figma 应显示已添加');
-  t.assert(await figmaBtn.isDisabled(), '已添加的 Figma 按钮应禁用');
+  t.assert(!(await githubBtn.isDisabled()), '目标为第 1 页时，第 2 页的 GitHub 应可添加');
+  t.assert(!(await figmaBtn.isDisabled()), '目标为第 1 页时，文件夹内的 Figma 应可添加');
+
+  await destinationSelect.selectOption('page:1');
+  t.assert(
+    await dialog.getByText('点击“添加”可连续加入第 2 页', { exact: true }).isVisible(),
+    '切换到第 2 页后底部提示应同步更新',
+  );
+  t.assert((await githubBtn.textContent())?.includes('已添加'), '目标为第 2 页时，第 2 页已有的 GitHub 应显示已添加');
+  t.assert(await githubBtn.isDisabled(), '第 2 页已添加的 GitHub 按钮应禁用');
+  t.assert(!(await figmaBtn.isDisabled()), '目标为第 2 页时，第 1 页文件夹内的 Figma 应可添加');
+
+  // Retarget and add DeepSeek directly to page 2 from the 常用网站 tab.
+  const deepseekBtn = dialog.locator('[data-curated-site-id="deepseek"] button');
+  await deepseekBtn.click();
+  t.assert((await deepseekBtn.textContent())?.includes('已添加') && (await deepseekBtn.isDisabled()), 'DeepSeek 添加到第 2 页后应变为已添加');
+
+  await destinationSelect.selectOption('folder:folder-design');
+  t.assert(
+    await dialog.getByText('点击“添加”可连续加入「设计」', { exact: true }).isVisible(),
+    '切换到文件夹后底部提示应显示文件夹名称',
+  );
+  t.assert((await figmaBtn.textContent())?.includes('已添加'), '目标为设计文件夹时，文件夹内已有的 Figma 应显示已添加');
+  t.assert(await figmaBtn.isDisabled(), '文件夹内已添加的 Figma 按钮应禁用');
+  t.assert(!(await githubBtn.isDisabled()), '目标为设计文件夹时，第 2 页的 GitHub 应可添加');
+
+  // Switch back to current page (page 1) before capturing directory screenshot and adding to page 1.
+  await destinationSelect.selectOption('page:0');
+  t.assert(
+    await dialog.getByText('点击“添加”可连续加入当前页', { exact: true }).isVisible(),
+    '切回第 1 页后底部提示应恢复为当前页',
+  );
 
   // Wait for directory icons to load via mocked faviconV2 route before screenshot.
   await t.page.waitForFunction(
@@ -153,18 +189,20 @@ export default async function curatedSiteDirectory(t) {
   await dialog.getByRole('button', { name: '完成', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
 
-  // 5) Verify persisted state and rendered grid icons with zero CSP errors.
+  // 5) Verify persisted state on page 1 and page 2, and rendered grid icons.
   await waitForStored(
     t,
     (state) => {
-      const urls = state.pages[0].filter((item) => item.type === 'shortcut').map((item) => item.data?.url);
+      const page0Urls = state.pages[0].filter((item) => item.type === 'shortcut').map((item) => item.data?.url);
+      const page1Urls = state.pages[1].filter((item) => item.type === 'shortcut').map((item) => item.data?.url);
       return (
-        urls.includes('https://chatgpt.com') &&
-        urls.includes('https://claude.ai') &&
-        urls.includes('https://excalidraw.com')
+        page0Urls.includes('https://chatgpt.com') &&
+        page0Urls.includes('https://claude.ai') &&
+        page0Urls.includes('https://excalidraw.com') &&
+        page1Urls.includes('https://chat.deepseek.com')
       );
     },
-    'curated shortcuts persisted on page 1',
+    'curated shortcuts persisted on page 1 and page 2',
   );
 
   await t.page.waitForFunction(
@@ -177,16 +215,81 @@ export default async function curatedSiteDirectory(t) {
   );
   await t.shot('03-grid-with-curated-sites');
 
-  // 6) Verify edit mode hides the 常用网站 tab.
+  // 6) Open folder-design, click folder-add-shortcut, switch to 常用网站, and add curated sites into the folder.
+  const gridShortcutsBeforeFolderAdd = await t.page.locator('[data-widget-type="shortcut"]').count();
+  await t.page.locator('[data-widget-type="folder"]').filter({ hasText: '设计' }).click();
+  const folderPanel = t.page.locator('[data-folder-panel]');
+  await folderPanel.waitFor({ state: 'visible' });
+  await folderPanel.getByTestId('folder-add-shortcut').click();
+
+  await dialog.waitFor({ state: 'visible' });
+  await t.page.waitForFunction(
+    (expected) => document.querySelector('#shortcut-destination-select')?.value === expected,
+    'folder:folder-design',
+  );
+  await dialog.getByRole('tab', { name: '常用网站' }).click();
+  t.assert(
+    (await destinationSelect.inputValue()) === 'folder:folder-design',
+    '切换到常用网站后应保持选中该文件夹',
+  );
+  t.assert(
+    await dialog.getByText('点击“添加”可连续加入「设计」', { exact: true }).isVisible(),
+    '文件夹添加模式下底部提示应显示该文件夹名称',
+  );
+  t.assert(await dialog.locator('[data-curated-site-id="figma"] button').isDisabled(), '文件夹内已有 Figma 应显示已添加');
+
+  const dribbbleBtn = dialog.locator('[data-curated-site-id="dribbble"] button');
+  const behanceBtn = dialog.locator('[data-curated-site-id="behance"] button');
+  await dribbbleBtn.click();
+  await behanceBtn.click();
+  t.assert(await dialog.isVisible(), '向文件夹连续添加常用网站后弹窗应保持打开');
+  t.assert(await dribbbleBtn.isDisabled(), 'Dribbble 添加到文件夹后应变为已添加');
+  t.assert(await behanceBtn.isDisabled(), 'Behance 添加到文件夹后应变为已添加');
+  await t.shot('04-directory-folder-target');
+
+  await dialog.getByRole('button', { name: '完成', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+
+  await waitForStored(
+    t,
+    (state) => {
+      const folder = state.pages[0].find((item) => item.i === 'folder-design');
+      const folderUrls = (folder?.data?.items ?? []).map((item) => item.url);
+      return (
+        folderUrls.includes('https://dribbble.com') &&
+        folderUrls.includes('https://behance.net')
+      );
+    },
+    'curated shortcuts persisted inside folder-design',
+  );
+
+  const gridShortcutsAfterFolderAdd = await t.page.locator('[data-widget-type="shortcut"]').count();
+  t.assert(
+    gridShortcutsAfterFolderAdd === gridShortcutsBeforeFolderAdd,
+    `向文件夹添加常用网站不应增加桌面背景快捷方式数量 (before=${gridShortcutsBeforeFolderAdd}, after=${gridShortcutsAfterFolderAdd})`,
+  );
+  t.assert(
+    (await folderPanel.locator('[data-folder-shortcut-id]').count()) === 4,
+    '文件夹面板应立即更新为 4 个快捷方式',
+  );
+  await t.shot('05-folder-updated-with-curated-sites');
+
+  // Close folder panel by clicking outside or pressing Escape.
+  await t.page.keyboard.press('Escape');
+  await folderPanel.waitFor({ state: 'hidden' });
+
+  // 7) Verify edit mode hides the 常用网站 tab while keeping 所在位置 visible.
   const chatgptTile = t.page.locator('[data-widget-type="shortcut"]').filter({ hasText: 'ChatGPT' });
   await chatgptTile.click({ button: 'right' });
   await t.page.getByTestId('context-menu').getByRole('menuitem', { name: '编辑' }).click();
-  await dialog.waitFor({ state: 'visible' });
+  const editDialog = t.page.getByRole('dialog', { name: '编辑快捷方式' });
+  await editDialog.waitFor({ state: 'visible' });
   t.assert(
-    (await dialog.getByRole('tab', { name: '常用网站' }).count()) === 0,
+    (await editDialog.getByRole('tab', { name: '常用网站' }).count()) === 0,
     '编辑模式下应隐藏常用网站标签页',
   );
-  await dialog.getByRole('button', { name: '关闭' }).click();
+  t.assert(await editDialog.getByLabel('所在位置').isVisible(), '编辑模式下应保留所在位置选择器');
+  await editDialog.getByRole('button', { name: '关闭' }).click();
 
   const cspErrors = t.consoleErrors.filter((message) =>
     /Content Security Policy|Refused to load|violates the following/im.test(message),

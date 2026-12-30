@@ -405,4 +405,58 @@ describe('debounced persist storage', () => {
     protoRemoveSpy.mockRestore();
     warnSpy.mockRestore();
   });
+
+  it('preserves the final value on rapid setItem -> removeItem -> setItem with the same value within 250ms', async () => {
+    const payload = JSON.stringify({ layout: 'restored-same-value' });
+
+    // Sequence within a single debounce window, verified via timer drain.
+    await storage.setItem(LAYOUT_KEY, payload);
+    await storage.removeItem(LAYOUT_KEY);
+    await storage.setItem(LAYOUT_KEY, payload);
+
+    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS);
+    await flush();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(payload);
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBe(payload);
+
+    // After a clean flush, a rapid removeItem -> setItem with the prior value also preserves it via flushPending.
+    await flushPending();
+    await storage.removeItem(LAYOUT_KEY);
+    await storage.setItem(LAYOUT_KEY, payload);
+    await flushPending();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe(payload);
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBe(payload);
+  });
+
+  it('reads, writes, and removes values through the chrome.storage.local backend', async () => {
+    const chromeStore = new Map<string, string>();
+    const chromeMock = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: chromeStore.get(key) })),
+          set: vi.fn(async (items: Record<string, string>) => {
+            for (const [k, v] of Object.entries(items)) chromeStore.set(k, v);
+          }),
+          remove: vi.fn(async (key: string) => {
+            chromeStore.delete(key);
+          }),
+        },
+      },
+    };
+    vi.stubGlobal('chrome', chromeMock);
+
+    const value = JSON.stringify({ backend: 'chrome-local' });
+    await storage.setItem(LAYOUT_KEY, value);
+    await flushPending();
+    expect(chromeMock.storage.local.set).toHaveBeenCalledWith({ [LAYOUT_KEY]: value });
+    expect(chromeStore.get(LAYOUT_KEY)).toBe(value);
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBe(value);
+    expect(chromeMock.storage.local.get).toHaveBeenCalledWith(LAYOUT_KEY);
+
+    await storage.removeItem(LAYOUT_KEY);
+    await flushPending();
+    expect(chromeMock.storage.local.remove).toHaveBeenCalledWith(LAYOUT_KEY);
+    expect(chromeStore.has(LAYOUT_KEY)).toBe(false);
+    await expect(storage.getItem(LAYOUT_KEY)).resolves.toBeNull();
+  });
 });

@@ -2,6 +2,8 @@
  * Weather cache + request pipeline shared by the new-tab page and the service worker
  * (DESIGN §10.4.1). No React imports here: the service worker imports this module directly.
  */
+import { LAYOUT_STORAGE_KEY } from '../../utils/storage';
+
 export interface WeatherCurrent {
   temperature: number;
   apparentTemperature: number;
@@ -43,7 +45,6 @@ export const LEGACY_WEATHER_CACHE_PREFIX = 'shining_weather_v2:';
 export const LEGACY_WEATHER_CACHE_KEY = 'shining_weather';
 /** One-time marker written after legacy weather cache keys are migrated and cleaned up. */
 export const LEGACY_WEATHER_MIGRATED_KEY = 'weather_cache_migrated';
-export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 /** Page refreshes a cached snapshot this much older in the background. */
 export const WEATHER_REFRESH_INTERVAL_MS = 60 * 60 * 1000;

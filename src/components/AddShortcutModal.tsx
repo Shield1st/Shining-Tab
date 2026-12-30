@@ -6,7 +6,7 @@ import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import {
   CURATED_SITES,
   CURATED_SITE_FILTER_OPTIONS,
-  collectExistingShortcutUrls,
+  collectDestinationShortcutUrls,
   filterCuratedSites,
   getSiteHostname,
   normalizeSiteUrlForDedup,
@@ -46,6 +46,38 @@ const MODAL_MODE_TABS: readonly { id: ModalModeTab; label: string }[] = [
 
 function createCuratedShortcutId(siteId: string): string {
   return `shortcut-${siteId}-${Date.now()}`;
+}
+
+type ParsedShortcutDestination = {
+  targetFolderId: string | null;
+  targetPageIndex: number;
+};
+
+function parseShortcutDestination(
+  destination: string,
+  fallbackPageIndex: number,
+): ParsedShortcutDestination {
+  if (destination.startsWith('folder:')) {
+    const folderId = destination.slice('folder:'.length);
+    if (folderId) {
+      return {
+        targetFolderId: folderId,
+        targetPageIndex: fallbackPageIndex,
+      };
+    }
+  }
+
+  const parsedPageIndex = destination.startsWith('page:')
+    ? Number.parseInt(destination.slice('page:'.length), 10)
+    : fallbackPageIndex;
+
+  return {
+    targetFolderId: null,
+    targetPageIndex:
+      Number.isFinite(parsedPageIndex) && parsedPageIndex >= 0
+        ? parsedPageIndex
+        : fallbackPageIndex,
+  };
 }
 
 type IconEditorTab = 'auto' | 'text' | 'emoji' | 'manual';
@@ -107,7 +139,15 @@ export function AddShortcutModal() {
   const effectiveModeTab: ModalModeTab = showModeTabs ? modeTab : 'custom';
   const activeTab: IconEditorTab = iconMode === 'letter' ? 'text' : iconMode;
 
-  const existingShortcutUrls = useMemo(() => collectExistingShortcutUrls(pages), [pages]);
+  const destinationShortcutUrls = useMemo(
+    () => collectDestinationShortcutUrls(pages, destination),
+    [pages, destination],
+  );
+
+  const parsedDestination = useMemo(
+    () => parseShortcutDestination(destination, currentPage),
+    [destination, currentPage],
+  );
 
   const filteredCuratedSites = useMemo(
     () => filterCuratedSites(CURATED_SITES, directoryCategory, directoryQuery),
@@ -129,6 +169,23 @@ export function AddShortcutModal() {
     });
     return folders;
   }, [pages]);
+
+  const directoryFooterText = useMemo(() => {
+    if (parsedDestination.targetFolderId) {
+      const targetFolder = folderOptions.find(
+        (folder) => folder.id === parsedDestination.targetFolderId,
+      );
+      if (targetFolder) {
+        return `点击“添加”可连续加入「${targetFolder.title}」`;
+      }
+    }
+
+    if (parsedDestination.targetPageIndex === currentPage) {
+      return '点击“添加”可连续加入当前页';
+    }
+
+    return `点击“添加”可连续加入${getPageDisplayName(parsedDestination.targetPageIndex, pageMeta)}`;
+  }, [currentPage, folderOptions, pageMeta, parsedDestination]);
 
   const cancelActiveFetch = useCallback(() => {
     fetchTokenRef.current += 1;
@@ -307,15 +364,30 @@ export function AddShortcutModal() {
 
   const handleAddCuratedSite = (site: CuratedSite) => {
     const normalized = normalizeSiteUrlForDedup(site.url);
-    if (normalized && existingShortcutUrls.has(normalized)) {
+    if (normalized && destinationShortcutUrls.has(normalized)) {
+      return;
+    }
+
+    const { targetFolderId, targetPageIndex } = parseShortcutDestination(destination, currentPage);
+    const id = createCuratedShortcutId(site.id);
+
+    if (targetFolderId) {
+      addShortcutToFolder(targetFolderId, {
+        id,
+        title: site.title,
+        url: site.url,
+        iconMode: 'auto',
+      });
       return;
     }
 
     const size = DEFAULT_ITEM_SIZES.shortcut;
-    const position = pendingAddPosition ?? { x: 0, y: Infinity };
+    const usePendingPosition = targetPageIndex === currentPage && Boolean(pendingAddPosition);
+    const position =
+      usePendingPosition && pendingAddPosition ? pendingAddPosition : { x: 0, y: Infinity };
     const added = addItem(
       {
-        i: createCuratedShortcutId(site.id),
+        i: id,
         x: position.x,
         y: position.y,
         w: size.w,
@@ -327,12 +399,12 @@ export function AddShortcutModal() {
           iconMode: 'auto',
         },
       },
-      currentPage,
+      targetPageIndex,
     );
 
     if (!added) return;
 
-    if (pendingAddPosition) {
+    if (usePendingPosition) {
       setPendingAddPosition(null);
     }
   };
@@ -407,13 +479,7 @@ export function AddShortcutModal() {
       iconEmoji: normalizedIconEmoji,
     };
 
-    const targetFolderId = destination.startsWith('folder:')
-      ? destination.slice('folder:'.length)
-      : null;
-    const parsedPageIndex = destination.startsWith('page:')
-      ? Number.parseInt(destination.slice('page:'.length), 10)
-      : currentPage;
-    const targetPageIndex = Number.isFinite(parsedPageIndex) ? parsedPageIndex : currentPage;
+    const { targetFolderId, targetPageIndex } = parseShortcutDestination(destination, currentPage);
 
     if (editingFolderShortcut) {
       updateFolderShortcut(
@@ -709,6 +775,39 @@ export function AddShortcutModal() {
         </div>
       )}
 
+      <div className="px-6 pb-3.5">
+        <label
+          htmlFor="shortcut-destination-select"
+          className="mb-1.5 block text-[12.5px] font-medium text-zinc-600 dark:text-zinc-300"
+        >
+          {isEditing ? '所在位置' : '保存到'}
+        </label>
+        <select
+          id="shortcut-destination-select"
+          aria-label={isEditing ? '所在位置' : '保存到'}
+          value={destination}
+          onChange={(event) => setDestination(event.target.value)}
+          className="w-full rounded-xl border border-white/70 bg-white/60 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/90 focus:ring-4 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80"
+        >
+          <optgroup label="页面">
+            {pages.map((_, pageIndex) => (
+              <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
+                {getPageDisplayName(pageIndex, pageMeta)}
+              </option>
+            ))}
+          </optgroup>
+          {folderOptions.length > 0 && (
+            <optgroup label="文件夹">
+              {folderOptions.map((folder) => (
+                <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
+                  {getPageDisplayName(folder.pageIndex, pageMeta)} · {folder.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </div>
+
       {effectiveModeTab === 'directory' ? (
         <>
           <div className="space-y-3 px-6 pb-4">
@@ -764,7 +863,7 @@ export function AddShortcutModal() {
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {filteredCuratedSites.map((site) => {
                     const normalized = normalizeSiteUrlForDedup(site.url);
-                    const isAdded = Boolean(normalized && existingShortcutUrls.has(normalized));
+                    const isAdded = Boolean(normalized && destinationShortcutUrls.has(normalized));
                     const hostname = getSiteHostname(site.url);
 
                     return (
@@ -840,7 +939,7 @@ export function AddShortcutModal() {
 
           <GlassModalFooter>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              点击“添加”可连续加入当前页
+              {directoryFooterText}
             </span>
             <button
               type="button"
@@ -918,39 +1017,6 @@ export function AddShortcutModal() {
                   showEmptyPlaceholder={true}
                 />
               </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="shortcut-destination-select"
-                className="mb-1.5 block text-[12.5px] font-medium text-zinc-600 dark:text-zinc-300"
-              >
-                {isEditing ? '所在位置' : '添加到'}
-              </label>
-              <select
-                id="shortcut-destination-select"
-                aria-label={isEditing ? '所在位置' : '添加到'}
-                value={destination}
-                onChange={(event) => setDestination(event.target.value)}
-                className="w-full rounded-xl border border-white/70 bg-white/60 px-3.5 py-2 text-sm text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/90 focus:ring-4 focus:ring-[var(--accent-soft)] dark:border-white/10 dark:bg-white/[0.07] dark:text-zinc-100 dark:focus:bg-zinc-900/80"
-              >
-                <optgroup label="页面">
-                  {pages.map((_, pageIndex) => (
-                    <option key={`page:${pageIndex}`} value={`page:${pageIndex}`}>
-                      {getPageDisplayName(pageIndex, pageMeta)}
-                    </option>
-                  ))}
-                </optgroup>
-                {folderOptions.length > 0 && (
-                  <optgroup label="文件夹">
-                    {folderOptions.map((folder) => (
-                      <option key={`folder:${folder.id}`} value={`folder:${folder.id}`}>
-                        {getPageDisplayName(folder.pageIndex, pageMeta)} · {folder.title}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
             </div>
 
             <div className="space-y-2.5">

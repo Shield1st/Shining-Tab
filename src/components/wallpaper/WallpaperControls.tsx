@@ -7,6 +7,7 @@ import { controlInfo, dislikeLabel } from '../../wallpaper/presentation';
 import { Z_INDEX } from '../../utils/overlayGuard';
 import { AnchoredPopover } from '../AnchoredPopover';
 import { openSettingsTab } from '../settings/navigation';
+import { useZenChromeVisibility } from '../../hooks/useZenChromeVisibility';
 
 const idle =
   'opacity-60 transition-opacity duration-200 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100';
@@ -29,9 +30,17 @@ export function WallpaperControls() {
   const downloadOriginal = useWallpaperRuntime((state) => state.downloadOriginal);
   const refillSource = useWallpaperRuntime((state) => state.refillSource);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
-  if (isEditMode || wallpaperSource === 'color') return null;
+  const isVisibleBar = !isEditMode && wallpaperSource !== 'color';
+  const isMenuActive = menuOpen && isVisibleBar;
+  const isZenChromeVisible = useZenChromeVisibility(isZenMode, {
+    pinned: isVisibleBar && (hovered || focused || isMenuActive),
+  });
+
+  if (!isVisibleBar) return null;
 
   const loading = status === 'loading' && !current;
   const failed = status === 'error' && !current;
@@ -42,12 +51,20 @@ export function WallpaperControls() {
     <div
       data-testid="wallpaper-controls"
       style={{ zIndex: Z_INDEX.fixedChrome }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocused(false);
+        }
+      }}
       className={clsx(
         'group fixed bottom-4 right-4 flex items-center gap-1 rounded-full bg-black/25 p-1.5 text-white shadow-sm backdrop-blur-md',
         isZenMode &&
           clsx(
             'transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none',
-            menuOpen ? 'opacity-100' : 'opacity-0',
+            isZenChromeVisible ? 'opacity-100' : 'opacity-0',
           ),
       )}
     >

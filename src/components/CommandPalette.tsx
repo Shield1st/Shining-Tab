@@ -67,7 +67,7 @@ import {
   type WorkspaceCommandId,
 } from '../utils/localSearch';
 import { evaluateSafeMath } from '../utils/safeMath';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { normalizeShortcutUrl, openExternalUrl } from '../utils/safeUrl';
 
 interface CalculatorItem {
@@ -629,7 +629,8 @@ export function CommandPalette() {
   return (
     <div
       data-testid="command-palette-backdrop"
-      className="fixed inset-0 z-[1000] flex items-start justify-center bg-black/25 px-4 pt-[12vh] backdrop-blur-sm dark:bg-black/45"
+      style={{ zIndex: Z_INDEX.commandPalette }}
+      className="fixed inset-0 flex items-start justify-center bg-black/25 px-4 pt-[12vh] backdrop-blur-sm dark:bg-black/45"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           dismissPalette();

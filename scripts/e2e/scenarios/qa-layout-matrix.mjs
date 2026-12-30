@@ -132,7 +132,7 @@ export default async function qaLayoutMatrix(t) {
   t.log('1280 METRICS', JSON.stringify({ layout: compact.layout, scrollWidth: compact.scrollWidth }));
   assertMatrix(t, '1280x720 md', compact, 1121, 88);
   // 设置抽屉在 1280 下也应完整可见
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const drawer = await t.page.getByTestId('settings-drawer').boundingBox();
   t.log('1280 DRAWER', JSON.stringify(drawer));
@@ -153,7 +153,7 @@ export default async function qaLayoutMatrix(t) {
   await t.shot('53-matrix-2560-lg');
 
   // 编辑模式：搜索框不可交互
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   const searchInput = t.page.locator('[data-search-input]');
   const inputBox = await searchInput.boundingBox();
@@ -175,7 +175,7 @@ export default async function qaLayoutMatrix(t) {
   await seed([fullPage]);
   t.assert((await t.page.locator('[data-widget-type="shortcut"]').count()) === 128, '整页应有 128 个快捷方式');
   await t.shot('55-full-page');
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   await t.page.mouse.click(20, 1200, { button: 'right' });
   await t.page.getByTestId('context-menu').getByText('添加组件', { exact: true }).click();

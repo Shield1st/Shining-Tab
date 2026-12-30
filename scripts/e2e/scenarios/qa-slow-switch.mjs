@@ -38,7 +38,7 @@ export default async function qaSlowSwitch(t) {
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state, version: 5 }) });
   await t.reload();
   await t.page.getByText('切换测试 A · Bing', { exact: true }).waitFor({ timeout: 30_000 });
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-wallhaven').click();

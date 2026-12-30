@@ -12,7 +12,7 @@ import clsx from 'clsx'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
-import { markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
+import { Z_INDEX, markEscapeEventHandled, useOverlayEscape } from '../utils/overlayGuard'
 import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
 
 function getOriginMotion(originElement: HTMLElement | null) {
@@ -653,7 +653,10 @@ export function ShortcutFolderPanel() {
   return (
     <AnimatePresence>
       {folderItem && (
-        <div className="pointer-events-none fixed inset-0 z-[120]">
+        <div
+          style={{ zIndex: Z_INDEX.folderPanel }}
+          className="pointer-events-none fixed inset-0"
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: draggingFolderShortcut ? 0.72 : 1 }}

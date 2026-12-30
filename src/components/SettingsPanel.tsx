@@ -8,7 +8,7 @@ import { AppearanceTab } from './settings/AppearanceTab';
 import { WidgetsTab } from './settings/WidgetsTab';
 import { SearchTab } from './settings/SearchTab';
 import { DataTab } from './settings/DataTab';
-import { useOverlayEscape } from '../utils/overlayGuard';
+import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 const TABS: { id: SettingsTab; name: string }[] = [
@@ -67,7 +67,8 @@ export function SettingsPanel() {
 
   return (
     <div
-      className="fixed inset-0 z-[999] flex justify-end bg-black/20 backdrop-blur-sm"
+      style={{ zIndex: Z_INDEX.drawer }}
+      className="fixed inset-0 flex justify-end bg-black/20 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) toggleSettings();
       }}

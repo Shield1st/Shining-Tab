@@ -115,7 +115,7 @@ export default async function appearanceThemes(t) {
     });
 
   const openAppearanceTab = async () => {
-    await t.page.locator('button[title="Settings"]').click();
+    await t.page.locator('button[title="设置"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('settings-tab-appearance').click();
     await t.page.getByTestId('settings-panel-appearance').waitFor({ state: 'visible' });
@@ -235,16 +235,16 @@ export default async function appearanceThemes(t) {
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
 
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.getByTestId('add-widget-trigger').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.getByTestId('add-widget-button').waitFor({ state: 'visible' });
   const addBtnBg = await t.page
-    .getByTestId('add-widget-trigger')
+    .getByTestId('add-widget-button')
     .evaluate((el) => window.getComputedStyle(el).backgroundColor);
   t.assert(
     addBtnBg === EXPECTED_LIGHT_PRESETS.jade.accentRgb,
     `jade: + 添加按钮背景应为 ${EXPECTED_LIGHT_PRESETS.jade.accentRgb}，实际 ${addBtnBg}`,
   );
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
 
   // Wait for debounced chrome.storage write before reload
   await t.page.waitForTimeout(500);
@@ -307,7 +307,7 @@ export default async function appearanceThemes(t) {
   t.assert(tokens.accent === '#f43f5e', `刷新后自定义强调色应保持 #f43f5e，实际 ${tokens.accent}`);
 
   // 4. Backup export & import roundtrip preserves basePreset and custom appearance settings
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByRole('button', { name: '导出备份' }).waitFor({ state: 'visible' });
@@ -330,7 +330,7 @@ export default async function appearanceThemes(t) {
   await t.clearAll();
   await t.reload();
   await t.page.setViewportSize({ width: 1280, height: 900 });
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(backupPath);
@@ -339,7 +339,7 @@ export default async function appearanceThemes(t) {
   const loadPromise = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
-  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
   await t.page.waitForTimeout(500);
 
   tokens = await readRootTokens();

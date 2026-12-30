@@ -59,7 +59,7 @@ const setRange = (page, testId, value) =>
   }, value);
 
 const upload = async (t, file, count) => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('local-file-input').setInputFiles(file);
   await t.page.waitForFunction((expected) => document.querySelectorAll('[data-testid="local-tile"]').length >= expected, count, { timeout: 30_000 });
@@ -87,7 +87,7 @@ export default async function qaTone(t) {
   await t.shot('70-white-wallpaper');
 
   // 打开设置：浅色 UI
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const whiteDrawer = await toneMetrics(t.page);
   t.log('WHITE DRAWER', JSON.stringify(whiteDrawer));
@@ -104,7 +104,7 @@ export default async function qaTone(t) {
   t.assert(black.fg === '#ffffff', `黑图 --fg 应为 #ffffff，实际 ${black.fg}`);
   await t.shot('72-black-wallpaper');
 
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const blackDrawer = await toneMetrics(t.page);
   t.log('BLACK DRAWER', JSON.stringify(blackDrawer));
@@ -119,7 +119,7 @@ export default async function qaTone(t) {
   t.assert(snow.labelColor === 'rgb(24, 24, 27)', `雪景图标签应为深色，实际 ${snow.labelColor}`);
 
   // 遮罩 60% 后应改为浅色字（0.9×0.4=0.36）
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await setRange(t.page, 'dim-slider', 60);
@@ -166,7 +166,7 @@ export default async function qaTone(t) {
   t.assert(afterReload.tone === 'dark', `刷新后亮图胶囊底页面文字应仍为深色，实际 ${afterReload.tone}`);
 
   // 手动深色覆盖白图
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-appearance').click();
   await t.page.getByTestId('label-style-dark').click();
@@ -177,7 +177,7 @@ export default async function qaTone(t) {
   await t.page.keyboard.press('Escape');
 
   // 纯色预设 tone
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('wallpaper-source-color').click();

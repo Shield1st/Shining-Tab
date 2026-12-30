@@ -103,8 +103,8 @@ export default async function undoDeleteToast(t) {
   await t.reload();
 
   // 1. Edit mode: verify delete button has title="删除", delete multi-shortcut folder, then undo
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
 
   const folderWidget = t.page.locator('[data-widget-id="folder-work"]');
   await folderWidget.waitFor({ state: 'visible' });
@@ -118,6 +118,26 @@ export default async function undoDeleteToast(t) {
   await toaster.waitFor({ state: 'visible' });
   const toastText = await toaster.textContent();
   t.assert(toastText?.includes('已删除「工作常用」'), `Toast 应显示已删除文件夹名称，实际: ${toastText}`);
+
+  const overlapCheck = await t.page.evaluate(() => {
+    const toastEl = document.querySelector('[data-testid="toaster"]');
+    const indicatorEl = document.querySelector('.fixed.bottom-8');
+    if (!toastEl || !indicatorEl) return null;
+    const tr = toastEl.getBoundingClientRect();
+    const ir = indicatorEl.getBoundingClientRect();
+    const intersects = !(
+      tr.right <= ir.left ||
+      tr.left >= ir.right ||
+      tr.bottom <= ir.top ||
+      tr.top >= ir.bottom
+    );
+    return { intersects, tr: { top: tr.top, bottom: tr.bottom }, ir: { top: ir.top, bottom: ir.bottom } };
+  });
+  t.assert(overlapCheck !== null, 'Toaster 和 PageIndicator 均应可见');
+  t.assert(
+    !overlapCheck.intersects,
+    `Toaster 不应与 PageIndicator 重叠: ${JSON.stringify(overlapCheck)}`,
+  );
   await t.shot('01-undo-toast-after-folder-delete');
 
   const undoButton = toaster.getByTestId('toast-action');
@@ -140,8 +160,8 @@ export default async function undoDeleteToast(t) {
   );
 
   // 2. Exit edit mode, delete pinned clock via context menu, then undo and verify pinned state persists across pages
-  await t.page.locator('button[title="Done"]').click();
-  await t.page.locator('button[title="Edit Layout"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="完成"]').click();
+  await t.page.locator('button[title="编辑布局"]').waitFor({ state: 'visible' });
 
   const clockPin = t.page.locator('[data-widget-id="clock-pin"]');
   await clockPin.click({ button: 'right' });

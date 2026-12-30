@@ -3,6 +3,7 @@ import { Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
+import { Z_INDEX } from '../utils/overlayGuard';
 import { MAX_PAGES, useLayoutStore } from '../store/layoutStore';
 import { getPageDisplayName, hasCustomPageMeta } from '../utils/workspacePages';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -66,8 +67,9 @@ export function PageIndicator() {
     <div
       data-testid="workspace-switcher"
       data-position={position}
+      style={{ zIndex: Z_INDEX.fixedChrome }}
       className={clsx(
-        'fixed left-1/2 z-50 -translate-x-1/2',
+        'fixed left-1/2 -translate-x-1/2',
         position === 'top' ? 'top-6' : 'bottom-8',
       )}
     >

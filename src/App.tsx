@@ -7,6 +7,7 @@ import { useLayoutStore } from './store/layoutStore'
 import { resolveEngineQuery } from './store/migrations'
 import { ContextMenuHost } from './components/ContextMenuHost'
 import { CommandPalette } from './components/CommandPalette'
+import { ShortcutHelpModal } from './components/ShortcutHelpModal'
 import { PageIndicator } from './components/PageIndicator'
 import { FocusGlanceBar } from './components/FocusGlanceBar'
 import { ZenHeroClock } from './components/ZenHeroClock'
@@ -22,6 +23,7 @@ import { usePomodoroTicker } from './hooks/usePomodoroTicker'
 import { usePomodoroAmbientAudio } from './hooks/usePomodoroAmbientAudio'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { Z_INDEX, useOverlayEscape } from './utils/overlayGuard'
+import { getToolbarActionTooltip } from './utils/shortcutRegistry'
 import { openProductivityTab } from './components/productivityNavigation'
 import { formatPomodoroDisplay, getPhaseLabel } from './widgets/pomodoro/pomodoroTimer'
 import {
@@ -98,16 +100,6 @@ function captureFolderDragRects(): FolderDragRectCache {
   }
 }
 
-function isMacPlatform(): boolean {
-  if (typeof navigator === 'undefined') return false
-  const platform =
-    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
-    navigator.platform ||
-    navigator.userAgent ||
-    ''
-  return /mac|iphone|ipad|ipod/i.test(platform)
-}
-
 function App() {
   const {
     isEditMode,
@@ -126,6 +118,7 @@ function App() {
     openFolderId,
     isDeletePageDialogOpen,
     isCommandPaletteOpen,
+    isShortcutHelpOpen,
     toggleCommandPalette,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
@@ -153,6 +146,7 @@ function App() {
       openFolderId: state.openFolderId,
       isDeletePageDialogOpen: state.isDeletePageDialogOpen,
       isCommandPaletteOpen: state.isCommandPaletteOpen,
+      isShortcutHelpOpen: state.isShortcutHelpOpen,
       toggleCommandPalette: state.toggleCommandPalette,
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
@@ -173,7 +167,11 @@ function App() {
   const [hasOpenedFolder, setHasOpenedFolder] = useState(false)
   const [hasOpenedDeleteDialog, setHasOpenedDeleteDialog] = useState(false)
   const [folderExtractPreview, setFolderExtractPreview] = useState<FolderExtractPreviewState>(null)
-  const commandPaletteTooltip = isMacPlatform() ? '命令面板 (⌘K)' : '命令面板 (Ctrl+K)'
+  const commandPaletteTooltip = getToolbarActionTooltip('command-palette')
+  const zenModeTooltip = getToolbarActionTooltip('zen-mode')
+  const zenModeExitTooltip = getToolbarActionTooltip('zen-mode-exit')
+  const productivityTooltip = getToolbarActionTooltip('productivity')
+  const settingsTooltip = getToolbarActionTooltip('settings')
 
   if (openFolderId && !hasOpenedFolder) {
     setHasOpenedFolder(true)
@@ -468,6 +466,7 @@ function App() {
       <WallpaperControls />
       <Toaster />
       {isCommandPaletteOpen && <CommandPalette />}
+      {isShortcutHelpOpen && <ShortcutHelpModal />}
 
       {draggingShortcutData && activeFolderExtractPreview?.mode === 'valid' && (
         <div
@@ -620,8 +619,8 @@ function App() {
               type="button"
               data-testid="zen-mode-trigger"
               onClick={toggleZenMode}
-              title="退出纯净壁纸"
-              aria-label="退出纯净壁纸"
+              title={zenModeExitTooltip}
+              aria-label={zenModeExitTooltip}
               aria-pressed={true}
               className="flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-0 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:text-zinc-100"
             >
@@ -658,8 +657,8 @@ function App() {
                 data-testid="zen-mode-trigger"
                 onClick={toggleZenMode}
                 className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
-                title="纯净壁纸"
-                aria-label="纯净壁纸"
+                title={zenModeTooltip}
+                aria-label={zenModeTooltip}
                 aria-pressed={false}
               >
                 <Maximize2 size={18} />
@@ -675,8 +674,8 @@ function App() {
                     ? 'bg-white text-[var(--accent)] shadow-sm dark:bg-zinc-700 dark:text-white'
                     : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
                 )}
-                title="效率面板"
-                aria-label="效率面板"
+                title={productivityTooltip}
+                aria-label={productivityTooltip}
               >
                 <ListTodo size={18} />
               </button>
@@ -702,8 +701,8 @@ function App() {
                 data-testid="settings-trigger"
                 onClick={toggleSettings}
                 className="rounded-full p-2.5 text-zinc-700 transition-all active:scale-95 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10"
-                title="设置"
-                aria-label="设置"
+                title={settingsTooltip}
+                aria-label={settingsTooltip}
               >
                 <Settings size={18} />
               </button>

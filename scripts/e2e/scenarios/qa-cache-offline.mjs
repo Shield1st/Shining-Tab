@@ -48,7 +48,7 @@ export default async function qaCacheOffline(t) {
   await t.seedStorage({ [LAYOUT_KEY]: JSON.stringify({ state, version: 5 }) });
   await t.reload();
   await t.page.getByText('缓存壁纸 A · Bing', { exact: true }).waitFor({ timeout: 30_000 });
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('cache-stats').waitFor({ state: 'visible' });
   await t.page.waitForFunction(() => /已缓存 [3-9] 张/.test(document.querySelector('[data-testid="cache-stats"]')?.textContent ?? ''), undefined, { timeout: 30_000 });
   t.log('CACHE STATS BEFORE OFFLINE', await t.page.getByTestId('cache-stats').innerText());
@@ -82,7 +82,7 @@ export default async function qaCacheOffline(t) {
   await t.shot('K0-offline-cache');
 
   // 设置中的错误行（refill 失败）不应清空壁纸
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-tab-wallpaper').click();
   await t.page.getByTestId('source-status').waitFor({ state: 'visible' });
   await t.page.waitForTimeout(800);

@@ -177,7 +177,7 @@ export default async function timeProgressWidget(t) {
   await assertNoOverflow(t, 'time-progress-wide');
 
   // 5. Switch calendar weekStartsOn to sunday and verify 本周 updates immediately without reload
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-calendar').waitFor({ state: 'visible' });

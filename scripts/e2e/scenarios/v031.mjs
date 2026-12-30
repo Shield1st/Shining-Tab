@@ -96,7 +96,7 @@ const openSearchAppearance = async (t) => {
 };
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };

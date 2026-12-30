@@ -195,7 +195,7 @@ export default async function crossTabSync(t) {
     const tabBInitialDark = await tabB.evaluate(() => document.documentElement.classList.contains('dark'));
     t.assert(!tabBInitialDark, '初始 mist 浅色纯色壁纸下 Tab B 不应包含 dark 类');
 
-    await t.page.locator('button[title="设置"]').click();
+    await t.page.locator('[data-testid="settings-trigger"]').click();
     await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
     await t.page.getByTestId('settings-tab-appearance').click();
     await t.page.getByTestId('theme-preset-jade').click();

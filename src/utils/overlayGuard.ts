@@ -9,6 +9,7 @@ export type OverlayLayer =
   | 'workspace-meta-popover'
   | 'widget-appearance-popover'
   | 'search-engine-menu'
+  | 'shortcut-help-modal'
   | 'delete-page-dialog'
   | 'add-shortcut-modal'
   | 'countdown-editor-modal'
@@ -24,6 +25,7 @@ export const OVERLAY_PRIORITY: Record<OverlayLayer, number> = {
   'workspace-meta-popover': 65,
   'widget-appearance-popover': 60,
   'search-engine-menu': 60,
+  'shortcut-help-modal': 55,
   'delete-page-dialog': 50,
   'add-shortcut-modal': 40,
   'countdown-editor-modal': 40,
@@ -46,6 +48,7 @@ export const Z_INDEX = {
   drawer: 200,
   modal: 300,
   dialog: 350,
+  shortcutHelpModal: 375,
   popover: 400,
   workspaceMetaPopover: 420,
   addWidgetMenu: 450,
@@ -63,6 +66,7 @@ export const OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {
   'add-shortcut-modal': Z_INDEX.modal,
   'countdown-editor-modal': Z_INDEX.modal,
   'delete-page-dialog': Z_INDEX.dialog,
+  'shortcut-help-modal': Z_INDEX.shortcutHelpModal,
   'widget-appearance-popover': Z_INDEX.popover,
   'search-engine-menu': Z_INDEX.popover,
   'workspace-meta-popover': Z_INDEX.workspaceMetaPopover,
@@ -87,8 +91,10 @@ const DOM_OVERLAY_SELECTOR = [
   '[data-testid="add-widget-menu"]',
   '[data-testid="settings-drawer"]',
   '[data-testid="productivity-drawer"]',
+  '[data-testid="shortcut-help-modal"]',
   '[data-folder-panel]',
   '[data-overlay-layer]',
+  '[data-overlay-surface]',
 ].join(', ');
 
 let nextOverlayId = 1;
@@ -238,6 +244,7 @@ export function hasBlockingOverlay(): boolean {
     state.isDeletePageDialogOpen ||
     state.isCommandPaletteOpen ||
     Boolean(state.editingCountdownTarget) ||
+    state.isShortcutHelpOpen ||
     Boolean(state.openFolderId) ||
     Boolean(state.contextMenuTarget) ||
     Boolean(state.draggingFolderShortcut)
@@ -289,6 +296,29 @@ export function isEventInsideScrollableAncestor(target: EventTarget | null): boo
   }
 
   return false;
+}
+
+export function isEventInsideOverlaySurface(target: EventTarget | null): boolean {
+  if (!target || typeof Element === 'undefined') {
+    return false;
+  }
+
+  let element: Element | null = null;
+  if (target instanceof Element) {
+    element = target;
+  } else if (typeof Node !== 'undefined' && target instanceof Node) {
+    element = target.parentElement;
+  }
+
+  return Boolean(element?.closest(DOM_OVERLAY_SELECTOR));
+}
+
+export function shouldBlockDesktopWheel(target: EventTarget | null): boolean {
+  return (
+    hasBlockingOverlay() ||
+    isEventInsideOverlaySurface(target) ||
+    isEventInsideScrollableAncestor(target)
+  );
 }
 
 export function getActiveOverlayLayers(): OverlayLayer[] {

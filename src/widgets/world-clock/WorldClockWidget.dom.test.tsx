@@ -81,6 +81,34 @@ describe('WorldClockWidget and curated city catalog', () => {
     expect(wide.queryByTestId('world-clock-item-america-los-angeles')).not.toBeNull();
   });
 
+  it('reduces wide-mode time font size in 12-hour mode to keep long city names legible', () => {
+    const view24 = render(<WorldClockWidget id="wc-wide" />);
+    const item24 = view24.getByTestId('world-clock-item-asia-tokyo');
+    const time24 = item24.lastElementChild as HTMLElement;
+    expect(time24.style.fontSize).toBe('min(7.8cqw, 24cqh)');
+    view24.unmount();
+
+    useLayoutStore.setState((state) => ({
+      ...state,
+      widgets: {
+        ...state.widgets,
+        clock: { ...state.widgets.clock, hour24: false },
+        worldClock: {
+          cities: [
+            { id: 'europe-istanbul', name: '伊斯坦布尔', timeZone: 'Europe/Istanbul' },
+            ...FOUR_CITIES.slice(0, 3),
+          ],
+        },
+      },
+    }));
+
+    const view12 = render(<WorldClockWidget id="wc-wide" />);
+    const item12 = view12.getByTestId('world-clock-item-europe-istanbul');
+    const time12 = item12.lastElementChild as HTMLElement;
+    expect(time12.style.fontSize).toBe('min(5.6cqw, 18cqh)');
+    expect(time12.textContent).toMatch(/上午|下午/);
+  });
+
   it('renders empty state with settings trigger when no cities are configured', () => {
     useLayoutStore.setState((state) => ({
       ...state,

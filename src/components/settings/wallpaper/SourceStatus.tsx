@@ -37,7 +37,7 @@ export function SourceStatus({ prepared, failure, refilling, onRetry }: SourceSt
             className={`${statusActionClass} bg-red-500/10 text-red-600 hover:bg-red-500/15 dark:text-red-400`}
           >
             <RotateCw size={12} />
-            · 重试
+            重试
           </button>
         }
       >

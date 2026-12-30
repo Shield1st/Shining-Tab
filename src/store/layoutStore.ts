@@ -196,6 +196,7 @@ interface LayoutState {
   isAddShortcutOpen: boolean;
   isDeletePageDialogOpen: boolean;
   isCommandPaletteOpen: boolean;
+  isShortcutHelpOpen: boolean;
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
@@ -225,6 +226,8 @@ interface LayoutState {
   toggleAddShortcut: () => void;
   setCommandPaletteOpen: (isOpen: boolean) => void;
   toggleCommandPalette: () => void;
+  setShortcutHelpOpen: (isOpen: boolean) => void;
+  toggleShortcutHelp: () => void;
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
@@ -555,6 +558,7 @@ export const useLayoutStore = create<LayoutState>()(
       isAddShortcutOpen: false,
       isDeletePageDialogOpen: false,
       isCommandPaletteOpen: false,
+      isShortcutHelpOpen: false,
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
@@ -679,6 +683,7 @@ export const useLayoutStore = create<LayoutState>()(
           isOpen
             ? {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               }
@@ -694,6 +699,33 @@ export const useLayoutStore = create<LayoutState>()(
             ? { isCommandPaletteOpen: false }
             : {
                 isCommandPaletteOpen: true,
+                isShortcutHelpOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              },
+        ),
+      setShortcutHelpOpen: (isOpen) =>
+        set((state) =>
+          isOpen
+            ? {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
+                openFolderId: null,
+                contextMenuTarget: null,
+              }
+            : {
+                isShortcutHelpOpen: false,
+                openFolderId: state.openFolderId,
+                contextMenuTarget: state.contextMenuTarget,
+              },
+        ),
+      toggleShortcutHelp: () =>
+        set((state) =>
+          state.isShortcutHelpOpen
+            ? { isShortcutHelpOpen: false }
+            : {
+                isShortcutHelpOpen: true,
+                isCommandPaletteOpen: false,
                 openFolderId: null,
                 contextMenuTarget: null,
               },

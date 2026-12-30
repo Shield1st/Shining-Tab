@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { Edit2, Plus, X } from 'lucide-react'
 import clsx from 'clsx'
+import { useShallow } from 'zustand/react/shallow'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { ShortcutGlyph } from './ShortcutGlyph'
 import { getGradientFromTitle, getShortcutLetter } from '../utils/shortcutHelpers'
@@ -338,6 +339,7 @@ function FolderShortcutButton({
 export function ShortcutFolderPanel() {
   const {
     openFolderId,
+    folderItem,
     setOpenFolderId,
     pendingFolderRenameId,
     setPendingFolderRenameId,
@@ -347,27 +349,52 @@ export function ShortcutFolderPanel() {
     setEditingWidgetId,
     setEditingFolderShortcut,
     toggleAddShortcut,
-    getVisibleLayout,
     editItem,
     isEditMode,
     isAddShortcutOpen,
     isCommandPaletteOpen,
     isDeletePageDialogOpen,
     isShortcutHelpOpen,
-    general,
+    openInNewTab,
     draggingFolderShortcut,
     setDraggingFolderShortcut,
-  } = useLayoutStore()
+  } = useLayoutStore(
+    useShallow((state) => {
+      const currentOpenFolderId = state.openFolderId
+      return {
+        openFolderId: currentOpenFolderId,
+        folderItem: currentOpenFolderId
+          ? state
+              .getVisibleLayout()
+              .find((item) => item.i === currentOpenFolderId && item.type === 'folder') ?? null
+          : null,
+        setOpenFolderId: state.setOpenFolderId,
+        pendingFolderRenameId: state.pendingFolderRenameId,
+        setPendingFolderRenameId: state.setPendingFolderRenameId,
+        setPendingShortcutFolderId: state.setPendingShortcutFolderId,
+        setPendingAddPosition: state.setPendingAddPosition,
+        setPendingShortcutData: state.setPendingShortcutData,
+        setEditingWidgetId: state.setEditingWidgetId,
+        setEditingFolderShortcut: state.setEditingFolderShortcut,
+        toggleAddShortcut: state.toggleAddShortcut,
+        editItem: state.editItem,
+        isEditMode: state.isEditMode,
+        isAddShortcutOpen: state.isAddShortcutOpen,
+        isCommandPaletteOpen: state.isCommandPaletteOpen,
+        isDeletePageDialogOpen: state.isDeletePageDialogOpen,
+        isShortcutHelpOpen: state.isShortcutHelpOpen,
+        openInNewTab: state.general.openInNewTab,
+        draggingFolderShortcut: state.draggingFolderShortcut,
+        setDraggingFolderShortcut: state.setDraggingFolderShortcut,
+      }
+    }),
+  )
   const panelRef = useRef<HTMLDivElement>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const skipNextTitleCommitRef = useRef(false)
   const dragPreviewRef = useRef<HTMLDivElement | null>(null)
   const [reorderTarget, setReorderTarget] = useState<FolderReorderTarget | null>(null)
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
-  const visibleLayout = getVisibleLayout()
-  const folderItem = openFolderId
-    ? visibleLayout.find((item) => item.i === openFolderId && item.type === 'folder') ?? null
-    : null
   const isFolderOpen = Boolean(folderItem)
   const { shouldRender, isVisible, reducedMotion } = useAnimatedPresence(isFolderOpen, 240)
   const [renderedFolderItem, setRenderedFolderItem] = useState(folderItem)
@@ -804,7 +831,7 @@ export function ShortcutFolderPanel() {
                               item={item}
                               isEditMode={isEditMode}
                               isDragging={draggedShortcutId === item.id}
-                              openInNewTab={general.openInNewTab}
+                              openInNewTab={openInNewTab}
                               onDragStart={handleDragStart}
                               onDragEnd={handleDragEnd}
                               onDragOver={handleFolderShortcutDragOver}

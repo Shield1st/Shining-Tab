@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import clsx from 'clsx'
 import { useLayoutStore, type FolderShortcutItem } from '../store/layoutStore'
 import { FolderPreviewGrid } from '../components/FolderPreviewGrid'
@@ -10,11 +11,13 @@ interface FolderWidgetProps {
   }
 }
 
-export function FolderWidget({ id, data }: FolderWidgetProps) {
-  const { isEditMode, openFolderId, setOpenFolderId, appearance } = useLayoutStore()
+export const FolderWidget = memo(function FolderWidget({ id, data }: FolderWidgetProps) {
+  const isEditMode = useLayoutStore((state) => state.isEditMode)
+  const isOpen = useLayoutStore((state) => state.openFolderId === id)
+  const setOpenFolderId = useLayoutStore((state) => state.setOpenFolderId)
+  const showLabels = useLayoutStore((state) => state.appearance.showLabels)
   const items = Array.isArray(data?.items) ? data.items : []
   const title = data?.title?.trim() || '文件夹'
-  const isOpen = openFolderId === id
 
   const handleOpen = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
@@ -52,7 +55,7 @@ export function FolderWidget({ id, data }: FolderWidgetProps) {
           iconClassName="rounded-[0.35rem]"
         />
 
-        {appearance.showLabels && (
+        {showLabels && (
           <span data-shortcut-label className="shining-label text-center" title={title}>
             {title}
           </span>
@@ -60,4 +63,4 @@ export function FolderWidget({ id, data }: FolderWidgetProps) {
       </div>
     </button>
   )
-}
+})

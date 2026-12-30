@@ -36,8 +36,8 @@ const PALETTE = {
  * fall back to the mist preset, so they use its (dark) tone instead of defaulting to white.
  */
 export function computePageTone(
-  settings: WallpaperSettings,
-  appearance: AppearanceSettings,
+  settings: Pick<WallpaperSettings, 'source' | 'customColor' | 'colorId' | 'dim'>,
+  appearance: Pick<AppearanceSettings, 'labelStyle'>,
   meta: WallpaperMeta | null,
 ): PageTone {
   let colorTone: TextTone | undefined;

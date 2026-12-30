@@ -1,4 +1,4 @@
-// E2E：安全本地备份全流程（备份新鲜度、抽屉内预览、合并快捷方式去重排布、撤销上次导入、配置 JSON 复制粘贴）。
+// E2E：安全本地备份全流程（备份新鲜度、抽屉内预览、合并快捷方式去重排布、全量/分项覆盖恢复与撤销、配置 JSON 复制粘贴）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -278,4 +278,112 @@ export default async function backupSafeFlow(t) {
   );
   t.assert(afterRollbackState.general.searchEngine === 'bing', '撤销上次导入后应恢复原设置');
   t.assert((await countLocalBlobs(t)) === 1, '撤销上次导入后应恢复原本地壁纸');
+
+  // 4. Partial-scope overwrite (settings only): layout & local wallpapers survive reload, and rollback restores prior settings.
+  const selectiveBase = makeBaseState(
+    [
+      [
+        {
+          i: 'sc-selective-only',
+          x: 4,
+          y: 2,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          pinned: false,
+          data: { title: 'Selective Only', url: 'https://selective.example' },
+        },
+      ],
+    ],
+    { searchEngine: 'google', openInNewTab: true },
+  );
+  selectiveBase.wallpaper = {
+    ...selectiveBase.wallpaper,
+    source: 'color',
+    colorId: 'ink',
+    dim: 45,
+  };
+  const selectiveBackup = {
+    app: 'shining-tab',
+    formatVersion: 2,
+    exportedAt: '2026-02-01T00:00:00.000Z',
+    extensionVersion: '0.3.1',
+    layoutStorage: {
+      version: 5,
+      state: selectiveBase,
+    },
+    localWallpaper: null,
+    wallpaperLibrary: { local: [], favorites: [] },
+  };
+  const selectivePath = path.join(t.outDir, 'selective-overwrite-backup.json');
+  fs.writeFileSync(selectivePath, JSON.stringify(selectiveBackup));
+
+  await openDataTab(t);
+  await t.page.locator('input[type=file][accept*="json"]').setInputFiles(selectivePath);
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+
+  const layoutScopeSwitch = t.page.getByTestId('restore-scope-layout');
+  const settingsScopeSwitch = t.page.getByTestId('restore-scope-settings');
+  const wallpapersScopeSwitch = t.page.getByTestId('restore-scope-wallpapers');
+
+  await layoutScopeSwitch.click();
+  await wallpapersScopeSwitch.click();
+
+  t.assert(!(await layoutScopeSwitch.isChecked()), '取消勾选后布局与快捷方式范围应为关闭');
+  t.assert(await settingsScopeSwitch.isChecked(), '通用与组件设置范围应保持开启');
+  t.assert(!(await wallpapersScopeSwitch.isChecked()), '取消勾选后壁纸与收藏范围应为关闭');
+  t.assert(
+    !(await t.page.getByTestId('backup-preview-confirm').isDisabled()),
+    '仅保留设置范围时确认导入按钮应保持可用',
+  );
+  await t.shot('04-preview-selective-overwrite');
+
+  const selectiveLoad = t.page.waitForEvent('load', { timeout: 30_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
+  await selectiveLoad;
+  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+
+  const afterSelectiveState = await readStoredState(t);
+  const selectiveIds = afterSelectiveState.pages[0].map((item) => item.i).sort();
+  t.assert(
+    afterSelectiveState.general.searchEngine === 'google' &&
+      afterSelectiveState.general.openInNewTab === true,
+    `仅覆盖设置后应更新通用设置，实际：${JSON.stringify(afterSelectiveState.general)}`,
+  );
+  t.assert(
+    JSON.stringify(selectiveIds) === JSON.stringify(['clock', 'sc-github', 'sc-mdn']),
+    `仅覆盖设置后应保留原有布局，实际：${JSON.stringify(selectiveIds)}`,
+  );
+  t.assert(
+    afterSelectiveState.wallpaper.source === 'local' && afterSelectiveState.wallpaper.dim === 15,
+    `仅覆盖设置后应保留壁纸配置，实际：${JSON.stringify(afterSelectiveState.wallpaper)}`,
+  );
+  t.assert((await countLocalBlobs(t)) === 1, '仅覆盖设置后应保留 IndexedDB 本地壁纸');
+
+  await openDataTab(t);
+  await t.page.getByTestId('backup-rollback-button').waitFor({ state: 'visible' });
+
+  const selectiveRollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
+  await t.page.getByTestId('backup-rollback-button').click();
+  await selectiveRollbackLoad;
+  await t.page.waitForSelector('button[title="Settings"]', { state: 'visible' });
+
+  const afterSelectiveRollbackState = await readStoredState(t);
+  const selectiveRolledBackIds = afterSelectiveRollbackState.pages[0].map((item) => item.i).sort();
+  t.assert(
+    afterSelectiveRollbackState.general.searchEngine === 'bing' &&
+      afterSelectiveRollbackState.general.openInNewTab === false,
+    `撤销分项覆盖后应恢复原设置，实际：${JSON.stringify(afterSelectiveRollbackState.general)}`,
+  );
+  t.assert(
+    JSON.stringify(selectiveRolledBackIds) === JSON.stringify(['clock', 'sc-github', 'sc-mdn']),
+    `撤销分项覆盖后应保留原布局，实际：${JSON.stringify(selectiveRolledBackIds)}`,
+  );
+  t.assert(
+    afterSelectiveRollbackState.wallpaper.source === 'local' &&
+      afterSelectiveRollbackState.wallpaper.dim === 15,
+    '撤销分项覆盖后应保留原壁纸配置',
+  );
+  t.assert((await countLocalBlobs(t)) === 1, '撤销分项覆盖后应保留原本地壁纸');
+  t.assert(t.pageErrors.length === 0, `不应有未捕获页面错误，实际：${t.pageErrors.length}`);
 }

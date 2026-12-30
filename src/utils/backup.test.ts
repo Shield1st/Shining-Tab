@@ -1,10 +1,14 @@
+import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WallpaperMeta } from '../wallpaper/types';
+import { fitsInGrid, GRID_COLS, GRID_ROWS, overlaps } from '../layout/placement';
+import type { LayoutItem } from '../store/layoutStore';
 
 const engineMocks = vi.hoisted(() => ({
   exportForBackup: vi.fn(),
   importFromBackup: vi.fn(),
   migrateLegacyLocalWallpaper: vi.fn(),
+  list: vi.fn(),
 }));
 
 const storageMock = vi.hoisted(() => {
@@ -33,10 +37,19 @@ vi.mock('./storage', () => ({
 vi.mock('./imageStorage', () => ({ deleteImage: vi.fn(), saveImage: vi.fn(), getImage: vi.fn() }));
 
 import {
+  clearRollbackSnapshot,
   createBackup,
+  formatBackupFreshness,
+  getLastBackupAt,
+  getRollbackSnapshot,
+  LAST_BACKUP_AT_KEY,
   LAYOUT_STORAGE_KEY,
+  mergeShortcutPages,
+  normalizeShortcutUrl,
   parseBackup,
+  recordLastBackupAt,
   restoreBackup,
+  rollbackLastRestore,
   summarizeBackup,
 } from './backup';
 import { deleteImage } from './imageStorage';
@@ -90,11 +103,13 @@ const v2File = () => ({
   },
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   flushPendingMock.mockReset();
   flushPendingMock.mockResolvedValue(undefined);
   storageMock.values.clear();
+  engineMocks.list.mockResolvedValue([]);
+  await clearRollbackSnapshot();
 });
 
 describe('parseBackup', () => {
@@ -342,5 +357,393 @@ describe('restoreBackup', () => {
     expect(restoredRaw).toBeTruthy();
     const restored = JSON.parse(restoredRaw!);
     expect(restored.state.productivity).toEqual(productivityState);
+  });
+});
+
+describe('backup freshness', () => {
+  it('formats relative time labels matching DESIGN §5.6', () => {
+    const now = Date.parse('2026-12-29T12:00:00.000Z');
+    expect(formatBackupFreshness(null, now)).toBe('尚未备份');
+    expect(formatBackupFreshness('', now)).toBe('尚未备份');
+    expect(formatBackupFreshness('not-a-date', now)).toBe('尚未备份');
+    expect(formatBackupFreshness('2026-12-29T11:59:40.000Z', now)).toBe('刚刚');
+    expect(formatBackupFreshness('2026-12-29T11:45:00.000Z', now)).toBe('15 分钟前');
+    expect(formatBackupFreshness('2026-12-29T09:00:00.000Z', now)).toBe('3 小时前');
+    expect(formatBackupFreshness('2026-12-26T12:00:00.000Z', now)).toBe('3 天前');
+  });
+
+  it('persists and reads lastBackupAt in storage', async () => {
+    expect(await getLastBackupAt()).toBeNull();
+    const iso = '2026-12-29T10:30:00.000Z';
+    await recordLastBackupAt(iso);
+    expect(storageMock.values.get(LAST_BACKUP_AT_KEY)).toBe(iso);
+    expect(flushPendingMock).toHaveBeenCalled();
+    expect(await getLastBackupAt()).toBe(iso);
+  });
+});
+
+describe('config-only JSON export', () => {
+  it('omits local wallpaper blobs while keeping favorites and round-tripping through parseBackup', async () => {
+    const favMeta = meta('bing:20261229', { origin: 'bing', sourceKey: 'bing', favorite: true });
+    engineMocks.list.mockResolvedValueOnce([meta('local:1', { favorite: true }), favMeta]);
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [
+            [
+              {
+                i: 'sc-1',
+                x: 2,
+                y: 2,
+                w: 1,
+                h: 1,
+                type: 'shortcut',
+                data: { title: 'GitHub', url: 'https://github.com' },
+              },
+            ],
+          ],
+          currentPage: 0,
+        },
+        version: 5,
+      }),
+    );
+
+    const backup = await createBackup(() => ({ state: {}, version: 5 }), {
+      includeLocalWallpapers: false,
+    });
+
+    expect(backup.wallpaperLibrary.local).toEqual([]);
+    expect(backup.wallpaperLibrary.favorites).toEqual([favMeta]);
+    expect(engineMocks.exportForBackup).not.toHaveBeenCalled();
+
+    const parsed = parseBackup(JSON.stringify(backup));
+    expect(summarizeBackup(parsed)).toMatchObject({
+      pageCount: 1,
+      shortcutCount: 1,
+      localImageCount: 0,
+      favoriteCount: 1,
+    });
+  });
+});
+
+describe('mergeShortcutPages and merge restore', () => {
+  it('normalizes URLs consistently for deduplication', () => {
+    expect(normalizeShortcutUrl('https://GitHub.com/')).toBe('https://github.com');
+    expect(normalizeShortcutUrl('github.com')).toBe('https://github.com');
+    expect(normalizeShortcutUrl('https://example.com:443/docs///')).toBe('https://example.com/docs');
+    expect(normalizeShortcutUrl('   ')).toBeNull();
+  });
+
+  it('deduplicates top-level shortcuts and folder items by ID and normalized URL and places new items without overlap', () => {
+    const currentPages: LayoutItem[][] = [
+      [
+        { i: 'clock', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+        {
+          i: 'sc-gh',
+          x: 2,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'GitHub', url: 'https://github.com/' },
+        },
+        {
+          i: 'folder-dev',
+          x: 3,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'folder',
+          data: {
+            title: '开发',
+            items: [{ id: 'f-mdn', title: 'MDN', url: 'https://developer.mozilla.org' }],
+          },
+        },
+      ],
+    ];
+
+    const incomingPages: LayoutItem[][] = [
+      [
+        { i: 'weather', x: 2, y: 0, w: 2, h: 2, type: 'weather' }, // widget ignored in merge
+        {
+          i: 'sc-gh-dup-url',
+          x: 2,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'GitHub 2', url: 'https://GITHUB.com' },
+        },
+        {
+          i: 'sc-gh',
+          x: 4,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Same ID', url: 'https://different.example' },
+        },
+        {
+          i: 'sc-vite',
+          x: 0,
+          y: 0, // collides with pinned clock -> must move to a free cell
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Vite', url: 'https://vite.dev' },
+        },
+        {
+          i: 'folder-dev',
+          x: 3,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'folder',
+          data: {
+            title: '开发',
+            items: [
+              { id: 'f-mdn-dup', title: 'MDN', url: 'https://developer.mozilla.org/' },
+              { id: 'f-ts', title: 'TypeScript', url: 'https://www.typescriptlang.org' },
+            ],
+          },
+        },
+        {
+          i: 'folder-news',
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'folder',
+          data: {
+            title: '资讯',
+            items: [{ id: 'f-hn', title: 'HN', url: 'https://news.ycombinator.com' }],
+          },
+        },
+      ],
+    ];
+
+    const { pages, summary } = mergeShortcutPages(currentPages, incomingPages);
+    expect(summary).toEqual({
+      addedShortcuts: 1,
+      addedFolders: 1,
+      addedFolderItems: 2,
+      skippedDuplicates: 3,
+      skippedFull: 0,
+    });
+
+    // Existing widget is preserved; incoming widget was not added
+    expect(pages[0].some((item) => item.i === 'clock')).toBe(true);
+    expect(pages[0].some((item) => item.i === 'weather')).toBe(false);
+
+    // Existing folder gained only the non-duplicate child
+    const devFolder = pages[0].find((item) => item.i === 'folder-dev');
+    expect(devFolder?.data?.items?.map((child) => child.id)).toEqual(['f-mdn', 'f-ts']);
+
+    // Every item fits inside 16x8 and no two items overlap
+    for (const page of pages) {
+      for (let i = 0; i < page.length; i += 1) {
+        expect(fitsInGrid(page[i], { cols: GRID_COLS, rows: GRID_ROWS })).toBe(true);
+        for (let j = i + 1; j < page.length; j += 1) {
+          expect(overlaps(page[i], page[j])).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('respects the 5-page limit when merging into full pages', () => {
+    const fullPage = (prefix: string): LayoutItem[] => {
+      const items: LayoutItem[] = [];
+      for (let y = 0; y < GRID_ROWS; y += 1) {
+        for (let x = 0; x < GRID_COLS; x += 1) {
+          items.push({
+            i: `${prefix}-${x}-${y}`,
+            x,
+            y,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: { title: `${prefix}${x}${y}`, url: `https://${prefix}-${x}-${y}.example` },
+          });
+        }
+      }
+      return items;
+    };
+
+    const currentPages = [fullPage('p0'), fullPage('p1'), fullPage('p2'), fullPage('p3'), fullPage('p4')];
+    const incomingPages: LayoutItem[][] = [
+      [
+        {
+          i: 'sc-overflow',
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          type: 'shortcut',
+          data: { title: 'Overflow', url: 'https://overflow.example' },
+        },
+      ],
+    ];
+
+    const { pages, summary } = mergeShortcutPages(currentPages, incomingPages);
+    expect(pages).toHaveLength(5);
+    expect(summary.addedShortcuts).toBe(0);
+    expect(summary.skippedFull).toBe(1);
+  });
+
+  it('preserves existing settings and local wallpapers when restoring in merge mode', async () => {
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [
+            [
+              {
+                i: 'sc-existing',
+                x: 2,
+                y: 2,
+                w: 1,
+                h: 1,
+                type: 'shortcut',
+                data: { title: 'Existing', url: 'https://existing.example' },
+              },
+            ],
+          ],
+          currentPage: 0,
+          general: { searchEngine: 'bing', customSearchTemplate: '', openInNewTab: false },
+          wallpaper: { source: 'local', colorId: 'midnight' },
+        },
+        version: 5,
+      }),
+    );
+
+    const incoming = parseBackup(
+      JSON.stringify({
+        ...v2File(),
+        layoutStorage: {
+          state: {
+            pages: [
+              [
+                {
+                  i: 'sc-added',
+                  x: 2,
+                  y: 2,
+                  w: 1,
+                  h: 1,
+                  type: 'shortcut',
+                  data: { title: 'Added', url: 'https://added.example' },
+                },
+              ],
+            ],
+            currentPage: 0,
+            general: { searchEngine: 'google', customSearchTemplate: '', openInNewTab: true },
+            wallpaper: { source: 'bing' },
+          },
+          version: 5,
+        },
+      }),
+    );
+
+    const summary = await restoreBackup(incoming, { mode: 'merge' });
+    expect(summary?.addedShortcuts).toBe(1);
+    expect(engineMocks.importFromBackup).toHaveBeenCalledWith(
+      { local: [], favorites: [] },
+      { replace: false },
+    );
+
+    const stored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(stored.state.general.searchEngine).toBe('bing');
+    expect(stored.state.wallpaper.source).toBe('local');
+    expect(stored.state.pages[0].map((item: LayoutItem) => item.i).sort()).toEqual([
+      'sc-added',
+      'sc-existing',
+    ]);
+  });
+});
+
+describe('selective overwrite and rollback snapshot', () => {
+  it('restores only selected slices and calls importFromBackup with replace:false when wallpapers are unchecked', async () => {
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [[{ i: 'sc-keep', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Keep', url: 'https://keep.example' } }]],
+          currentPage: 0,
+          general: { searchEngine: 'bing', customSearchTemplate: '', openInNewTab: false },
+          wallpaper: { source: 'local' },
+        },
+        version: 5,
+      }),
+    );
+
+    const incoming = parseBackup(
+      JSON.stringify({
+        ...v2File(),
+        layoutStorage: {
+          state: {
+            pages: [[{ i: 'sc-replaced', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Replaced', url: 'https://replaced.example' } }]],
+            currentPage: 0,
+            general: { searchEngine: 'duckduckgo', customSearchTemplate: '', openInNewTab: true },
+            wallpaper: { source: 'color', colorId: 'mist' },
+          },
+          version: 5,
+        },
+      }),
+    );
+
+    await restoreBackup(incoming, {
+      mode: 'overwrite',
+      scope: { layout: false, settings: true, wallpapers: false },
+    });
+
+    expect(engineMocks.importFromBackup).toHaveBeenCalledWith(
+      { local: [], favorites: [] },
+      { replace: false },
+    );
+    const stored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(stored.state.pages[0][0].i).toBe('sc-keep');
+    expect(stored.state.general.searchEngine).toBe('duckduckgo');
+    expect(stored.state.wallpaper.source).toBe('local');
+  });
+
+  it('saves a bounded pre-restore snapshot in IndexedDB and restores it via rollbackLastRestore', async () => {
+    const originalLibrary = {
+      local: [{ meta: meta('local:orig'), dataUrl: 'data:image/png;base64,QUJD' }],
+      favorites: [],
+    };
+    engineMocks.exportForBackup.mockResolvedValue(originalLibrary);
+
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          pages: [[{ i: 'sc-original', x: 2, y: 2, w: 1, h: 1, type: 'shortcut', data: { title: 'Orig', url: 'https://orig.example' } }]],
+          currentPage: 0,
+          general: { searchEngine: 'bing', customSearchTemplate: '', openInNewTab: false },
+        },
+        version: 5,
+      }),
+    );
+
+    const incoming = parseBackup(JSON.stringify(v2File()));
+    await restoreBackup(incoming, { mode: 'overwrite' });
+
+    const snapshot = await getRollbackSnapshot();
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.mode).toBe('overwrite');
+    expect(snapshot?.backup.wallpaperLibrary).toEqual(originalLibrary);
+
+    engineMocks.importFromBackup.mockClear();
+    const rolledBack = await rollbackLastRestore();
+    expect(rolledBack).toBe(true);
+    expect(engineMocks.importFromBackup).toHaveBeenCalledWith(originalLibrary, { replace: true });
+
+    const restored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    expect(restored.state.pages[0][0].i).toBe('sc-original');
+    expect(restored.state.general.searchEngine).toBe('bing');
+
+    // Snapshot is cleared after rollback
+    expect(await getRollbackSnapshot()).toBeNull();
+    expect(await rollbackLastRestore()).toBe(false);
   });
 });

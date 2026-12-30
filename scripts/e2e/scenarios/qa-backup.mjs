@@ -113,9 +113,10 @@ export default async function qaBackup(t) {
   await t.clearAll();
   await t.reload();
   await openData(t);
-  t.page.once('dialog', (dialog) => dialog.accept());
-  const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(backupPath);
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+  const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
   await t.page.waitForSelector('button[title="Settings"]');
   await t.page.waitForTimeout(800);
@@ -197,9 +198,10 @@ export default async function qaBackup(t) {
   await t.clearAll();
   await t.reload();
   await openData(t);
-  t.page.once('dialog', (dialog) => dialog.accept());
-  const v1Load = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(v1Path);
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+  const v1Load = t.page.waitForEvent('load', { timeout: 40_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
   await v1Load;
   await t.page.waitForSelector('button[title="Settings"]');
   await t.page.waitForTimeout(800);

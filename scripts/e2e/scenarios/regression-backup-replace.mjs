@@ -208,9 +208,10 @@ export default async function regressionBackupReplace(t) {
   fs.writeFileSync(backupPath, JSON.stringify(backup));
 
   await openDataTab(t);
-  t.page.once('dialog', (dialog) => dialog.accept());
-  const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
   await t.page.locator('input[type=file][accept*="json"]').setInputFiles(backupPath);
+  await t.page.getByTestId('backup-preview-card').waitFor({ state: 'visible' });
+  const loadPromise = t.page.waitForEvent('load', { timeout: 40_000 });
+  await t.page.getByTestId('backup-preview-confirm').click();
   await loadPromise;
   await t.page.waitForSelector('button[title="Settings"]');
   await t.page.waitForTimeout(800);

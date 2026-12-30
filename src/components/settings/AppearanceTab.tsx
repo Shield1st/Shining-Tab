@@ -24,7 +24,7 @@ export function AppearanceTab() {
 
   return (
     <div data-settings-body className="flex flex-col gap-3">
-      <SettingsBlock label="文字颜色" hint="自动：根据壁纸亮度选择">
+      <SettingsBlock label="文字颜色" hint="自动与胶囊底：根据壁纸亮度自适应文字与界面主题">
         <SegmentedControl
           value={appearance.labelStyle}
           options={LABEL_STYLES}

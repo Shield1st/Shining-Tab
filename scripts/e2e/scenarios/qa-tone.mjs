@@ -141,14 +141,18 @@ export default async function qaTone(t) {
   t.assert(manualLight.tone === 'light' && manualLight.labelColor === 'rgb(255, 255, 255)', '手动浅色未覆盖自动主题');
   await t.shot('74-manual-light');
 
-  // 胶囊底
+  // 胶囊底（雪景亮图 + dim 0 → 页面深色字 + 浅色抽屉，标签仍保持黑底白字胶囊）
   await t.page.getByTestId('label-style-pill').click();
   await t.page.waitForTimeout(400);
   const pill = await toneMetrics(t.page);
-  t.log('PILL', JSON.stringify(pill));
+  const pillDarkClass = await t.page.evaluate(() => document.documentElement.classList.contains('dark'));
+  const pillAttr = await t.page.evaluate(() => document.documentElement.dataset.labelPill);
+  t.log('PILL', JSON.stringify({ ...pill, pillDarkClass, pillAttr }));
   t.assert(pill.labelColor === 'rgb(255, 255, 255)', `胶囊底标签应为白色，实际 ${pill.labelColor}`);
   t.assert(/rgba\(0, 0, 0, 0\.4\)|rgb\(0, 0, 0\)/.test(pill.labelBg), `胶囊底应有黑色半透明背景，实际 ${pill.labelBg}`);
-  t.assert(pill.tone === 'light', '胶囊底应使用浅色字 token');
+  t.assert(pill.tone === 'dark', `亮图胶囊底应保持深色页面文字，实际 ${pill.tone}`);
+  t.assert(pill.clockColor === 'rgb(24, 24, 27)', `亮图胶囊底时钟应为深色，实际 ${pill.clockColor}`);
+  t.assert(pillAttr === 'true' && !pillDarkClass, `亮图胶囊底应设置 data-label-pill=true 且非深色主题，实际 pill=${pillAttr} dark=${pillDarkClass}`);
   await t.page.keyboard.press('Escape');
   await t.shot('75-pill-labels');
 
@@ -159,6 +163,7 @@ export default async function qaTone(t) {
   const afterReload = await toneMetrics(t.page);
   t.log('PILL AFTER RELOAD', JSON.stringify(afterReload));
   t.assert(afterReload.labelBg === pill.labelBg, '刷新后胶囊底样式未保持');
+  t.assert(afterReload.tone === 'dark', `刷新后亮图胶囊底页面文字应仍为深色，实际 ${afterReload.tone}`);
 
   // 手动深色覆盖白图
   await t.page.locator('button[title="Settings"]').click();
@@ -188,6 +193,34 @@ export default async function qaTone(t) {
   t.log('COLOR TONES', JSON.stringify({ mistTone, midnightTone }));
   t.assert(mistTone === 'dark', `晨雾应为深色字，实际 ${mistTone}`);
   t.assert(midnightTone === 'light', `午夜应为浅色字，实际 ${midnightTone}`);
+
+  // 纯色预设 + 胶囊底：晨雾 → 深色字/浅色抽屉，午夜 → 浅色字/深色抽屉
+  await t.page.getByTestId('settings-tab-appearance').click();
+  await t.page.getByTestId('label-style-pill').click();
+  await t.page.getByTestId('settings-tab-wallpaper').click();
+  await t.page.getByTestId('color-mist').click();
+  await t.page.waitForTimeout(300);
+  const mistPill = await t.page.evaluate(() => ({
+    tone: document.documentElement.dataset.tone,
+    pill: document.documentElement.dataset.labelPill,
+    isDark: document.documentElement.classList.contains('dark'),
+  }));
+  await t.page.getByTestId('color-midnight').click();
+  await t.page.waitForTimeout(300);
+  const midnightPill = await t.page.evaluate(() => ({
+    tone: document.documentElement.dataset.tone,
+    pill: document.documentElement.dataset.labelPill,
+    isDark: document.documentElement.classList.contains('dark'),
+  }));
+  t.log('COLOR PILL TONES', JSON.stringify({ mistPill, midnightPill }));
+  t.assert(
+    mistPill.tone === 'dark' && mistPill.pill === 'true' && !mistPill.isDark,
+    `晨雾胶囊底应为深色字+浅色主题，实际 ${JSON.stringify(mistPill)}`,
+  );
+  t.assert(
+    midnightPill.tone === 'light' && midnightPill.pill === 'true' && midnightPill.isDark,
+    `午夜胶囊底应为浅色字+深色主题，实际 ${JSON.stringify(midnightPill)}`,
+  );
 
   t.log(`pageErrors=${t.pageErrors.length} consoleErrors=${t.consoleErrors.length}`);
   for (const error of t.pageErrors) t.log('pageError:', error.message);

@@ -30,9 +30,33 @@ describe('resolveTone', () => {
     ).toEqual({ tone: 'dark', pill: false, isDark: false });
   });
 
-  it('L-02 pill always uses a pill background with white text', () => {
+  it('L-02 pill resolves page tone adaptively while keeping pill backdrop enabled', () => {
     expect(
       resolveTone({ labelStyle: 'pill', source: 'bing', lumaCenter: 0.99, dim: 0 }),
+    ).toEqual({ tone: 'dark', pill: true, isDark: false });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'bing', lumaCenter: 0.8, dim: 40 }),
+    ).toEqual({ tone: 'light', pill: true, isDark: true });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'bing', lumaCenter: 0.58, dim: 0 }),
+    ).toEqual({ tone: 'light', pill: true, isDark: true });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'bing', lumaCenter: 0.2, dim: 0 }),
+    ).toEqual({ tone: 'light', pill: true, isDark: true });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'wallhaven', dim: 0 }),
+    ).toEqual({ tone: 'light', pill: true, isDark: true });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'color', colorTone: 'dark', dim: 40 }),
+    ).toEqual({ tone: 'dark', pill: true, isDark: false });
+
+    expect(
+      resolveTone({ labelStyle: 'pill', source: 'color', colorTone: 'light', dim: 0 }),
     ).toEqual({ tone: 'light', pill: true, isDark: true });
   });
 

@@ -672,7 +672,11 @@ export function ShortcutFolderPanel() {
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 py-14 sm:px-10">
             <motion.div
               ref={panelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={folderTitle}
               data-folder-panel
+              data-overlay-surface
               initial={{
                 opacity: 0,
                 scale: originMotion.scale,

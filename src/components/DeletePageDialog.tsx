@@ -55,6 +55,7 @@ export function DeletePageDialog() {
                         role="dialog"
                         aria-modal="true"
                         aria-label="删除页面"
+                        data-overlay-surface
                         initial={{ scale: 0.9, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.9, opacity: 0 }}

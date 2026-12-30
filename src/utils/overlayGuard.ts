@@ -86,6 +86,7 @@ const DOM_OVERLAY_SELECTOR = [
   '[data-testid="productivity-drawer"]',
   '[data-folder-panel]',
   '[data-overlay-layer]',
+  '[data-overlay-surface]',
 ].join(', ');
 
 let nextOverlayId = 1;
@@ -285,6 +286,29 @@ export function isEventInsideScrollableAncestor(target: EventTarget | null): boo
   }
 
   return false;
+}
+
+export function isEventInsideOverlaySurface(target: EventTarget | null): boolean {
+  if (!target || typeof Element === 'undefined') {
+    return false;
+  }
+
+  let element: Element | null = null;
+  if (target instanceof Element) {
+    element = target;
+  } else if (typeof Node !== 'undefined' && target instanceof Node) {
+    element = target.parentElement;
+  }
+
+  return Boolean(element?.closest(DOM_OVERLAY_SELECTOR));
+}
+
+export function shouldBlockDesktopWheel(target: EventTarget | null): boolean {
+  return (
+    hasBlockingOverlay() ||
+    isEventInsideOverlaySurface(target) ||
+    isEventInsideScrollableAncestor(target)
+  );
 }
 
 export function getActiveOverlayLayers(): OverlayLayer[] {

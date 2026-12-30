@@ -180,6 +180,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
       // 7. `/`: focus search input when edit/Zen mode is off, no overlay is open, non-editable.
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (
+          event.defaultPrevented ||
           state.isEditMode ||
           state.isZenMode ||
           hasBlockingOverlay() ||

@@ -316,7 +316,7 @@ export default async function multipageAndMenus(t) {
   await addMenu.getByRole('button', { name: '网页快捷方式' }).click();
   await widgetLibraryHeading.waitFor({ state: 'hidden' });
 
-  const shortcutModal = t.page.getByRole('dialog');
+  const shortcutModal = t.page.getByRole('dialog', { name: /快捷方式/ });
   await shortcutModal.waitFor({ state: 'visible' });
   t.assert(
     await shortcutModal.getByText('添加网页快捷方式', { exact: true }).isVisible(),
@@ -492,7 +492,7 @@ export default async function multipageAndMenus(t) {
   await shortcutModal.waitFor({ state: 'visible' });
   await t.page.waitForFunction(
     () => {
-      const input = document.querySelector('[role="dialog"] input[type="text"]');
+      const input = document.querySelector('[role="dialog"]:not([data-folder-panel]) input[type="text"]');
       return Boolean(input) && input.value.includes('f1.test');
     },
     undefined,

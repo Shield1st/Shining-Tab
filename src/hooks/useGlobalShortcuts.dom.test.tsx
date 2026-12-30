@@ -163,9 +163,39 @@ describe('useGlobalShortcuts', () => {
     expect(document.activeElement).toBe(otherInput);
     otherInput.blur();
 
-    // Blocked when overlay is open
-    useLayoutStore.setState({ isSettingsOpen: true });
+    // Blocked when any overlay is open (SettingsPanel, ShortcutFolderPanel, AddShortcutModal, DeletePageDialog)
+    const overlayStates: Array<Partial<ReturnType<typeof useLayoutStore.getState>>> = [
+      { isSettingsOpen: true },
+      { openFolderId: 'folder-1' },
+      { isAddShortcutOpen: true },
+      { isDeletePageDialogOpen: true },
+    ];
+    for (const patch of overlayStates) {
+      resetStore(patch);
+      const focusSpy = vi.spyOn(searchInput, 'focus');
+      fireEvent.keyDown(window, { key: '/' });
+      expect(focusSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(searchInput);
+      focusSpy.mockRestore();
+    }
+
+    // Blocked when a DOM [data-overlay-surface] is present
+    resetStore();
+    const surface = document.createElement('div');
+    surface.setAttribute('data-overlay-surface', '');
+    document.body.appendChild(surface);
     fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).not.toBe(searchInput);
+    surface.remove();
+
+    // Blocked when event.defaultPrevented is already true
+    const preventedSlash = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+    preventedSlash.preventDefault();
+    window.dispatchEvent(preventedSlash);
     expect(document.activeElement).not.toBe(searchInput);
 
     // Blocked in edit mode

@@ -35,9 +35,10 @@ export function FavoritesOptions({ favorites }: { favorites: WallpaperMeta[] }) 
               <button
                 type="button"
                 title="取消收藏"
+                aria-label="取消收藏"
                 onClick={() => void toggleFavorite(meta.id, false)}
                 className={clsx(
-                  'absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-rose-400 opacity-0 transition-opacity group-hover:opacity-100',
+                  'absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-rose-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500',
                 )}
               >
                 <Heart size={12} fill="currentColor" />

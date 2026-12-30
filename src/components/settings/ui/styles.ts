@@ -1,5 +1,5 @@
 export const switchClass =
-  'h-5 w-9 shrink-0 appearance-none rounded-full bg-zinc-300 transition-colors before:block before:h-4 before:w-4 before:translate-x-0.5 before:translate-y-0.5 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-600 checked:before:translate-x-[1.15rem] dark:bg-zinc-700';
+  'h-5 w-9 shrink-0 appearance-none rounded-full bg-zinc-300 transition-colors before:block before:h-4 before:w-4 before:translate-x-0.5 before:translate-y-0.5 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-600 checked:before:translate-x-[1.15rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 dark:bg-zinc-700 dark:focus-visible:ring-offset-zinc-900';
 
 export const inputClass =
   'w-full rounded-[10px] border border-transparent bg-white px-4 py-2.5 text-sm text-zinc-800 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:bg-zinc-800 dark:text-zinc-100';

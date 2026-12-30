@@ -123,7 +123,7 @@ function handleFallbackEscapeKeyDown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (isImeComposingEvent(event)) return;
-  if (isEscapeEventHandled(event)) return;
+  if (event.defaultPrevented || isEscapeEventHandled(event)) return;
 
   dismissTopOverlay(event);
 }

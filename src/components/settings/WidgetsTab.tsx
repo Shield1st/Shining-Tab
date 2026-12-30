@@ -109,6 +109,7 @@ function CitySearch() {
   return (
     <SettingsCard>
       <SettingsBlock
+        htmlFor="weather-city-input"
         label={
           <span className="flex items-center gap-2">
             <MapPin size={16} className="shrink-0 text-zinc-400" />
@@ -142,6 +143,7 @@ function CitySearch() {
         }
       >
         <input
+          id="weather-city-input"
           data-testid="weather-city-input"
           type="text"
           value={query}

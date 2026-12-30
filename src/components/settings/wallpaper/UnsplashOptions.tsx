@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { UNSPLASH_TOPICS } from '../../../store/migrations';
 import { useWallpaperRuntime } from '../../../wallpaper/runtime';
+import { markEscapeEventHandled } from '../../../utils/overlayGuard';
 import { HintText } from '../ui/HintText';
 import { ChipGroup } from '../ui/ChipGroup';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -16,6 +17,7 @@ export function UnsplashOptions(props: SourceOptionsProps) {
   const [keyword, setKeyword] = useState(wallpaper.unsplashCustom);
   const [draftKey, setDraftKey] = useState(wallpaper.unsplashKey);
   const [editingKey, setEditingKey] = useState(!wallpaper.unsplashKey);
+  const skipNextKeyCommitRef = useRef(false);
 
   const commitKeyword = () => {
     const next = keyword.trim();
@@ -24,6 +26,10 @@ export function UnsplashOptions(props: SourceOptionsProps) {
   };
 
   const commitKey = () => {
+    if (skipNextKeyCommitRef.current) {
+      skipNextKeyCommitRef.current = false;
+      return;
+    }
     const next = draftKey.trim();
     setEditingKey(false);
     if (next === wallpaper.unsplashKey) return;
@@ -48,6 +54,7 @@ export function UnsplashOptions(props: SourceOptionsProps) {
         <input
           type="text"
           data-testid="unsplash-keyword"
+          aria-label="Unsplash 自定义关键词"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           onBlur={commitKeyword}
@@ -108,6 +115,7 @@ export function UnsplashOptions(props: SourceOptionsProps) {
           <input
             type="password"
             data-testid="unsplash-key-input"
+            aria-label="Unsplash Access Key"
             value={draftKey}
             autoComplete="off"
             onChange={(event) => setDraftKey(event.target.value)}
@@ -115,8 +123,15 @@ export function UnsplashOptions(props: SourceOptionsProps) {
             onKeyDown={(event) => {
               if (event.key === 'Enter') event.currentTarget.blur();
               if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                markEscapeEventHandled(event.nativeEvent);
+                skipNextKeyCommitRef.current = true;
                 setDraftKey(wallpaper.unsplashKey);
                 setEditingKey(false);
+                if (!hasKey) {
+                  event.currentTarget.blur();
+                }
               }
             }}
             placeholder="粘贴 Unsplash Access Key"

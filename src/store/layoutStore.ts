@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
-import storage, { hasPendingWrites, subscribeStorageChange } from '../utils/storage';
+import storage, {
+  LAYOUT_STORAGE_KEY,
+  hasPendingWrites,
+  subscribeStorageChange,
+} from '../utils/storage';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_GENERAL_CONFIG,
@@ -13,27 +17,14 @@ import {
   normalizePageMeta,
   sanitizePageIcon,
   sanitizePageName,
-  type AccentColorId,
   type AppearanceSettings,
-  type ClockFontStyle,
-  type ClockFontWeight,
-  type CustomSearchEngine,
   type GeneralConfig,
-  type HabitItem,
   type PageIcon,
   type PageMeta,
-  type PageSwitcherPosition,
-  type PomodoroAmbientSound,
   type PomodoroPhase,
-  type PomodoroSettings,
-  type PomodoroState,
   type ProductivityState,
-  type ThemePresetId,
-  type TodoItem,
   type WallpaperSettings,
-  type WidgetRadiusId,
   type WidgetSettings,
-  type WorkspaceIconId,
 } from './migrations';
 import {
   completePomodoroPhase,
@@ -70,27 +61,10 @@ export {
   DEFAULT_WIDGET_SETTINGS,
 };
 export type {
-  AccentColorId,
-  AppearanceSettings,
-  ClockFontStyle,
-  ClockFontWeight,
-  CustomSearchEngine,
-  GeneralConfig,
-  HabitItem,
   PageIcon,
   PageMeta,
-  PageSwitcherPosition,
-  PomodoroAmbientSound,
   PomodoroPhase,
-  PomodoroSettings,
-  PomodoroState,
-  ProductivityState,
-  ThemePresetId,
-  TodoItem,
   WallpaperSettings,
-  WidgetRadiusId,
-  WidgetSettings,
-  WorkspaceIconId,
 };
 
 export type ShortcutIconMode = 'auto' | 'letter' | 'text' | 'emoji' | 'manual';
@@ -450,8 +424,6 @@ const DEFAULT_PAGE: LayoutItem[] = [
   },
   { i: 'weather', x: 14, y: 0, w: 2, h: 2, type: 'weather', pinned: true },
 ];
-
-export const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
 
 const partializeLayoutState = (state: LayoutState) => ({
   pages: state.pages,

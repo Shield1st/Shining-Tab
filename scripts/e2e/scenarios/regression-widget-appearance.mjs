@@ -79,7 +79,7 @@ const waitVariant = async (t, id, expected) => {
 };
 
 const enterEditMode = async (t) => {
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(400);
 };
 

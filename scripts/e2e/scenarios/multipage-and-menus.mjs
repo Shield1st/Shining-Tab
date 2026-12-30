@@ -163,7 +163,7 @@ export default async function multipageAndMenus(t) {
   // =========================================================================
   // 1. Multi-page CRUD: MAX_PAGES cap, dot switching, instant vs dialog delete
   // =========================================================================
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await addPageBtn.waitFor({ state: 'visible' });
 
   // Add pages from 3 -> 4 -> 5 (MAX_PAGES)
@@ -246,7 +246,7 @@ export default async function multipageAndMenus(t) {
   await pageIndicator.getByText('1 / 3').waitFor({ state: 'visible' });
 
   // Exit edit mode for normal wheel navigation
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await addPageBtn.waitFor({ state: 'hidden' });
 
   // Below 50px threshold -> stays on 1 / 3
@@ -285,7 +285,7 @@ export default async function multipageAndMenus(t) {
   // =========================================================================
   // 3. AddWidgetMenu: open, outside-click close, add widget, open AddShortcutModal
   // =========================================================================
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   const addMenuTrigger = t.page.locator('header button', { hasText: '添加' });
   await addMenuTrigger.waitFor({ state: 'visible' });
   await addMenuTrigger.click();
@@ -344,7 +344,7 @@ export default async function multipageAndMenus(t) {
   const normId = normShortcut.i;
 
   // Exit edit mode to test normal-mode ContextMenu & modal edits
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
 
   const openEditForGridShortcut = async (id) => {
     await t.page.locator(`[data-widget-id="${id}"]`).click({ button: 'right' });

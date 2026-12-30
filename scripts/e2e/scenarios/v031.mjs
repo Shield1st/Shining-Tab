@@ -86,7 +86,7 @@ const waitStored = async (t, predicate, label) => {
 };
 
 const enterEditMode = async (t) => {
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(400);
 };
 
@@ -96,7 +96,7 @@ const openSearchAppearance = async (t) => {
 };
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };

@@ -113,8 +113,8 @@ export default async function zenMode(t) {
   await t.shot('01-normal-workspace');
 
   // Enter edit mode before entering Zen mode so we verify Zen mode exits edit mode cleanly
-  await t.page.locator('button[title="Edit Layout"]').click();
-  await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
+  await t.page.locator('button[title="编辑布局"]').click();
+  await t.page.locator('button[title="完成"]').waitFor({ state: 'visible' });
   await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
 
   // 1. Enter Zen mode via toolbar trigger
@@ -142,7 +142,7 @@ export default async function zenMode(t) {
     '专注模式下 pomodoro-toolbar-pill 应隐藏',
   );
   t.assert(
-    (await t.page.locator('button[title="Done"]').count()) === 0,
+    (await t.page.locator('button[title="完成"]').count()) === 0,
     '专注模式下编辑模式按钮应隐藏',
   );
   t.assert(
@@ -172,11 +172,11 @@ export default async function zenMode(t) {
   await t.page.getByTestId('focus-glance-bar').waitFor({ state: 'visible' });
   await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
   t.assert(
-    await t.page.locator('button[title="Edit Layout"]').isVisible(),
+    await t.page.locator('button[title="编辑布局"]').isVisible(),
     '进入专注模式应已退出编辑模式，退出专注后应回到非编辑态',
   );
   t.assert(
-    (await t.page.locator('button[title="Done"]').count()) === 0,
+    (await t.page.locator('button[title="完成"]').count()) === 0,
     '退出专注模式后不应残留编辑模式完成按钮',
   );
 
@@ -184,15 +184,31 @@ export default async function zenMode(t) {
   await trigger.click();
   await heroClock.waitFor({ state: 'visible' });
 
-  // 2. Hover-reveal WallpaperControls in Zen mode
+  // 2. Idle Zen pills stay completely invisible (opacity === 0) until hover reveal
   const wpControls = t.page.getByTestId('wallpaper-controls');
-  await wpControls.waitFor({ state: 'visible' });
+  await wpControls.waitFor({ state: 'attached' });
+  await t.page.mouse.move(10, 400);
   await t.page.waitForFunction(() => {
-    const el = document.querySelector('[data-testid="wallpaper-controls"]');
-    return el ? Number.parseFloat(getComputedStyle(el).opacity) < 0.5 : false;
+    const wp = document.querySelector('[data-testid="wallpaper-controls"]');
+    const exit = document.querySelector('[data-testid="zen-mode-trigger"]');
+    return (
+      wp &&
+      exit &&
+      Number.parseFloat(getComputedStyle(wp).opacity) === 0 &&
+      Number.parseFloat(getComputedStyle(exit).opacity) === 0
+    );
   });
-  const idleOpacity = await wpControls.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
-  t.assert(idleOpacity < 0.5, `专注模式下壁纸控制条空闲透明度应较低，实测 ${idleOpacity}`);
+  const idleExitOpacity = await trigger.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  const idleWpOpacity = await wpControls.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  t.assert(idleExitOpacity === 0, `专注模式下退出按钮空闲透明度应为 0，实测 ${idleExitOpacity}`);
+  t.assert(idleWpOpacity === 0, `专注模式下壁纸控制条空闲透明度应为 0，实测 ${idleWpOpacity}`);
+
+  await trigger.hover();
+  await t.page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid="zen-mode-trigger"]');
+    return el ? Number.parseFloat(getComputedStyle(el).opacity) >= 0.95 : false;
+  });
+
   await wpControls.hover();
   await t.page.waitForFunction(() => {
     const el = document.querySelector('[data-testid="wallpaper-controls"]');

@@ -12,10 +12,10 @@ const MINUTE_MS = 60_000;
 export function ClockWidget({ id }: { id?: string }) {
   const settings = useLayoutStore((state) => state.widgets.clock);
   const variant = useWidgetVariant(id);
-  const tickMs = variant === 'analog' || settings.showSeconds ? SECOND_MS : MINUTE_MS;
+  const tickMs = settings.showSeconds ? SECOND_MS : MINUTE_MS;
   const now = useNow(tickMs);
 
-  if (variant === 'analog') return <AnalogClock now={now} />;
+  if (variant === 'analog') return <AnalogClock now={now} settings={settings} />;
   if (variant === 'wide') return <WideClock now={now} settings={settings} />;
   return <MinimalClock now={now} settings={settings} />;
 }

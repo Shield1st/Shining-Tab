@@ -38,7 +38,7 @@ export default async function focusGlanceBar(t) {
   );
 
   // 2. Enable 画布专注条 in WidgetsTab
-  await t.page.locator('button[title="Settings"]').click();
+  await t.page.locator('button[title="设置"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-widgets').click();
   await t.page.getByTestId('settings-section-focus-glance').waitFor({ state: 'visible' });
@@ -98,12 +98,12 @@ export default async function focusGlanceBar(t) {
   await t.page.getByTestId('productivity-drawer').waitFor({ state: 'hidden' });
 
   // 8. Edit mode hides FocusGlanceBar
-  await t.page.locator('button[title="Edit Layout"]').click();
+  await t.page.locator('button[title="编辑布局"]').click();
   t.assert(
     (await t.page.getByTestId('focus-glance-bar').count()) === 0,
     '进入编辑模式后画布专注条应隐藏',
   );
-  await t.page.locator('button[title="Done"]').click();
+  await t.page.locator('button[title="完成"]').click();
   await bar.waitFor({ state: 'visible' });
 
   // 9. Reload and verify persistence across reloads

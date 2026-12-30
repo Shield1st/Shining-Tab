@@ -179,7 +179,7 @@ export default async function productivityDrawer(t) {
   await t.shot('04-canvas-with-pill');
 
   // 5. Mutual exclusion with SettingsPanel + persistence across reload
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   t.assert((await t.page.getByTestId('productivity-drawer').count()) === 0, '打开设置时应关闭效率面板');
 

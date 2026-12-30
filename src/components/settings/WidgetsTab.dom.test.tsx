@@ -179,6 +179,33 @@ describe('WidgetsTab CitySearch', () => {
     expect(useLayoutStore.getState().widgets.clock.customMotto).toBe('');
   });
 
+  it('exposes 时钟字体 and 时钟字重 segmented controls and updates widgets.clock typography', () => {
+    render(<WidgetsTab />);
+
+    expect(screen.getByTestId('clock-font-style-sans').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('clock-font-weight-thin').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('clock-font-style-serif'));
+    expect(useLayoutStore.getState().widgets.clock.fontStyle).toBe('serif');
+    expect(screen.getByTestId('clock-font-style-serif').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('clock-font-style-mono'));
+    expect(useLayoutStore.getState().widgets.clock.fontStyle).toBe('mono');
+
+    fireEvent.click(screen.getByTestId('clock-font-style-rounded'));
+    expect(useLayoutStore.getState().widgets.clock.fontStyle).toBe('rounded');
+
+    fireEvent.click(screen.getByTestId('clock-font-weight-regular'));
+    expect(useLayoutStore.getState().widgets.clock.fontWeight).toBe('regular');
+    expect(screen.getByTestId('clock-font-weight-regular').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    fireEvent.click(screen.getByTestId('clock-font-weight-bold'));
+    expect(useLayoutStore.getState().widgets.clock.fontWeight).toBe('bold');
+    expect(screen.getByTestId('clock-font-weight-bold').getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('omits empty footer wrapper in CitySearch when idle and renders failure via SettingsBlock warning hint', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn().mockRejectedValueOnce(new Error('network down'));

@@ -15,6 +15,8 @@ import {
   sanitizePageName,
   type AccentColorId,
   type AppearanceSettings,
+  type ClockFontStyle,
+  type ClockFontWeight,
   type CustomSearchEngine,
   type GeneralConfig,
   type HabitItem,
@@ -70,6 +72,8 @@ export {
 export type {
   AccentColorId,
   AppearanceSettings,
+  ClockFontStyle,
+  ClockFontWeight,
   CustomSearchEngine,
   GeneralConfig,
   HabitItem,

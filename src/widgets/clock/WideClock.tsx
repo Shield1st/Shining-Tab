@@ -8,6 +8,7 @@ import {
   wideClockTimeFontSize,
 } from './clockText';
 import { formatQuoteCopyText, resolveClockQuote } from './dailyQuotes';
+import { CLOCK_TIME_TYPOGRAPHY_STYLE, clockTypographyVars } from './clockTypography';
 import type { ClockSettings } from './types';
 
 interface WideClockProps {
@@ -31,6 +32,7 @@ export function WideClock({ now, settings }: WideClockProps) {
       aria-label={formatClockAriaLabel(now, settings)}
       className="flex h-full w-full select-none flex-col"
       style={{
+        ...clockTypographyVars(settings),
         containerType: 'size',
         color: 'var(--fg)',
         textShadow: 'var(--text-halo)',
@@ -43,8 +45,13 @@ export function WideClock({ now, settings }: WideClockProps) {
           style={{ width: '60%', height: '100%' }}
         >
           <div
+            data-testid="clock-wide-time"
             className="flex items-baseline whitespace-nowrap"
-            style={{ fontSize: timeFontSize, fontWeight: 250, lineHeight: 1 }}
+            style={{
+              ...CLOCK_TIME_TYPOGRAPHY_STYLE,
+              fontSize: timeFontSize,
+              lineHeight: 1,
+            }}
           >
             <span>{text.main}</span>
             {text.meridiem && (

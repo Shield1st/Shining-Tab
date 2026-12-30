@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE } from '../store/migrations';
 import {
   ACCENT_PALETTE,
+  GLASS_OPACITY_DEFAULT,
   THEME_PRESETS,
   WIDGET_RADIUS_OPTIONS,
   clampGlassBlur,
+  clampGlassOpacity,
   resolvePresetPatch,
   resolveThemeTokens,
   resolveTunedAppearance,
+  scaleRgbaAlpha,
 } from './themePresets';
 
 describe('themePresets', () => {
@@ -140,5 +143,57 @@ describe('themePresets', () => {
       themePreset: 'custom',
       basePreset: 'jade',
     });
+
+    expect(resolveTunedAppearance(jadeAppearance, { glassOpacity: 130 })).toMatchObject({
+      glassOpacity: 130,
+      themePreset: 'custom',
+      basePreset: 'jade',
+    });
+
+    // Tuning opacity back to 100 restores the base preset when all other values match.
+    const opacityCustom = {
+      ...jadeAppearance,
+      ...resolveTunedAppearance(jadeAppearance, { glassOpacity: 130 }),
+    };
+    expect(resolveTunedAppearance(opacityCustom, { glassOpacity: 100 })).toMatchObject({
+      glassOpacity: 100,
+      themePreset: 'jade',
+      basePreset: 'jade',
+    });
+  });
+
+  it('scales glassBg alpha by glassOpacity, clamps final alpha to [0.08, 0.96], and preserves glassBgElevated', () => {
+    expect(clampGlassOpacity(5)).toBe(20);
+    expect(clampGlassOpacity(200)).toBe(150);
+    expect(clampGlassOpacity(124.6)).toBe(125);
+    expect(clampGlassOpacity(Number.NaN)).toBe(GLASS_OPACITY_DEFAULT);
+
+    // 100% returns exact base string
+    expect(scaleRgbaAlpha('rgba(255, 255, 255, 0.62)', 100)).toBe('rgba(255, 255, 255, 0.62)');
+    // Linear scaling within bounds
+    expect(scaleRgbaAlpha('rgba(255, 255, 255, 0.62)', 50)).toBe('rgba(255, 255, 255, 0.31)');
+    expect(scaleRgbaAlpha('rgba(236, 246, 242, 0.72)', 125)).toBe('rgba(236, 246, 242, 0.9)');
+    // Upper clamp at 0.96
+    expect(scaleRgbaAlpha('rgba(252, 248, 240, 0.76)', 150)).toBe('rgba(252, 248, 240, 0.96)');
+    // Lower clamp at 0.08
+    expect(scaleRgbaAlpha('rgba(15, 23, 42, 0.24)', 20)).toBe('rgba(15, 23, 42, 0.08)');
+
+    const jadePreset = THEME_PRESETS.find((preset) => preset.id === 'jade')!;
+    const tokens = resolveThemeTokens(
+      {
+        themePreset: 'custom',
+        basePreset: 'jade',
+        glassBlur: 28,
+        glassOpacity: 125,
+        widgetRadius: 'rounded',
+        accentColor: 'emerald',
+      },
+      false,
+    );
+    expect(tokens.glassBg).toBe('rgba(236, 246, 242, 0.9)');
+    expect(tokens.glassBgElevated).toBe(jadePreset.glassBgElevated.light);
+
+    // resolvePresetPatch resets glassOpacity back to 100
+    expect(resolvePresetPatch('warm-paper').glassOpacity).toBe(100);
   });
 });

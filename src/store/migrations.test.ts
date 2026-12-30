@@ -110,6 +110,7 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 24,
+      glassOpacity: 100,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
@@ -157,11 +158,12 @@ describe('migrateLayoutState', () => {
       basePreset: 'aurora',
     });
 
-    // Out-of-range blur is clamped and invalid enums fall back to defaults.
+    // Out-of-range blur and opacity are clamped and invalid enums fall back to defaults.
     expect(
       migrateAppearance({
         themePreset: 'unknown-preset',
         glassBlur: 120,
+        glassOpacity: 240,
         widgetRadius: 'roundest',
         accentColor: 'neon',
       }),
@@ -169,6 +171,7 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 32,
+      glassOpacity: 150,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
@@ -708,9 +711,15 @@ describe('migrateLayoutState', () => {
       themePreset: 'aurora',
       basePreset: 'aurora',
       glassBlur: 24,
+      glassOpacity: 100,
       widgetRadius: 'pill',
       accentColor: 'indigo',
     });
+
+    expect(migrateAppearance({ glassOpacity: 5 }).glassOpacity).toBe(20);
+    expect(migrateAppearance({ glassOpacity: 124.6 }).glassOpacity).toBe(125);
+    expect(migrateAppearance({ glassOpacity: 'opaque' }).glassOpacity).toBe(100);
+    expect(migrateAppearance({ glassOpacity: Number.NaN }).glassOpacity).toBe(100);
 
     const withMeta = migrateLayoutState(
       {
@@ -787,6 +796,8 @@ describe('migrateLayoutState', () => {
       greetingName: '',
       showQuote: false,
       customMotto: '',
+      fontStyle: 'sans',
+      fontWeight: 'thin',
     });
 
     const sanitized = migrateWidgets({
@@ -811,12 +822,25 @@ describe('migrateLayoutState', () => {
         greetingName: 123,
         showQuote: 1,
         customMotto: null,
+        fontStyle: 'comic-sans',
+        fontWeight: 'black',
       },
     });
     expect(invalidTypes.clock.showGreeting).toBe(false);
     expect(invalidTypes.clock.greetingName).toBe('');
     expect(invalidTypes.clock.showQuote).toBe(false);
     expect(invalidTypes.clock.customMotto).toBe('');
+    expect(invalidTypes.clock.fontStyle).toBe('sans');
+    expect(invalidTypes.clock.fontWeight).toBe('thin');
+
+    const validTypography = migrateWidgets({
+      clock: {
+        fontStyle: 'serif',
+        fontWeight: 'bold',
+      },
+    });
+    expect(validTypography.clock.fontStyle).toBe('serif');
+    expect(validTypography.clock.fontWeight).toBe('bold');
   });
 
   it('strips store action keys and unknown top-level keys using an explicit allowlist', () => {
@@ -1001,6 +1025,103 @@ describe('migrateLayoutState', () => {
     expect(page[0]).toMatchObject({
       i: 'tp-1',
       type: 'time-progress',
+      w: 4,
+      h: 2,
+      data: { variant: 'wide' },
+    });
+  });
+
+  it('migrates productivity habits cleanly, deduplicates IDs/dates, and prunes check-ins older than 365 days', () => {
+    const now = new Date(2026, 4, 15, 10, 0, 0);
+
+    // Older persisted payloads without habits default to empty array
+    const legacy = migrateProductivity({ todos: [], notes: 'hello' }, DEFAULT_POMODORO_SETTINGS, now);
+    expect(legacy.habits).toEqual([]);
+
+    const sanitized = migrateProductivity(
+      {
+        habits: [
+          null,
+          { id: '', name: '缺 ID' },
+          { id: 'h-blank', name: '   ' },
+          {
+            id: 'h-1',
+            name: '  喝水  ',
+            icon: '💧',
+            checkIns: [
+              '2025-05-14', // >365 days old -> pruned
+              '2025-05-15', // 365 days old -> kept
+              '2026-05-15',
+              '2026-05-14',
+              '2026-05-14', // duplicate
+              '2026-02-30', // invalid
+              123,
+            ],
+            createdAt: 1700000000000,
+          },
+          {
+            id: 'h-1', // duplicate ID -> skipped
+            name: '重复 ID',
+            icon: '🏃',
+            checkIns: ['2026-05-15'],
+          },
+          {
+            id: 'h-2',
+            name: '早睡',
+            icon: '   ', // blank icon -> defaults to ✨
+            checkIns: 'not-an-array',
+            createdAt: Number.NaN,
+          },
+        ],
+      },
+      DEFAULT_POMODORO_SETTINGS,
+      now,
+    );
+
+    expect(sanitized.habits).toEqual([
+      {
+        id: 'h-1',
+        name: '喝水',
+        icon: '💧',
+        checkIns: ['2025-05-15', '2026-05-14', '2026-05-15'],
+        createdAt: 1700000000000,
+      },
+      {
+        id: 'h-2',
+        name: '早睡',
+        icon: '✨',
+        checkIns: [],
+        createdAt: 0,
+      },
+    ]);
+  });
+
+  it('preserves habit widget items and their variant through allowlist sanitization', () => {
+    const migrated = migrateLayoutState(
+      {
+        pages: [
+          [
+            {
+              i: 'habit-1',
+              x: 0,
+              y: 2,
+              w: 4,
+              h: 2,
+              type: 'habit',
+              data: { variant: 'wide', extra: 'strip-me' },
+            },
+          ],
+        ],
+        currentPage: 0,
+      },
+      6,
+    );
+
+    const page = (migrated.pages as Record<string, unknown>[][])[0];
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({
+      i: 'habit-1',
+      type: 'habit',
       w: 4,
       h: 2,
       data: { variant: 'wide' },

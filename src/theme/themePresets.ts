@@ -56,6 +56,11 @@ export interface WidgetRadiusOption {
 
 export const GLASS_BLUR_MIN = 0;
 export const GLASS_BLUR_MAX = 32;
+export const GLASS_OPACITY_MIN = 20;
+export const GLASS_OPACITY_MAX = 150;
+export const GLASS_OPACITY_DEFAULT = 100;
+export const GLASS_BG_ALPHA_MIN = 0.08;
+export const GLASS_BG_ALPHA_MAX = 0.96;
 
 export const WIDGET_RADIUS_OPTIONS: readonly WidgetRadiusOption[] = [
   { id: 'sharp', name: '微圆', px: '16px' },
@@ -217,9 +222,33 @@ export function clampGlassBlur(value: number): number {
   return Math.min(GLASS_BLUR_MAX, Math.max(GLASS_BLUR_MIN, Math.round(value)));
 }
 
+export function clampGlassOpacity(value: number): number {
+  if (!Number.isFinite(value)) return GLASS_OPACITY_DEFAULT;
+  return Math.min(GLASS_OPACITY_MAX, Math.max(GLASS_OPACITY_MIN, Math.round(value)));
+}
+
+const RGBA_PATTERN = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9]*\.?[0-9]+)\s*\)$/i;
+
+export function scaleRgbaAlpha(rgba: string, opacityPercent: number): string {
+  const clampedOpacity = clampGlassOpacity(opacityPercent);
+  if (clampedOpacity === GLASS_OPACITY_DEFAULT) return rgba;
+  const match = RGBA_PATTERN.exec(rgba.trim());
+  if (!match) return rgba;
+  const [, r, g, b, rawAlpha] = match;
+  const baseAlpha = Number(rawAlpha);
+  if (!Number.isFinite(baseAlpha)) return rgba;
+  const scaled = Math.min(
+    GLASS_BG_ALPHA_MAX,
+    Math.max(GLASS_BG_ALPHA_MIN, baseAlpha * (clampedOpacity / 100)),
+  );
+  const formattedAlpha = Number(scaled.toFixed(3));
+  return `rgba(${r}, ${g}, ${b}, ${formattedAlpha})`;
+}
+
 export function resolveThemeTokens(
   appearance: Pick<AppearanceSettings, 'themePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'> & {
     basePreset?: CuratedThemePresetId;
+    glassOpacity?: number;
   },
   isDark: boolean,
 ): ResolvedThemeTokens {
@@ -229,9 +258,11 @@ export function resolveThemeTokens(
     DEFAULT_PRESET;
   const accent = getAccentSwatch(appearance.accentColor);
   const blurPx = clampGlassBlur(appearance.glassBlur);
+  const opacityPercent = clampGlassOpacity(appearance.glassOpacity ?? GLASS_OPACITY_DEFAULT);
+  const baseGlassBg = isDark ? preset.glassBg.dark : preset.glassBg.light;
 
   return {
-    glassBg: isDark ? preset.glassBg.dark : preset.glassBg.light,
+    glassBg: scaleRgbaAlpha(baseGlassBg, opacityPercent),
     glassBgElevated: isDark ? preset.glassBgElevated.dark : preset.glassBgElevated.light,
     glassBlur: `${blurPx}px`,
     glassBorder: isDark ? preset.glassBorder.dark : preset.glassBorder.light,
@@ -270,28 +301,38 @@ export function applyThemeTokens(
 
 export function resolvePresetPatch(
   presetId: CuratedThemePresetId,
-): Pick<AppearanceSettings, 'themePreset' | 'basePreset' | 'glassBlur' | 'widgetRadius' | 'accentColor'> {
+): Pick<
+  AppearanceSettings,
+  'themePreset' | 'basePreset' | 'glassBlur' | 'glassOpacity' | 'widgetRadius' | 'accentColor'
+> {
   const preset = getThemePreset(presetId) ?? DEFAULT_PRESET;
   return {
     themePreset: preset.id,
     basePreset: preset.id,
     glassBlur: preset.glassBlur,
+    glassOpacity: GLASS_OPACITY_DEFAULT,
     widgetRadius: preset.widgetRadius,
     accentColor: preset.accentColor,
   };
 }
 
 /**
- * Computes an appearance patch after tuning glassBlur, widgetRadius, or accentColor.
+ * Computes an appearance patch after tuning glassBlur, glassOpacity, widgetRadius, or accentColor.
  * Switches themePreset to `'custom'` whenever the resulting values diverge from the base preset,
  * while preserving `basePreset` so the preset's glass surface palette is never lost.
  */
 export function resolveTunedAppearance(
   current: AppearanceSettings,
-  patch: Partial<Pick<AppearanceSettings, 'glassBlur' | 'widgetRadius' | 'accentColor'>>,
+  patch: Partial<
+    Pick<AppearanceSettings, 'glassBlur' | 'glassOpacity' | 'widgetRadius' | 'accentColor'>
+  >,
 ): Partial<AppearanceSettings> {
   const nextBlur =
     patch.glassBlur !== undefined ? clampGlassBlur(patch.glassBlur) : current.glassBlur;
+  const nextOpacity =
+    patch.glassOpacity !== undefined
+      ? clampGlassOpacity(patch.glassOpacity)
+      : clampGlassOpacity(current.glassOpacity);
   const nextRadius = patch.widgetRadius ?? current.widgetRadius;
   const nextAccent = patch.accentColor ?? current.accentColor;
 
@@ -301,12 +342,14 @@ export function resolveTunedAppearance(
     DEFAULT_PRESET;
   const matchesBasePreset =
     basePreset.glassBlur === nextBlur &&
+    nextOpacity === GLASS_OPACITY_DEFAULT &&
     basePreset.widgetRadius === nextRadius &&
     basePreset.accentColor === nextAccent;
 
   return {
     ...patch,
     ...(patch.glassBlur !== undefined ? { glassBlur: nextBlur } : {}),
+    ...(patch.glassOpacity !== undefined ? { glassOpacity: nextOpacity } : {}),
     basePreset: basePreset.id,
     themePreset: matchesBasePreset ? basePreset.id : 'custom',
   };

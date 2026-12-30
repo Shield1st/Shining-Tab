@@ -1,21 +1,30 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react';
 import { Eraser, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useLayoutStore, type PageIcon } from '../store/layoutStore';
 import { MAX_PAGE_NAME_LENGTH, sanitizePageIcon } from '../store/migrations';
-import { useOverlayEscape } from '../utils/overlayGuard';
 import { WORKSPACE_EMOJI_PRESETS, WORKSPACE_ICON_OPTIONS } from '../utils/workspacePages';
+import { AnchoredPopover } from './AnchoredPopover';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
 interface WorkspaceMetaPopoverProps {
   pageIndex: number;
   position: 'bottom' | 'top';
+  anchorRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
 }
 
 export function WorkspaceMetaPopover({
   pageIndex,
   position,
+  anchorRef,
   onClose,
 }: WorkspaceMetaPopoverProps) {
   const pageMeta = useLayoutStore((state) => state.pageMeta[pageIndex]);
@@ -26,34 +35,15 @@ export function WorkspaceMetaPopover({
     pageMeta?.icon?.type === 'emoji' ? pageMeta.icon.value : '',
   );
 
-  const popoverRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const nameInputId = useId();
   const emojiInputId = useId();
 
-  useOverlayEscape('workspace-meta-popover', true, () => {
-    if (composingRef.current) return true;
-    onClose();
-    return true;
-  });
-
   useEffect(() => {
     nameInputRef.current?.focus();
     nameInputRef.current?.select();
   }, [pageIndex]);
-
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (popoverRef.current?.contains(target)) return;
-      onClose();
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [onClose]);
 
   const currentIcon = pageMeta?.icon;
   const charCount = Array.from(draftName).length;
@@ -97,16 +87,22 @@ export function WorkspaceMetaPopover({
   };
 
   return (
-    <div
-      ref={popoverRef}
+    <AnchoredPopover
+      open
+      anchorRef={anchorRef}
+      onClose={onClose}
+      onEscape={() => {
+        if (composingRef.current) return true;
+        onClose();
+        return true;
+      }}
+      layer="workspace-meta-popover"
+      placement={position === 'top' ? 'bottom-center' : 'top-center'}
+      offset={12}
       role="dialog"
-      aria-label="重命名页面"
-      data-testid="workspace-meta-popover"
-      data-overlay-layer="workspace-meta-popover"
-      className={clsx(
-        'absolute left-1/2 z-[70] w-[308px] -translate-x-1/2 rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100',
-        position === 'top' ? 'top-full mt-3' : 'bottom-full mb-3',
-      )}
+      ariaLabel="重命名页面"
+      testId="workspace-meta-popover"
+      className="w-[308px] max-w-[calc(100vw-24px)] rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">
@@ -262,6 +258,6 @@ export function WorkspaceMetaPopover({
           完成
         </button>
       </div>
-    </div>
+    </AnchoredPopover>
   );
 }

@@ -41,12 +41,17 @@ describe('Z_INDEX and OVERLAY_Z_INDEX scale', () => {
     expect(Z_INDEX.drawer).toBeLessThan(Z_INDEX.modal);
     expect(Z_INDEX.modal).toBeLessThan(Z_INDEX.dialog);
     expect(Z_INDEX.dialog).toBeLessThan(Z_INDEX.popover);
-    expect(Z_INDEX.popover).toBeLessThan(Z_INDEX.addWidgetMenu);
+    expect(Z_INDEX.popover).toBeLessThan(Z_INDEX.workspaceMetaPopover);
+    expect(Z_INDEX.workspaceMetaPopover).toBeLessThan(Z_INDEX.addWidgetMenu);
     expect(Z_INDEX.addWidgetMenu).toBeLessThan(Z_INDEX.contextMenu);
     expect(Z_INDEX.contextMenu).toBeLessThan(Z_INDEX.contextSubmenu);
     expect(Z_INDEX.contextSubmenu).toBeLessThan(Z_INDEX.commandPalette);
     expect(Z_INDEX.commandPalette).toBeLessThan(Z_INDEX.dragOverlay);
     expect(Z_INDEX.dragOverlay).toBeLessThan(Z_INDEX.toast);
+
+    expect(OVERLAY_Z_INDEX['search-suggestions']).toBe(Z_INDEX.popover);
+    expect(OVERLAY_Z_INDEX['wallpaper-controls-menu']).toBe(Z_INDEX.popover);
+    expect(OVERLAY_Z_INDEX['workspace-meta-popover']).toBe(Z_INDEX.workspaceMetaPopover);
 
     const layers = Object.keys(OVERLAY_PRIORITY) as Array<keyof typeof OVERLAY_PRIORITY>;
     for (const a of layers) {
@@ -108,6 +113,24 @@ describe('computeAnchoredPosition', () => {
       { placement: 'bottom-end', offset: 6, viewportPadding: 12 },
     );
     expect(pos.top).toBe(720 - 6 - 180);
+  });
+
+  it('centers horizontally for bottom-center and top-center placements and clamps near edges', () => {
+    const centeredBelow = computeAnchoredPosition(
+      { top: 24, bottom: 64, left: 440, right: 840, width: 400, height: 40 },
+      { width: 308, height: 340 },
+      viewport,
+      { placement: 'bottom-center', offset: 12, viewportPadding: 12 },
+    );
+    expect(centeredBelow).toEqual({ top: 76, left: 486 });
+
+    const centeredAboveClamped = computeAnchoredPosition(
+      { top: 720, bottom: 760, left: 10, right: 110, width: 100, height: 40 },
+      { width: 308, height: 340 },
+      viewport,
+      { placement: 'top-center', offset: 12, viewportPadding: 12 },
+    );
+    expect(centeredAboveClamped).toEqual({ top: 368, left: 12 });
   });
 });
 
@@ -239,5 +262,85 @@ describe('AnchoredPopover', () => {
     // Pressing Escape closes via overlayGuard
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('tracks anchor width on mount and resize when matchAnchorWidth is enabled', () => {
+    let anchorWidth = 480;
+
+    function Harness() {
+      const anchorRef = useRef<HTMLDivElement>(null);
+      return (
+        <div>
+          <div
+            ref={(el) => {
+              anchorRef.current = el;
+              if (el) {
+                el.getBoundingClientRect = () =>
+                  mockRect({
+                    top: 120,
+                    bottom: 164,
+                    left: 300,
+                    right: 300 + anchorWidth,
+                    width: anchorWidth,
+                    height: 44,
+                  });
+              }
+            }}
+            data-testid="search-pill-anchor"
+          />
+          <AnchoredPopover
+            open
+            anchorRef={anchorRef}
+            onClose={() => {}}
+            layer="search-suggestions"
+            placement="bottom-start"
+            offset={8}
+            matchAnchorWidth
+            testId="matched-popover"
+          >
+            <div>Suggestion</div>
+          </AnchoredPopover>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const popover = screen.getByTestId('matched-popover');
+    expect(popover.style.width).toBe('480px');
+    expect(popover.getAttribute('data-overlay-layer')).toBe('search-suggestions');
+    expect(popover.style.zIndex).toBe(String(Z_INDEX.popover));
+
+    anchorWidth = 620;
+    fireEvent(window, new Event('resize'));
+    expect(popover.style.width).toBe('620px');
+  });
+
+  it('uses custom onEscape handler separately from outside-click onClose', () => {
+    const onClose = vi.fn();
+    const onEscape = vi.fn();
+
+    render(
+      <div>
+        <button type="button" data-testid="outside">
+          Outside
+        </button>
+        <AnchoredPopover
+          open
+          onClose={onClose}
+          onEscape={onEscape}
+          layer="search-engine-menu"
+          testId="custom-escape-popover"
+        >
+          <div>Item</div>
+        </AnchoredPopover>
+      </div>,
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onEscape).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByTestId('outside'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

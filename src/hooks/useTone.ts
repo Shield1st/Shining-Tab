@@ -3,6 +3,7 @@ import { useLayoutStore } from '../store/layoutStore';
 import { useWallpaperRuntime } from '../wallpaper/runtime';
 import { computePageTone } from '../wallpaper/pageTone';
 import { applyThemeTokens, resolveThemeTokens } from '../theme/themePresets';
+import { applyClockTypography } from '../widgets/clock/clockTypography';
 
 const HINT_KEY = 'shining_wallpaper_hint';
 
@@ -10,8 +11,17 @@ const HINT_KEY = 'shining_wallpaper_hint';
 export function useTone() {
   const wallpaper = useLayoutStore((state) => state.wallpaper);
   const appearance = useLayoutStore((state) => state.appearance);
+  const clockFontStyle = useLayoutStore((state) => state.widgets.clock.fontStyle);
+  const clockFontWeight = useLayoutStore((state) => state.widgets.clock.fontWeight);
   const current = useWallpaperRuntime((state) => state.current);
   const status = useWallpaperRuntime((state) => state.status);
+
+  useEffect(() => {
+    applyClockTypography(document.documentElement, {
+      fontStyle: clockFontStyle,
+      fontWeight: clockFontWeight,
+    });
+  }, [clockFontStyle, clockFontWeight]);
 
   useEffect(() => {
     const root = document.documentElement;

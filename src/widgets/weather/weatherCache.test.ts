@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LAYOUT_STORAGE_KEY } from '../../utils/storage';
 import {
-  LAYOUT_STORAGE_KEY,
   LEGACY_WEATHER_CACHE_KEY,
   LEGACY_WEATHER_MIGRATED_KEY,
   WeatherRequestError,

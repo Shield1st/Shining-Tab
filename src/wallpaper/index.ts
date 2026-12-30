@@ -15,7 +15,6 @@ import { resolveEngineQuery, type WallpaperSettings } from '../store/migrations'
 
 export * from './types';
 export { reportUnsplashDownload } from './providers/unsplash';
-export { resolveTone } from './tone';
 export { isNewBrowserSession } from './session';
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;

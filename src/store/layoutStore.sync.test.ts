@@ -6,12 +6,15 @@ import {
   DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   DEFAULT_WIDGET_SETTINGS,
-  LAYOUT_STORAGE_KEY,
   useLayoutStore,
   type LayoutItem,
 } from './layoutStore';
 import { PERSIST_VERSION } from './migrations';
-import storage, { flushPending, PERSIST_DEBOUNCE_MS } from '../utils/storage';
+import storage, {
+  LAYOUT_STORAGE_KEY,
+  flushPending,
+  PERSIST_DEBOUNCE_MS,
+} from '../utils/storage';
 
 const flushMicrotasks = async () => {
   for (let index = 0; index < 8; index += 1) await Promise.resolve();

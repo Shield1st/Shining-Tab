@@ -7,7 +7,7 @@
  */
 import type { ProviderStateStore } from '../providerState';
 import type { RemoteCandidate } from '../types';
-import { isRecord } from './record';
+import { isRecord } from '../../utils/record';
 
 export const CANDIDATES_MAX = 90;
 export const CANDIDATES_TTL_MS = 24 * 60 * 60 * 1000;

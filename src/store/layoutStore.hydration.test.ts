@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PERSIST_DEBOUNCE_MS } from '../utils/storage';
-
-const LAYOUT_STORAGE_KEY = 'shining-layout-storage';
+import { LAYOUT_STORAGE_KEY, PERSIST_DEBOUNCE_MS } from '../utils/storage';
 
 const flushMicrotasks = async () => {
   for (let index = 0; index < 8; index += 1) await Promise.resolve();

@@ -5,18 +5,20 @@ import { useLayoutStore } from '../../store/layoutStore';
 import { CurrentWeather } from './CurrentWeather';
 import { WeatherWidget } from './WeatherWidget';
 import { CityLabel } from './weatherParts';
+import { LAYOUT_STORAGE_KEY } from '../../utils/storage';
 import {
   LEGACY_WEATHER_CACHE_KEY,
   LEGACY_WEATHER_MIGRATED_KEY,
   WEATHER_MIN_RETRY_GAP_MS,
   WEATHER_REQUEST_TIMEOUT_MS,
+  isWeatherCacheFresh,
   legacyWeatherCacheKey,
   oldDataSuffix,
   prefetchWeatherForStoredCity,
   weatherCacheKey,
   type WeatherSnapshot,
 } from './weatherCache';
-import { isWeatherCacheFresh, useWeather } from './useWeather';
+import { useWeather } from './useWeather';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -38,7 +40,7 @@ const SHANGHAI = {
   country: '中国',
 };
 const CACHE_KEY = weatherCacheKey(HANGZHOU.latitude, HANGZHOU.longitude);
-const LAYOUT_KEY = 'shining-layout-storage';
+const LAYOUT_KEY = LAYOUT_STORAGE_KEY;
 
 const snapshot = (fetchedAt: number, temperature = 18): WeatherSnapshot => ({
   current: { temperature, apparentTemperature: 17, code: 1, isDay: true },

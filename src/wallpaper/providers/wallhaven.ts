@@ -20,7 +20,7 @@ import {
   PROVIDER_FETCH_TIMEOUT_MS,
   type FetchLike,
 } from './fetchWithTimeout';
-import { isRecord } from './record';
+import { isRecord } from '../../utils/record';
 
 export const WALLHAVEN_API = 'https://wallhaven.cc/api/v1/search';
 export const WALLHAVEN_MAX_BYTES = 12 * 1024 * 1024;

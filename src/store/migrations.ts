@@ -14,6 +14,7 @@ import {
   type CustomSearchEngine,
   type SearchEngineId,
 } from '../utils/searchEngine';
+import { isValidTimeZone } from '../widgets/clock/clockText';
 
 export type { CustomSearchEngine };
 
@@ -219,8 +220,31 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   showHolidays: true,
 };
 
+export interface WorldClockCity {
+  id: string;
+  name: string;
+  timeZone: string;
+}
+
+export interface WorldClockSettings {
+  cities: WorldClockCity[];
+}
+
+export const MAX_WORLD_CLOCK_CITIES = 4;
+
+export const DEFAULT_WORLD_CLOCK_CITIES: readonly WorldClockCity[] = [
+  { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+  { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+  { id: 'america-new-york', name: '纽约', timeZone: 'America/New_York' },
+];
+
+export const DEFAULT_WORLD_CLOCK_SETTINGS: WorldClockSettings = {
+  cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
+};
+
 export interface WidgetSettings {
   clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
+  worldClock: WorldClockSettings;
   /**
    * v5: automatic geolocation removed (unreliable in the user's network, 2026-11-17) —
    * `locationMode` is always 'city'; no city → the widget asks the user to set one.
@@ -236,6 +260,9 @@ export interface WidgetSettings {
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   clock: { hour24: true, showSeconds: false, showLunar: true },
+  worldClock: {
+    cities: DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city })),
+  },
   weather: { locationMode: 'city', city: null },
   search: { suggest: true },
   calendar: { ...DEFAULT_CALENDAR_SETTINGS },
@@ -246,6 +273,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
 /** Default footprint per widget type (grid cells). */
 export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   clock: { w: 2, h: 2 },
+  'world-clock': { w: 2, h: 2 },
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
@@ -564,6 +592,36 @@ const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' 
 
 const CALENDAR_WEEK_STARTS: readonly CalendarWeekStart[] = ['monday', 'sunday'];
 
+const migrateWorldClockCities = (rawWorldClock: unknown): WorldClockCity[] => {
+  if (!isRecord(rawWorldClock) || !Array.isArray(rawWorldClock.cities)) {
+    return DEFAULT_WORLD_CLOCK_CITIES.map((city) => ({ ...city }));
+  }
+
+  const cities: WorldClockCity[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of rawWorldClock.cities) {
+    if (!isRecord(entry)) continue;
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const timeZone = typeof entry.timeZone === 'string' ? entry.timeZone.trim() : '';
+    if (!name || !timeZone || !isValidTimeZone(timeZone)) continue;
+
+    const id =
+      typeof entry.id === 'string' && entry.id.trim().length > 0
+        ? entry.id.trim()
+        : `${timeZone.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${name}`;
+    const dedupeKey = `${timeZone}|${name}`;
+    if (seen.has(dedupeKey) || seen.has(id)) continue;
+    seen.add(dedupeKey);
+    seen.add(id);
+
+    cities.push({ id, name, timeZone });
+    if (cities.length >= MAX_WORLD_CLOCK_CITIES) break;
+  }
+
+  return cities;
+};
+
 export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const widgets = isRecord(raw) ? raw : {};
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
@@ -590,6 +648,9 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       hour24: bool(clock.hour24, DEFAULT_WIDGET_SETTINGS.clock.hour24),
       showSeconds: bool(clock.showSeconds, DEFAULT_WIDGET_SETTINGS.clock.showSeconds),
       showLunar: bool(clock.showLunar, DEFAULT_WIDGET_SETTINGS.clock.showLunar),
+    },
+    worldClock: {
+      cities: migrateWorldClockCities(widgets.worldClock),
     },
     weather: {
       locationMode: 'city',

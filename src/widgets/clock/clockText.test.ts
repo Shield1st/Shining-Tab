@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   formatDate,
+  formatRelativeOffset,
   formatTime,
+  formatTimeInZone,
   hourAngle,
   isHourHandWrapping,
   isMinuteHandWrapping,
   isSecondHandWrapping,
+  isValidTimeZone,
   lunarDayName,
   lunarText,
   minimalClockTimeFontSize,
@@ -184,5 +187,105 @@ describe('clockText', () => {
     expect(lunarDayName(Number.NaN)).toBe('');
     expect(lunarDayName(Number.POSITIVE_INFINITY)).toBe('');
     expect(lunarDayName(Number.NEGATIVE_INFINITY)).toBe('');
+  });
+
+  it('validates IANA timezones offline via Intl.DateTimeFormat', () => {
+    expect(isValidTimeZone('Asia/Tokyo')).toBe(true);
+    expect(isValidTimeZone('America/New_York')).toBe(true);
+    expect(isValidTimeZone('Europe/London')).toBe(true);
+    expect(isValidTimeZone('UTC')).toBe(true);
+    expect(isValidTimeZone('')).toBe(false);
+    expect(isValidTimeZone('   ')).toBe(false);
+    expect(isValidTimeZone('Mars/Olympus_Mons')).toBe(false);
+    expect(isValidTimeZone('Not_A_Zone')).toBe(false);
+  });
+
+  it('formats DST-aware time in remote timezones and falls back on invalid IANA zones', () => {
+    // Winter: 2026-01-15T12:05:09Z -> Tokyo 21:05, New York 07:05 (EST, UTC-5)
+    const winter = new Date('2026-01-15T12:05:09Z');
+    expect(formatTimeInZone(winter, true, 'Asia/Tokyo')).toEqual({
+      main: '21:05',
+      seconds: '09',
+      meridiem: '',
+    });
+    expect(formatTimeInZone(winter, false, 'Asia/Tokyo')).toEqual({
+      main: '9:05',
+      seconds: '09',
+      meridiem: '下午',
+    });
+    expect(formatTimeInZone(winter, true, 'America/New_York')).toEqual({
+      main: '07:05',
+      seconds: '09',
+      meridiem: '',
+    });
+    expect(formatTimeInZone(winter, false, 'America/New_York')).toEqual({
+      main: '7:05',
+      seconds: '09',
+      meridiem: '上午',
+    });
+
+    // Summer DST: 2026-07-15T12:05:09Z -> New York 08:05 (EDT, UTC-4), London 13:05 (BST, UTC+1)
+    const summer = new Date('2026-07-15T12:05:09Z');
+    expect(formatTimeInZone(summer, true, 'America/New_York').main).toBe('08:05');
+    expect(formatTimeInZone(summer, true, 'Europe/London').main).toBe('13:05');
+
+    // Invalid timezone falls back to local browser time
+    expect(formatTimeInZone(winter, true, 'Invalid/Timezone')).toEqual(formatTime(winter, true));
+  });
+
+  it('computes relative day rollover and hour offsets including DST and half-hour zones', () => {
+    // 2026-01-15T16:30:00Z -> Shanghai 2026-01-16 00:30 (+8), Tokyo 2026-01-16 01:30 (+9),
+    // New York 2026-01-15 11:30 (-5, -13h from Shanghai, yesterday)
+    const winterInstant = new Date('2026-01-15T16:30:00Z');
+    expect(formatRelativeOffset(winterInstant, 'Asia/Shanghai', 'Asia/Shanghai')).toEqual({
+      dayLabel: '今天',
+      offsetLabel: '本地',
+      summary: '本地',
+      isLocal: true,
+      diffMinutes: 0,
+    });
+    expect(formatRelativeOffset(winterInstant, 'Asia/Tokyo', 'Asia/Shanghai')).toEqual({
+      dayLabel: '今天',
+      offsetLabel: '+1 小时',
+      summary: '今天 +1 小时',
+      isLocal: false,
+      diffMinutes: 60,
+    });
+    expect(formatRelativeOffset(winterInstant, 'America/New_York', 'Asia/Shanghai')).toEqual({
+      dayLabel: '昨天',
+      offsetLabel: '-13 小时',
+      summary: '昨天 -13 小时',
+      isLocal: false,
+      diffMinutes: -780,
+    });
+
+    // Next-day rollover: 2026-01-15T15:30:00Z -> Shanghai 23:30 (Jan 15), Tokyo 00:30 (Jan 16, 明天 +1 小时)
+    const rolloverInstant = new Date('2026-01-15T15:30:00Z');
+    expect(formatRelativeOffset(rolloverInstant, 'Asia/Tokyo', 'Asia/Shanghai')).toEqual({
+      dayLabel: '明天',
+      offsetLabel: '+1 小时',
+      summary: '明天 +1 小时',
+      isLocal: false,
+      diffMinutes: 60,
+    });
+
+    // Half-hour zone: Asia/Kolkata (UTC+5:30) vs Asia/Shanghai (UTC+8) = -2.5 小时
+    expect(formatRelativeOffset(rolloverInstant, 'Asia/Kolkata', 'Asia/Shanghai')).toEqual({
+      dayLabel: '今天',
+      offsetLabel: '-2.5 小时',
+      summary: '今天 -2.5 小时',
+      isLocal: false,
+      diffMinutes: -150,
+    });
+
+    // Summer DST: New York (UTC-4) vs Shanghai (UTC+8) = -12 小时
+    const summerInstant = new Date('2026-07-15T12:00:00Z');
+    expect(formatRelativeOffset(summerInstant, 'America/New_York', 'Asia/Shanghai')).toEqual({
+      dayLabel: '今天',
+      offsetLabel: '-12 小时',
+      summary: '今天 -12 小时',
+      isLocal: false,
+      diffMinutes: -720,
+    });
   });
 });

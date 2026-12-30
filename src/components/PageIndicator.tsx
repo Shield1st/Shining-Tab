@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Minus, Pencil, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Pencil, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
@@ -10,8 +10,10 @@ import {
 } from '../utils/shortcutRegistry';
 import { MAX_PAGES, useLayoutStore } from '../store/layoutStore';
 import { getPageDisplayName, hasCustomPageMeta } from '../utils/workspacePages';
+import type { WorkspaceTemplateId } from '../data/workspaceTemplates';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { WorkspaceMetaPopover } from './WorkspaceMetaPopover';
+import { WorkspaceTemplatePopover } from './WorkspaceTemplatePopover';
 
 export function PageIndicator() {
   const {
@@ -19,7 +21,8 @@ export function PageIndicator() {
     pageMeta,
     currentPage,
     setCurrentPage,
-    addPage,
+    addPageFromTemplate,
+    reorderPage,
     isEditMode,
     isZenMode,
     toggleDeletePageDialog,
@@ -31,7 +34,8 @@ export function PageIndicator() {
       pageMeta: state.pageMeta,
       currentPage: state.currentPage,
       setCurrentPage: state.setCurrentPage,
-      addPage: state.addPage,
+      addPageFromTemplate: state.addPageFromTemplate,
+      reorderPage: state.reorderPage,
       isEditMode: state.isEditMode,
       isZenMode: state.isZenMode,
       toggleDeletePageDialog: state.toggleDeletePageDialog,
@@ -41,10 +45,15 @@ export function PageIndicator() {
   );
 
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
+  const [metaPopoverSession, setMetaPopoverSession] = useState(0);
+  const [isTemplatePopoverOpen, setIsTemplatePopoverOpen] = useState(false);
   const switcherNavRef = useRef<HTMLElement>(null);
+  const addPageButtonRef = useRef<HTMLButtonElement>(null);
 
   const canAddPage = totalPages < MAX_PAGES;
   const canRemovePage = totalPages > 1 && currentPage !== 0;
+  const canMoveLeft = currentPage > 0;
+  const canMoveRight = currentPage < totalPages - 1;
   const position = pageSwitcherPosition === 'top' ? 'top' : 'bottom';
   const singlePageCustomized = hasCustomPageMeta(pageMeta[0]);
 
@@ -52,15 +61,37 @@ export function PageIndicator() {
     !isZenMode && editingPageIndex !== null && editingPageIndex < totalPages
       ? editingPageIndex
       : null;
+  const templatePopoverOpen =
+    isEditMode && !isZenMode && canAddPage && isTemplatePopoverOpen;
+
+  const openMetaPopover = (pageIndex: number) => {
+    setIsTemplatePopoverOpen(false);
+    setEditingPageIndex(pageIndex);
+    setMetaPopoverSession((prev) => prev + 1);
+  };
 
   const handleRemovePage = () => {
     setEditingPageIndex(null);
+    setIsTemplatePopoverOpen(false);
     if (hasNonPinnedItems(currentPage)) {
       toggleDeletePageDialog();
     } else {
       const { removePage } = useLayoutStore.getState();
       removePage(currentPage);
     }
+  };
+
+  const handleMoveCurrentPage = (delta: -1 | 1) => {
+    const targetIndex = currentPage + delta;
+    setIsTemplatePopoverOpen(false);
+    if (reorderPage(currentPage, targetIndex)) {
+      setEditingPageIndex((prev) => (prev === currentPage ? targetIndex : prev));
+    }
+  };
+
+  const handleSelectTemplate = (templateId: WorkspaceTemplateId) => {
+    addPageFromTemplate(templateId);
+    setIsTemplatePopoverOpen(false);
   };
 
   // Preserve calm single-page defaults: hide in Zen mode, or on an unnamed single page outside edit mode
@@ -86,11 +117,21 @@ export function PageIndicator() {
       <div className="relative min-w-0 max-w-full">
         {activeEditPageIndex !== null && (
           <WorkspaceMetaPopover
-            key={activeEditPageIndex}
+            key={metaPopoverSession}
             pageIndex={activeEditPageIndex}
             position={position}
             anchorRef={switcherNavRef}
+            onPageIndexChange={(nextIndex) => setEditingPageIndex(nextIndex)}
             onClose={() => setEditingPageIndex(null)}
+          />
+        )}
+
+        {templatePopoverOpen && (
+          <WorkspaceTemplatePopover
+            position={position}
+            anchorRef={addPageButtonRef}
+            onSelect={handleSelectTemplate}
+            onClose={() => setIsTemplatePopoverOpen(false)}
           />
         )}
 
@@ -125,10 +166,11 @@ export function PageIndicator() {
                   onClick={() => {
                     setCurrentPage(index);
                     setEditingPageIndex(null);
+                    setIsTemplatePopoverOpen(false);
                   }}
                   onDoubleClick={() => {
                     setCurrentPage(index);
-                    setEditingPageIndex(index);
+                    openMetaPopover(index);
                   }}
                   className={clsx(
                     'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 active:scale-95',
@@ -153,13 +195,55 @@ export function PageIndicator() {
                 exit={{ width: 0, opacity: 0 }}
                 className="ml-1 flex shrink-0 items-center gap-1 overflow-hidden border-l border-zinc-300/50 pl-2 dark:border-white/20"
               >
+                {totalPages > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="move-page-left"
+                      onClick={() => handleMoveCurrentPage(-1)}
+                      disabled={!canMoveLeft}
+                      className={clsx(
+                        'rounded-full p-1.5 transition-all',
+                        !canMoveLeft
+                          ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
+                          : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 active:scale-90 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white',
+                      )}
+                      title="左移页面"
+                      aria-label="左移页面"
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="move-page-right"
+                      onClick={() => handleMoveCurrentPage(1)}
+                      disabled={!canMoveRight}
+                      className={clsx(
+                        'rounded-full p-1.5 transition-all',
+                        !canMoveRight
+                          ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
+                          : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 active:scale-90 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white',
+                      )}
+                      title="右移页面"
+                      aria-label="右移页面"
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
                   data-testid="edit-workspace-meta"
                   onMouseDown={(event) => event.stopPropagation()}
-                  onClick={() =>
-                    setEditingPageIndex((prev) => (prev === currentPage ? null : currentPage))
-                  }
+                  onClick={() => {
+                    if (activeEditPageIndex === currentPage) {
+                      setEditingPageIndex(null);
+                    } else {
+                      openMetaPopover(currentPage);
+                    }
+                  }}
                   className={clsx(
                     'rounded-full p-1.5 transition-all active:scale-90',
                     activeEditPageIndex === currentPage
@@ -189,20 +273,27 @@ export function PageIndicator() {
                 </button>
 
                 <button
+                  ref={addPageButtonRef}
                   type="button"
+                  data-testid="add-workspace-page"
+                  onMouseDown={(event) => event.stopPropagation()}
                   onClick={() => {
                     setEditingPageIndex(null);
-                    addPage();
+                    setIsTemplatePopoverOpen((prev) => !prev);
                   }}
                   disabled={!canAddPage}
                   className={clsx(
                     'rounded-full p-1.5 transition-all',
                     !canAddPage
                       ? 'cursor-not-allowed text-zinc-400/70 dark:text-white/25'
-                      : 'text-[var(--accent)] hover:bg-[var(--accent-soft)] active:scale-90',
+                      : templatePopoverOpen
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] active:scale-90'
+                        : 'text-[var(--accent)] hover:bg-[var(--accent-soft)] active:scale-90',
                   )}
                   title="添加新页面"
                   aria-label="添加新页面"
+                  aria-expanded={templatePopoverOpen}
+                  aria-haspopup="dialog"
                 >
                   <Plus size={15} />
                 </button>

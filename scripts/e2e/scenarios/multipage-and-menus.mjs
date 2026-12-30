@@ -166,12 +166,14 @@ export default async function multipageAndMenus(t) {
   await t.page.locator('button[title="编辑布局"]').click();
   await addPageBtn.waitFor({ state: 'visible' });
 
-  // Add pages from 3 -> 4 -> 5 (MAX_PAGES)
+  // Add pages from 3 -> 4 -> 5 (MAX_PAGES) via starter template popover (空白页)
   await addPageBtn.click();
+  await t.page.getByTestId('workspace-template-blank').click();
   await pageIndicator.getByText('4 / 4').waitFor({ state: 'visible' });
   t.assert(await addPageBtn.isEnabled(), '4 页时 添加新页面 应仍可用');
 
   await addPageBtn.click();
+  await t.page.getByTestId('workspace-template-blank').click();
   await pageIndicator.getByText('5 / 5').waitFor({ state: 'visible' });
   t.assert(await addPageBtn.isDisabled(), '达到 5 页上限时 添加新页面 应禁用');
   t.assert((await pageDots.count()) === 5, `应渲染 5 个页码圆点，实际 ${await pageDots.count()}`);
@@ -234,6 +236,7 @@ export default async function multipageAndMenus(t) {
   // =========================================================================
   // Add a 3rd page so we can verify multi-step wheel switching and cooldown
   await addPageBtn.click();
+  await t.page.getByTestId('workspace-template-blank').click();
   await pageIndicator.getByText('3 / 3').waitFor({ state: 'visible' });
   await pageDots.nth(0).click();
   await pageIndicator.getByText('1 / 3').waitFor({ state: 'visible' });

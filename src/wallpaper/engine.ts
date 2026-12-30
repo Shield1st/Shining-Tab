@@ -19,6 +19,7 @@ import {
   type WallpaperDb,
 } from './db';
 import { backoffMs, isRotationDue } from './rotation';
+import { isRecord } from '../utils/record';
 import { isAllowedWallpaperMime, sanitizeHttpUrl } from '../utils/safeUrl';
 import {
   createEmptyState,
@@ -221,9 +222,6 @@ const blobToDataUrl = async (blob: Blob): Promise<string> =>
 
 const safeLastShownAt = (meta: WallpaperMeta): number =>
   typeof meta.lastShownAt === 'number' && Number.isFinite(meta.lastShownAt) ? meta.lastShownAt : 0;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);

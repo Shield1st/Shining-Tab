@@ -214,12 +214,17 @@ export default async function regressionHydration(t) {
   await t.shot('10-wallhaven-third-load');
 
   // ---------- session rotation keeps the current image across reloads ----------
+  // `tab`-mode loads intentionally skip `isNewBrowserSession()` (runtime.ts), so mark the
+  // current browser session as already started before reloading in `session` mode; otherwise
+  // the test races with whether run.mjs's initial boot page wrote `shiningSessionStarted`
+  // before `seed()` unloaded it.
   await t.evalExt(
     async (key) => {
       const current = await chrome.storage.local.get(key);
       const parsed = JSON.parse(current[key]);
       parsed.state.wallpaper.rotation = 'session';
       await chrome.storage.local.set({ [key]: JSON.stringify(parsed) });
+      await chrome.storage.session.set({ shiningSessionStarted: Date.now() });
     },
     LAYOUT_KEY,
   );

@@ -101,7 +101,7 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
   // 2. Top-right toolbar pill
   await assertComputedSurfaceToken(
     t.page,
-    t.page.getByTestId('toolbar-pill'),
+    t.page.getByTestId('top-toolbar'),
     {
       backgroundColor: expected.glassBg,
       backdropBlurPx: expected.glassBlur,
@@ -113,7 +113,7 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
   // 3. Active page indicator pill & active dot
   await assertComputedSurfaceToken(
     t.page,
-    t.page.getByTestId('page-indicator-pill'),
+    t.page.getByTestId('page-indicator'),
     {
       backgroundColor: expected.glassBg,
       backdropBlurPx: expected.glassBlur,

@@ -5,6 +5,7 @@ import { AnalogClock } from './AnalogClock';
 import { FlipClock } from './FlipClock';
 import { MinimalClock } from './MinimalClock';
 import { WideClock } from './WideClock';
+import { getDailyQuote } from './dailyQuotes';
 import type { ClockSettings } from './types';
 
 const at = (hour: number, minute = 0, second = 0) =>
@@ -14,6 +15,10 @@ const makeSettings = (overrides: Partial<ClockSettings> = {}): ClockSettings => 
   hour24: true,
   showSeconds: false,
   showLunar: true,
+  showGreeting: false,
+  greetingName: '',
+  showQuote: false,
+  customMotto: '',
   ...overrides,
 });
 
@@ -60,6 +65,23 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(h24Sec).toBe('min(28cqw, 40cqh)');
       expect(h12).toBe('min(26cqw, 40cqh)');
       expect(h12Sec).toBe('min(23cqw, 40cqh)');
+    });
+
+    it('keeps 2x2 MinimalClock free of greeting and quote lines even when enabled', () => {
+      const { getByTestId, queryByText } = render(
+        <MinimalClock
+          now={at(15, 30, 0)}
+          settings={makeSettings({
+            showGreeting: true,
+            greetingName: '林深',
+            showQuote: true,
+            customMotto: '保持专注',
+          })}
+        />,
+      );
+
+      expect(getByTestId('clock-minimal').textContent).not.toContain('下午好');
+      expect(queryByText('保持专注')).toBeNull();
     });
   });
 
@@ -113,6 +135,42 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(getFontSize(makeSettings({ hour24: false, showSeconds: true }))).toBe(
         'min(14.5cqw, 70cqh)',
       );
+    });
+
+    it('renders optional greeting and single-line truncated daily quote or custom motto when enabled', () => {
+      const now = at(15, 30, 0);
+      const { queryByTestId, rerender } = render(
+        <WideClock now={now} settings={makeSettings()} />,
+      );
+      expect(queryByTestId('clock-wide-greeting')).toBeNull();
+      expect(queryByTestId('clock-wide-quote')).toBeNull();
+
+      rerender(
+        <WideClock
+          now={now}
+          settings={makeSettings({ showGreeting: true, greetingName: '林深', showQuote: true })}
+        />,
+      );
+      const greetingEl = queryByTestId('clock-wide-greeting');
+      const quoteEl = queryByTestId('clock-wide-quote');
+      expect(greetingEl?.textContent).toBe('下午好，林深');
+      expect(greetingEl?.className).toContain('truncate');
+      expect(quoteEl?.textContent).toBe(getDailyQuote(now).text);
+      expect(quoteEl?.className).toContain('truncate');
+
+      rerender(
+        <WideClock
+          now={now}
+          settings={makeSettings({
+            showGreeting: true,
+            greetingName: '',
+            showQuote: true,
+            customMotto: '静水流深，步履不停',
+          })}
+        />,
+      );
+      expect(queryByTestId('clock-wide-greeting')?.textContent).toBe('下午好');
+      expect(queryByTestId('clock-wide-quote')?.textContent).toBe('静水流深，步履不停');
     });
   });
 

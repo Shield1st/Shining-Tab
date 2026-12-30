@@ -111,7 +111,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
             'overflow-visible', // Changed to visible so buttons can be outside
             transparent
               ? 'bg-transparent border-none shadow-none ring-0 backdrop-blur-none'
-              : 'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-white/40 dark:border-white/10 shadow-xl ring-1 ring-black/5 dark:ring-white/5',
+              : 'bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] shadow-xl ring-1 ring-black/5 dark:ring-white/5',
             !isEditMode &&
               !transparent &&
               'hover:brightness-[1.03] hover:scale-[1.02] hover:shadow-2xl hover:border-white/60 dark:hover:border-white/20',

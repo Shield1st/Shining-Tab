@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Globe2, MapPin, Plus, X } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
-import { MAX_WORLD_CLOCK_CITIES, type WorldClockCity } from '../../store/migrations';
+import {
+  MAX_CLOCK_CUSTOM_MOTTO_LENGTH,
+  MAX_CLOCK_GREETING_NAME_LENGTH,
+  MAX_WORLD_CLOCK_CITIES,
+  type WorldClockCity,
+} from '../../store/migrations';
 import { FetchAbortError, fetchWithTimeout, readBoundedJson } from '../../utils/fetchResilience';
 import { searchCuratedCities, type CuratedWorldCity } from '../../widgets/world-clock/cities';
 import { HintText } from './ui/HintText';
@@ -338,6 +343,74 @@ export function WidgetsTab() {
             />
           }
         />
+        <SettingsRow
+          label="显示时段问候"
+          htmlFor="clock-show-greeting"
+          control={
+            <Switch
+              id="clock-show-greeting"
+              testId="clock-show-greeting-switch"
+              checked={clock.showGreeting}
+              onChange={(showGreeting) => setWidgetSettings({ clock: { showGreeting } })}
+            />
+          }
+        />
+        <SettingsRow
+          label="显示每日一言"
+          htmlFor="clock-show-quote"
+          control={
+            <Switch
+              id="clock-show-quote"
+              testId="clock-show-quote-switch"
+              checked={clock.showQuote}
+              onChange={(showQuote) => setWidgetSettings({ clock: { showQuote } })}
+            />
+          }
+        />
+        {clock.showGreeting && (
+          <SettingsBlock
+            label="问候称呼（可选）"
+            htmlFor="clock-greeting-name"
+            hint="留空时仅显示时段问候，显示在纯净壁纸与大字横幅时钟"
+          >
+            <input
+              id="clock-greeting-name"
+              data-testid="clock-greeting-name-input"
+              type="text"
+              value={clock.greetingName}
+              maxLength={MAX_CLOCK_GREETING_NAME_LENGTH}
+              placeholder="例如：林深、小光"
+              onChange={(event) =>
+                setWidgetSettings({
+                  clock: { greetingName: event.target.value.slice(0, MAX_CLOCK_GREETING_NAME_LENGTH) },
+                })
+              }
+              className={inputClass}
+            />
+          </SettingsBlock>
+        )}
+        {clock.showQuote && (
+          <SettingsBlock
+            label="自定义座右铭（可选）"
+            htmlFor="clock-custom-motto"
+            hint="留空时每日自动轮换内置离线一言（零网络请求）；填写后将替代每日一言"
+          >
+            <input
+              id="clock-custom-motto"
+              data-testid="clock-custom-motto-input"
+              type="text"
+              value={clock.customMotto}
+              maxLength={MAX_CLOCK_CUSTOM_MOTTO_LENGTH}
+              placeholder="输入一句喜欢的座右铭"
+              onChange={(event) =>
+                setWidgetSettings({
+                  clock: { customMotto: event.target.value.slice(0, MAX_CLOCK_CUSTOM_MOTTO_LENGTH) },
+                })
+              }
+              className={inputClass}
+            />
+          </SettingsBlock>
+        )}
       </SettingsSection>
 
       <SettingsSection title="世界时钟" testId="settings-section-world-clock">

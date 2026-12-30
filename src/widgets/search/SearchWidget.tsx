@@ -171,12 +171,12 @@ export function SearchWidget() {
     >
       <div className="flex h-full w-full items-center">
         <div
-          className="relative w-full rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.10)] transition-shadow focus-within:shadow-[0_18px_46px_-14px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-white/50"
+          className="relative w-full rounded-[var(--widget-radius)] shadow-[0_8px_32px_rgba(0,0,0,0.10)] transition-shadow focus-within:shadow-[0_18px_46px_-14px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-[var(--glass-border)]"
           style={{ height: pillHeight }}
         >
           <div
             data-testid="search-pill-surface"
-            className="absolute inset-0 rounded-full border border-white/40 bg-white/60 backdrop-blur-xl dark:border-white/10 dark:bg-black/30"
+            className="absolute inset-0 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-[length:var(--glass-blur)]"
           />
 
           <div className="relative z-10 flex h-full items-center px-1">
@@ -234,7 +234,7 @@ export function SearchWidget() {
               <span
                 data-testid="search-prefix-badge"
                 title={`临时使用 ${activePrefix.label} 搜索`}
-                className="ml-1 flex max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-xs font-medium text-indigo-700 backdrop-blur-md dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-200"
+                className="ml-1 flex max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-[var(--accent-soft)] bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--accent)] backdrop-blur-md"
               >
                 <SearchEngineIcon
                   engine={activePrefix.engine}
@@ -293,7 +293,7 @@ export function SearchWidget() {
               onClick={submitFromButton}
               className={
                 canSubmit
-                  ? 'mr-0.5 flex flex-none cursor-pointer items-center justify-center rounded-full bg-indigo-500 text-white transition-colors hover:bg-indigo-600'
+                  ? 'mr-0.5 flex flex-none cursor-pointer items-center justify-center rounded-full bg-[var(--accent)] text-white transition-all hover:brightness-95'
                   : 'mr-0.5 flex flex-none cursor-default items-center justify-center rounded-full bg-zinc-500/15 text-zinc-500/70 dark:bg-white/10 dark:text-white/50'
               }
               style={{ width: submitSize, height: submitSize }}
@@ -308,7 +308,7 @@ export function SearchWidget() {
               role="listbox"
               aria-label="搜索建议"
               data-testid="search-suggestions"
-              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-white/60 bg-white/85 py-1 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
+              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] py-1 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-[length:var(--glass-blur)]"
             >
               {suggestions.map((suggestion, index) => {
                 const isActive = index === activeIndex;
@@ -336,7 +336,7 @@ export function SearchWidget() {
                     <span className="min-w-0 flex-1 truncate">
                       {matched > 0 ? (
                         <>
-                          <strong className="font-semibold text-indigo-600 dark:text-sky-300">
+                          <strong className="font-semibold text-[var(--accent)]">
                             {suggestion.slice(0, matched)}
                           </strong>
                           {suggestion.slice(matched)}

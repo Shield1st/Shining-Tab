@@ -1,10 +1,11 @@
 // Background service worker: shortcut context menu + wallpaper prefetch alarm.
 import { engineConfigFrom, wallpaperEngine } from './wallpaper';
-import { migrateWallpaper } from './store/migrations';
+import { migrateProductivity, migrateWallpaper, migrateWidgets } from './store/migrations';
 import {
   LAYOUT_STORAGE_KEY,
   prefetchWeatherForStoredCity,
 } from './widgets/weather/weatherCache';
+import { POMODORO_ALARM_NAME, reconcilePomodoro } from './widgets/pomodoro/pomodoroTimer';
 
 const REFILL_ALARM = 'wallpaper-refill';
 const REFILL_PERIOD_MINUTES = 180;
@@ -77,9 +78,45 @@ chrome.runtime.onStartup.addListener(() => {
   void prefetchWeatherForStoredCity();
 });
 
+/** Reconciles an expired Pomodoro session in persisted storage when the wakeup alarm fires. */
+const handlePomodoroAlarm = async (): Promise<void> => {
+  try {
+    const stored = await chrome.storage.local.get(LAYOUT_STORAGE_KEY);
+    const raw = stored[LAYOUT_STORAGE_KEY];
+    if (typeof raw !== 'string') return;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !isRecord(parsed.state)) return;
+
+    const widgets = migrateWidgets(parsed.state.widgets);
+    const productivity = migrateProductivity(parsed.state.productivity, widgets.pomodoro);
+    const { state: nextPomodoro, completedPhase } = reconcilePomodoro(
+      productivity.pomodoro,
+      widgets.pomodoro,
+      Date.now(),
+    );
+    if (completedPhase === null) return;
+
+    const nextEnvelope = {
+      ...parsed,
+      state: {
+        ...parsed.state,
+        productivity: {
+          ...productivity,
+          pomodoro: nextPomodoro,
+        },
+      },
+    };
+    await chrome.storage.local.set({ [LAYOUT_STORAGE_KEY]: JSON.stringify(nextEnvelope) });
+  } catch (error) {
+    console.warn('[pomodoro] alarm reconcile failed', error);
+  }
+};
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === REFILL_ALARM) void refillWallpaper();
   if (alarm.name === WEATHER_ALARM) void prefetchWeatherForStoredCity();
+  if (alarm.name === POMODORO_ALARM_NAME) void handlePomodoroAlarm();
 });
 
 // Handle context menu click

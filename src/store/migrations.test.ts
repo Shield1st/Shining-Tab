@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_APPEARANCE,
+  DEFAULT_POMODORO_SETTINGS,
+  DEFAULT_PRODUCTIVITY_STATE,
   DEFAULT_WALLPAPER_SETTINGS,
   migrateAppearance,
   migrateLayoutState,
+  migrateProductivity,
   migrateWallpaper,
+  migrateWidgets,
   resolveEngineQuery,
 } from './migrations';
 
@@ -162,5 +166,67 @@ describe('migrateLayoutState', () => {
     expect(
       resolveEngineQuery({ ...base, source: 'wallhaven', wallhavenTopic: 'space', wallhavenRange: '1w' }),
     ).toBe('space|1w');
+  });
+
+  it('migrates productivity state, clamps pomodoro settings, and strips transient isProductivityOpen', () => {
+    const widgets = migrateWidgets({
+      pomodoro: {
+        focusMinutes: 999,
+        shortBreakMinutes: 0,
+        longBreakMinutes: 120,
+        calmMode: false,
+      },
+    });
+    expect(widgets.pomodoro).toEqual({
+      focusMinutes: 90,
+      shortBreakMinutes: 1,
+      longBreakMinutes: 60,
+      calmMode: false,
+    });
+
+    const productivity = migrateProductivity(
+      {
+        dailyFocus: '写代码',
+        dailyFocusCompleted: true,
+        todos: [
+          { id: 't1', text: '有效任务', completed: false, createdAt: 100 },
+          { id: 't1', text: '重复 ID 应被忽略', completed: true, createdAt: 200 },
+          { id: '', text: '空 ID 无效', completed: false },
+          { id: 't2', text: '   ', completed: false },
+        ],
+        notes: '- [ ] 测试便签',
+        pomodoro: {
+          phase: 'focus',
+          status: 'running',
+          endAt: null,
+          remainingMs: -5,
+          focusLabel: '深度工作',
+          completedToday: 3,
+          completedDate: '2026-12-29',
+          cycleCount: 9,
+        },
+      },
+      DEFAULT_POMODORO_SETTINGS,
+    );
+
+    expect(productivity.dailyFocus).toBe('写代码');
+    expect(productivity.dailyFocusCompleted).toBe(true);
+    expect(productivity.todos).toEqual([{ id: 't1', text: '有效任务', completed: false, createdAt: 100 }]);
+    expect(productivity.notes).toBe('- [ ] 测试便签');
+    // Running without endAt falls back to idle; negative remainingMs falls back to phase default; cycleCount clamped to 3.
+    expect(productivity.pomodoro).toEqual({
+      phase: 'focus',
+      status: 'idle',
+      endAt: null,
+      remainingMs: 25 * 60_000,
+      focusLabel: '深度工作',
+      completedToday: 3,
+      completedDate: '2026-12-29',
+      cycleCount: 3,
+    });
+
+    const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
+    expect(migrated).not.toHaveProperty('isProductivityOpen');
+    expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
   });
 });

@@ -99,6 +99,66 @@ export interface WeatherCity {
   country?: string;
 }
 
+export interface PomodoroSettings {
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  calmMode: boolean;
+}
+
+export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
+export type PomodoroStatus = 'idle' | 'running' | 'paused';
+
+export interface TodoItem {
+  id: string;
+  text: string;
+  completed: boolean;
+  createdAt: number;
+}
+
+export interface PomodoroState {
+  phase: PomodoroPhase;
+  status: PomodoroStatus;
+  remainingMs: number;
+  endAt: number | null;
+  focusLabel: string;
+  completedToday: number;
+  completedDate: string;
+  cycleCount: number;
+}
+
+export interface ProductivityState {
+  dailyFocus: string;
+  dailyFocusCompleted: boolean;
+  todos: TodoItem[];
+  notes: string;
+  pomodoro: PomodoroState;
+}
+
+export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
+  focusMinutes: 25,
+  shortBreakMinutes: 5,
+  longBreakMinutes: 15,
+  calmMode: true,
+};
+
+export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
+  dailyFocus: '',
+  dailyFocusCompleted: false,
+  todos: [],
+  notes: '',
+  pomodoro: {
+    phase: 'focus',
+    status: 'idle',
+    remainingMs: DEFAULT_POMODORO_SETTINGS.focusMinutes * 60_000,
+    endAt: null,
+    focusLabel: '',
+    completedToday: 0,
+    completedDate: '',
+    cycleCount: 0,
+  },
+};
+
 export interface WidgetSettings {
   clock: { hour24: boolean; showSeconds: boolean; showLunar: boolean };
   /**
@@ -109,12 +169,14 @@ export interface WidgetSettings {
    */
   weather: { locationMode: 'city'; city: WeatherCity | null };
   search: { suggest: boolean };
+  pomodoro: PomodoroSettings;
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   clock: { hour24: true, showSeconds: false, showLunar: true },
   weather: { locationMode: 'city', city: null },
   search: { suggest: true },
+  pomodoro: { ...DEFAULT_POMODORO_SETTINGS },
 };
 
 /** Default footprint per widget type (grid cells). */
@@ -196,6 +258,7 @@ const isRecord = (value: unknown): value is Rec => typeof value === 'object' && 
 const TRANSIENT_KEYS = [
   'isEditMode',
   'isSettingsOpen',
+  'isProductivityOpen',
   'isAddShortcutOpen',
   'isDeletePageDialogOpen',
   'contextMenuTarget',
@@ -312,6 +375,7 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
   const clock = isRecord(widgets.clock) ? widgets.clock : {};
   const weather = isRecord(widgets.weather) ? widgets.weather : {};
   const search = isRecord(widgets.search) ? widgets.search : {};
+  const pomodoro = isRecord(widgets.pomodoro) ? widgets.pomodoro : {};
   const city = isRecord(weather.city) ? weather.city : null;
   const validCity =
     city &&
@@ -337,6 +401,102 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
       city: validCity,
     },
     search: { suggest: bool(search.suggest, DEFAULT_WIDGET_SETTINGS.search.suggest) },
+    pomodoro: {
+      focusMinutes: clampNumber(pomodoro.focusMinutes, 5, 90, DEFAULT_POMODORO_SETTINGS.focusMinutes),
+      shortBreakMinutes: clampNumber(
+        pomodoro.shortBreakMinutes,
+        1,
+        30,
+        DEFAULT_POMODORO_SETTINGS.shortBreakMinutes,
+      ),
+      longBreakMinutes: clampNumber(
+        pomodoro.longBreakMinutes,
+        5,
+        60,
+        DEFAULT_POMODORO_SETTINGS.longBreakMinutes,
+      ),
+      calmMode: bool(pomodoro.calmMode, DEFAULT_POMODORO_SETTINGS.calmMode),
+    },
+  };
+};
+
+const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
+const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
+
+const phaseMinutes = (phase: PomodoroPhase, settings: PomodoroSettings): number => {
+  switch (phase) {
+    case 'focus':
+      return settings.focusMinutes;
+    case 'shortBreak':
+      return settings.shortBreakMinutes;
+    case 'longBreak':
+      return settings.longBreakMinutes;
+  }
+};
+
+export const migrateProductivity = (
+  raw: unknown,
+  pomodoroSettings: PomodoroSettings = DEFAULT_POMODORO_SETTINGS,
+): ProductivityState => {
+  const data = isRecord(raw) ? raw : {};
+  const rawTodos = Array.isArray(data.todos) ? data.todos : [];
+  const todos: TodoItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const entry of rawTodos) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' && entry.id.trim().length > 0 ? entry.id.trim() : '';
+    const text = typeof entry.text === 'string' ? entry.text.trim() : '';
+    if (!id || !text || seenIds.has(id)) continue;
+    seenIds.add(id);
+    todos.push({
+      id,
+      text,
+      completed: bool(entry.completed, false),
+      createdAt:
+        typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
+          ? entry.createdAt
+          : 0,
+    });
+  }
+
+  const rawPomodoro = isRecord(data.pomodoro) ? data.pomodoro : {};
+  const phase = pick(rawPomodoro.phase, POMODORO_PHASES, 'focus');
+  const rawStatus = pick(rawPomodoro.status, POMODORO_STATUSES, 'idle');
+  const endAt =
+    typeof rawPomodoro.endAt === 'number' && Number.isFinite(rawPomodoro.endAt)
+      ? rawPomodoro.endAt
+      : null;
+  const status: PomodoroStatus = rawStatus === 'running' && endAt === null ? 'idle' : rawStatus;
+  const defaultRemainingMs = phaseMinutes(phase, pomodoroSettings) * 60_000;
+  const remainingMs =
+    typeof rawPomodoro.remainingMs === 'number' &&
+    Number.isFinite(rawPomodoro.remainingMs) &&
+    rawPomodoro.remainingMs >= 0
+      ? Math.round(rawPomodoro.remainingMs)
+      : defaultRemainingMs;
+
+  return {
+    dailyFocus: typeof data.dailyFocus === 'string' ? data.dailyFocus : '',
+    dailyFocusCompleted: bool(data.dailyFocusCompleted, false),
+    todos,
+    notes: typeof data.notes === 'string' ? data.notes : '',
+    pomodoro: {
+      phase,
+      status,
+      remainingMs,
+      endAt: status === 'running' ? endAt : null,
+      focusLabel: typeof rawPomodoro.focusLabel === 'string' ? rawPomodoro.focusLabel : '',
+      completedToday:
+        typeof rawPomodoro.completedToday === 'number' &&
+        Number.isFinite(rawPomodoro.completedToday) &&
+        rawPomodoro.completedToday >= 0
+          ? Math.floor(rawPomodoro.completedToday)
+          : 0,
+      completedDate:
+        typeof rawPomodoro.completedDate === 'string' ? rawPomodoro.completedDate : '',
+      cycleCount: clampNumber(rawPomodoro.cycleCount, 0, 3, 0),
+    },
   };
 };
 
@@ -404,12 +564,14 @@ export const migrateLayoutState = (persisted: unknown, version: number): Rec => 
 
   for (const key of [...TRANSIENT_KEYS, ...REMOVED_KEYS]) delete state[key];
 
+  const widgets = migrateWidgets(state.widgets);
   const result: Rec = {
     ...state,
     general: migrateGeneral(state.general),
     wallpaper: migrateWallpaper(state.wallpaper),
     appearance: migrateAppearance(state.appearance),
-    widgets: migrateWidgets(state.widgets),
+    widgets,
+    productivity: migrateProductivity(state.productivity, widgets.pomodoro),
   };
   if (Array.isArray(pages)) {
     const upgraded = version < 5 ? upgradeToV5Pages(pages) : pages;

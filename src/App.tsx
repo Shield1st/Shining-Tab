@@ -1,4 +1,4 @@
-import { Settings, Check, Edit2, Plus, X } from 'lucide-react'
+import { Settings, Check, Edit2, Plus, X, ListTodo, Timer } from 'lucide-react'
 import { Suspense, lazy, useState, useEffect, useRef, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
@@ -14,6 +14,9 @@ import { WallpaperControls } from './components/wallpaper/WallpaperControls'
 import { Toaster } from './components/Toaster'
 import { useWallpaperRuntime } from './wallpaper/runtime'
 import { useTone } from './hooks/useTone'
+import { usePomodoroTicker } from './hooks/usePomodoroTicker'
+import { openProductivityTab } from './components/productivityNavigation'
+import { formatPomodoroDisplay, getPhaseLabel } from './widgets/pomodoro/pomodoroTimer'
 import {
   getGridCellRectFromCoordinates,
   getGridPositionFromClientPoint,
@@ -23,6 +26,11 @@ import { useGridMetrics } from './layout/gridMetrics'
 
 const SettingsPanel = lazy(() =>
   import('./components/SettingsPanel').then((module) => ({ default: module.SettingsPanel })),
+)
+const ProductivityDrawer = lazy(() =>
+  import('./components/ProductivityDrawer').then((module) => ({
+    default: module.ProductivityDrawer,
+  })),
 )
 const AddWidgetMenu = lazy(() =>
   import('./components/AddWidgetMenu').then((module) => ({ default: module.AddWidgetMenu })),
@@ -74,6 +82,8 @@ function App() {
     toggleEditMode,
     isSettingsOpen,
     toggleSettings,
+    isProductivityOpen,
+    toggleProductivity,
     hasHydrated,
     isAddShortcutOpen,
     toggleAddShortcut,
@@ -85,12 +95,17 @@ function App() {
     draggingFolderShortcut,
     setDraggingFolderShortcut,
     extractShortcutFromFolder,
+    pomodoroStatus,
+    pomodoroPhase,
+    pomodoroCalmMode,
   } = useLayoutStore(
     useShallow((state) => ({
       isEditMode: state.isEditMode,
       toggleEditMode: state.toggleEditMode,
       isSettingsOpen: state.isSettingsOpen,
       toggleSettings: state.toggleSettings,
+      isProductivityOpen: state.isProductivityOpen,
+      toggleProductivity: state.toggleProductivity,
       hasHydrated: state.hasHydrated,
       isAddShortcutOpen: state.isAddShortcutOpen,
       toggleAddShortcut: state.toggleAddShortcut,
@@ -102,6 +117,9 @@ function App() {
       draggingFolderShortcut: state.draggingFolderShortcut,
       setDraggingFolderShortcut: state.setDraggingFolderShortcut,
       extractShortcutFromFolder: state.extractShortcutFromFolder,
+      pomodoroStatus: state.productivity.pomodoro.status,
+      pomodoroPhase: state.productivity.pomodoro.phase,
+      pomodoroCalmMode: state.widgets.pomodoro.calmMode,
     })),
   )
   const wallpaperSource = useLayoutStore((state) => state.wallpaper.source)
@@ -123,6 +141,7 @@ function App() {
   const settingsRef = useRef<{ source: string; query: string } | null>(null)
   const gridMetrics = useGridMetrics()
   useTone()
+  const pomodoroRemainingMs = usePomodoroTicker()
 
   // Precise subscription: layout changes re-render, wallpaper slider writes do not.
   const visibleLayout = useLayoutStore(useShallow((state) => state.getVisibleLayout()))
@@ -184,6 +203,26 @@ function App() {
         return
       }
 
+      const isAltP =
+        event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'p'
+      if (isAltP) {
+        const target = event.target as HTMLElement | null
+        if (
+          !target ||
+          (target.tagName !== 'INPUT' &&
+            target.tagName !== 'TEXTAREA' &&
+            !target.isContentEditable)
+        ) {
+          event.preventDefault()
+          toggleProductivity()
+          return
+        }
+      }
+
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       if (useLayoutStore.getState().isEditMode) return
 
@@ -205,7 +244,7 @@ function App() {
 
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [toggleCommandPalette])
+  }, [toggleCommandPalette, toggleProductivity])
 
   useEffect(() => {
     // Hydration itself must not look like "the user switched library": init() owns the first
@@ -341,6 +380,11 @@ function App() {
           <SettingsPanel />
         </Suspense>
       )}
+      {isProductivityOpen && (
+        <Suspense fallback={null}>
+          <ProductivityDrawer />
+        </Suspense>
+      )}
       {isAddShortcutOpen && (
         <Suspense fallback={null}>
           <AddShortcutModal />
@@ -445,7 +489,37 @@ function App() {
             </>
           )}
 
+          {pomodoroStatus === 'running' && (
+            <button
+              type="button"
+              data-testid="pomodoro-toolbar-pill"
+              onClick={() => openProductivityTab('pomodoro')}
+              title={`${getPhaseLabel(pomodoroPhase)}进行中，点击查看`}
+              aria-label={`${getPhaseLabel(pomodoroPhase)}倒计时 ${formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}`}
+              className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/60 px-3.5 py-2 text-sm font-medium tabular-nums text-zinc-700 shadow-md backdrop-blur-xl transition-all hover:bg-white/80 active:scale-95 dark:border-white/10 dark:bg-black/40 dark:text-zinc-100 dark:hover:bg-black/55"
+            >
+              <Timer size={15} className="text-indigo-500 dark:text-indigo-400" />
+              <span>{formatPomodoroDisplay(pomodoroRemainingMs, pomodoroCalmMode)}</span>
+            </button>
+          )}
+
           <div className="flex items-center gap-2 rounded-full border border-white/40 bg-white/60 p-1 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-black/40">
+            <button
+              type="button"
+              data-testid="productivity-trigger"
+              onClick={toggleProductivity}
+              className={clsx(
+                'rounded-full p-2.5 transition-all active:scale-95',
+                isProductivityOpen
+                  ? 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-700 dark:text-white'
+                  : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-200 dark:hover:bg-white/10',
+              )}
+              title="效率面板"
+              aria-label="效率面板"
+            >
+              <ListTodo size={18} />
+            </button>
+
             <button
               onClick={toggleEditMode}
               className={clsx(

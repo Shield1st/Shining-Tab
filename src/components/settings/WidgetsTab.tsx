@@ -2,12 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, MapPin } from 'lucide-react';
 import { useLayoutStore } from '../../store/layoutStore';
 import { HintText } from './ui/HintText';
+import { SegmentedControl } from './ui/SegmentedControl';
 import { SettingsBlock } from './ui/SettingsBlock';
 import { SettingsCard } from './ui/SettingsCard';
 import { SettingsRow } from './ui/SettingsRow';
 import { SettingsSection } from './ui/SettingsSection';
 import { Switch } from './ui/Switch';
 import { inputClass } from './ui/styles';
+
+const FOCUS_DURATION_OPTIONS = [
+  { id: '15', name: '15 分钟' },
+  { id: '25', name: '25 分钟' },
+  { id: '45', name: '45 分钟' },
+] as const;
+
+const SHORT_BREAK_OPTIONS = [
+  { id: '5', name: '5 分钟' },
+  { id: '10', name: '10 分钟' },
+  { id: '15', name: '15 分钟' },
+] as const;
 
 interface GeocodeResult {
   name: string;
@@ -140,9 +153,10 @@ function CitySearch() {
   );
 }
 
-/** DESIGN §10.6: clock switches and weather city. */
+/** DESIGN §10.6: clock switches, weather city, and focus timer settings. */
 export function WidgetsTab() {
   const clock = useLayoutStore((state) => state.widgets.clock);
+  const pomodoro = useLayoutStore((state) => state.widgets.pomodoro);
   const setWidgetSettings = useLayoutStore((state) => state.setWidgetSettings);
 
   return (
@@ -185,6 +199,42 @@ export function WidgetsTab() {
 
       <SettingsSection title="天气" testId="settings-section-weather">
         <CitySearch />
+      </SettingsSection>
+
+      <SettingsSection title="专注计时" testId="settings-section-pomodoro">
+        <SettingsBlock label="专注时长">
+          <SegmentedControl
+            value={String(pomodoro.focusMinutes)}
+            options={FOCUS_DURATION_OPTIONS}
+            onChange={(value) => setWidgetSettings({ pomodoro: { focusMinutes: Number(value) } })}
+            testIdPrefix="pomodoro-focus-minutes"
+            ariaLabel="专注时长"
+          />
+        </SettingsBlock>
+
+        <SettingsBlock label="短休时长">
+          <SegmentedControl
+            value={String(pomodoro.shortBreakMinutes)}
+            options={SHORT_BREAK_OPTIONS}
+            onChange={(value) =>
+              setWidgetSettings({ pomodoro: { shortBreakMinutes: Number(value) } })
+            }
+            testIdPrefix="pomodoro-short-break-minutes"
+            ariaLabel="短休时长"
+          />
+        </SettingsBlock>
+
+        <SettingsRow
+          label="极简计时显示"
+          htmlFor="pomodoro-calm-mode"
+          control={
+            <Switch
+              id="pomodoro-calm-mode"
+              checked={pomodoro.calmMode}
+              onChange={(calmMode) => setWidgetSettings({ pomodoro: { calmMode } })}
+            />
+          }
+        />
       </SettingsSection>
     </div>
   );

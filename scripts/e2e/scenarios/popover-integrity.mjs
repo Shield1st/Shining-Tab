@@ -1,5 +1,20 @@
-// 离线 E2E：验证 Portal Popover 层级、Toaster 安全区、AddWidgetMenu 锚定与 Search EngineMenu 互斥关闭。
+// 离线 E2E：验证 Portal Popover 层级、底行翻转、Toaster 安全区、WorkspaceMetaPopover 与 Zen 模式壁纸菜单 Esc 隔离。
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const BING_FIXTURE = path.resolve(DIR, '../fixtures/wallpaper-bing.jpg');
 const LAYOUT_KEY = 'shining-layout-storage';
+
+const BING_DAYS = [
+  {
+    startdate: '20261229',
+    urlbase: '/th?id=OHR.PopoverIntegrityA',
+    title: '晨雾湖岸',
+    copyright: '晨雾湖岸（Shining Tab E2E）',
+    copyrightlink: 'https://example.com/popover-a',
+  },
+];
 
 const makeState = (pages, extra = {}) => ({
   pages,
@@ -45,16 +60,28 @@ function rectsIntersect(a, b) {
 }
 
 export default async function popoverIntegrity(t) {
+  // Mock offline Bing wallpaper for WallpaperControls More menu check
+  await t.route('**/HPImageArchive.aspx*', () => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ images: BING_DAYS }),
+  }));
+  await t.route('**/th?*', () => ({ path: BING_FIXTURE, contentType: 'image/jpeg' }));
+
+  const mockSuggestions = [
+    '天气',
+    ['天气预报', '天气查询', '天气雷达', '天气穿衣指南', '天气 15天', '天气空气质量', '天气实况'],
+  ];
   // Mock offline search suggestions (duckduckgo / google / bing)
   await t.route('**/ac/*', () => ({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(['天气', ['天气预报', '天气查询', '天气雷达']]),
+    body: JSON.stringify(mockSuggestions),
   }));
   await t.route('**/complete/search*', () => ({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(['天气', ['天气预报', '天气查询', '天气雷达']]),
+    body: JSON.stringify(mockSuggestions),
   }));
 
   const page0 = [
@@ -252,6 +279,319 @@ export default async function popoverIntegrity(t) {
     await shortcutWidget.waitFor({ state: 'visible' });
     await toaster.waitFor({ state: 'hidden' });
   }
+
+  // --- Check 5: Bottom-row Search (y=7) EngineMenu & suggestions flip upward and pass hit-testing at 1024x700 and 1280x800 ---
+  // Allow any pending 250ms Zustand storage debounce from Check 4's undo to flush before re-seeding.
+  await t.page.waitForTimeout(350);
+  const bottomSearchPage = [
+    { i: 'clock-1', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: false, data: { variant: 'default' } },
+    { i: 'search-bottom', x: 4, y: 7, w: 8, h: 1, type: 'search', pinned: false, data: { variant: 'default' } },
+  ];
+
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({
+      state: makeState([bottomSearchPage, []], {
+        wallpaper: {
+          source: 'bing',
+          rotation: 'manual',
+          paused: true,
+          bingMarket: 'zh-CN',
+          unsplashKey: '',
+          unsplashTopic: 'wallpapers',
+          unsplashCustom: '',
+          unsplashOrder: 'popular',
+          wallhavenTopic: 'landscape',
+          wallhavenCustom: '',
+          wallhavenRange: '1M',
+          colorId: 'mist',
+          customColor: '',
+          dim: 15,
+          blur: 0,
+        },
+        appearance: {
+          labelStyle: 'auto',
+          showLabels: true,
+          iconSize: 'md',
+          pageSwitcherPosition: 'bottom',
+        },
+      }),
+      version: 5,
+    }),
+  });
+  await t.reload();
+  await t.page.waitForSelector('.layout', { state: 'visible' });
+  await t.page.getByTestId('wallpaper-controls').waitFor({ state: 'visible' });
+
+  for (const vp of [
+    { width: 1024, height: 700, label: '1024x700' },
+    { width: 1280, height: 800, label: '1280x800' },
+  ]) {
+    await t.page.setViewportSize({ width: vp.width, height: vp.height });
+    await t.page.waitForTimeout(150);
+
+    // 5a. EngineMenu flips upward inside viewport and passes elementFromPoint hit-testing above PageIndicator
+    const bottomEngineBtn = t.page.getByTestId('search-engine-button');
+    await bottomEngineBtn.click();
+    const bottomEngineMenu = t.page.getByTestId('search-engine-menu');
+    await bottomEngineMenu.waitFor({ state: 'visible' });
+
+    const engineAudit = await t.page.evaluate(() => {
+      const btn = document.querySelector('[data-testid="search-engine-button"]');
+      const menu = document.querySelector('[data-testid="search-engine-menu"]');
+      if (!btn || !menu) return { ok: false, reason: 'missing' };
+      const br = btn.getBoundingClientRect();
+      const mr = menu.getBoundingClientRect();
+      const inBody = menu.parentElement === document.body;
+      const layer = menu.getAttribute('data-overlay-layer');
+      const zIndex = Number(window.getComputedStyle(menu).zIndex);
+      const buttons = Array.from(menu.querySelectorAll('button'));
+      let hitFail = null;
+      for (const item of buttons) {
+        const r = item.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || !menu.contains(hit)) {
+          hitFail = `obstructed at (${cx.toFixed(1)}, ${cy.toFixed(1)}) by ${hit?.getAttribute('data-testid') ?? hit?.tagName ?? 'null'}`;
+          break;
+        }
+      }
+      return {
+        ok:
+          inBody &&
+          layer === 'search-engine-menu' &&
+          zIndex === 400 &&
+          mr.top >= 0 &&
+          mr.bottom <= window.innerHeight &&
+          mr.bottom <= br.top + 1 &&
+          hitFail === null,
+        inBody,
+        layer,
+        zIndex,
+        flippedUp: mr.bottom <= br.top + 1,
+        menuRect: { top: mr.top, bottom: mr.bottom, left: mr.left, right: mr.right },
+        triggerTop: br.top,
+        viewportHeight: window.innerHeight,
+        hitFail,
+      };
+    });
+    t.assert(
+      engineAudit.ok,
+      `${vp.label}: 底行 EngineMenu 应 portal 至 body、向上翻转且全部选项可命中: ${JSON.stringify(engineAudit)}`,
+    );
+    await t.shot(`05-bottom-search-engine-menu-${vp.label}`);
+
+    // 5b. Click search input -> EngineMenu closes; type query -> search-suggestions flips upward & matches pill width
+    const bottomInput = t.page.locator('[data-search-input]');
+    await bottomInput.click();
+    await bottomEngineMenu.waitFor({ state: 'hidden' });
+    await bottomInput.fill('天气');
+    const bottomSuggestions = t.page.getByTestId('search-suggestions');
+    await bottomSuggestions.waitFor({ state: 'visible', timeout: 5_000 });
+
+    const suggestionsAudit = await t.page.evaluate(() => {
+      const pill = document.querySelector('[data-testid="search-pill-surface"]')?.parentElement;
+      const list = document.querySelector('[data-testid="search-suggestions"]');
+      if (!pill || !list) return { ok: false, reason: 'missing' };
+      const pr = pill.getBoundingClientRect();
+      const lr = list.getBoundingClientRect();
+      const inBody = list.parentElement === document.body;
+      const layer = list.getAttribute('data-overlay-layer');
+      const zIndex = Number(window.getComputedStyle(list).zIndex);
+      const widthDelta = Math.abs(lr.width - pr.width);
+      const options = Array.from(list.querySelectorAll('[role="option"]'));
+      let hitFail = null;
+      for (const opt of options) {
+        const r = opt.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || !list.contains(hit)) {
+          hitFail = `obstructed at (${cx.toFixed(1)}, ${cy.toFixed(1)}) by ${hit?.getAttribute('data-testid') ?? hit?.tagName ?? 'null'}`;
+          break;
+        }
+      }
+      return {
+        ok:
+          inBody &&
+          layer === 'search-suggestions' &&
+          zIndex === 400 &&
+          widthDelta <= 2 &&
+          lr.top >= 0 &&
+          lr.bottom <= window.innerHeight &&
+          lr.bottom <= pr.top + 1 &&
+          options.length > 0 &&
+          hitFail === null,
+        inBody,
+        layer,
+        zIndex,
+        widthDelta,
+        flippedUp: lr.bottom <= pr.top + 1,
+        listRect: { top: lr.top, bottom: lr.bottom, width: lr.width },
+        pillRect: { top: pr.top, bottom: pr.bottom, width: pr.width },
+        viewportHeight: window.innerHeight,
+        hitFail,
+      };
+    });
+    t.assert(
+      suggestionsAudit.ok,
+      `${vp.label}: 底行 search-suggestions 应 portal 至 body、匹配宽度、向上翻转且可命中: ${JSON.stringify(suggestionsAudit)}`,
+    );
+    await t.shot(`06-bottom-search-suggestions-${vp.label}`);
+
+    // Dismiss suggestions cleanly before next iteration
+    await t.page.keyboard.press('Escape');
+    await bottomSuggestions.waitFor({ state: 'hidden' });
+  }
+
+  // --- Check 6: WorkspaceMetaPopover portals at z-index 420 in both bottom and top switcher modes ---
+  await t.page.setViewportSize({ width: 1280, height: 800 });
+  await t.page.waitForTimeout(150);
+
+  for (const switcherPos of ['bottom', 'top']) {
+    if (switcherPos === 'top') {
+      await t.seedStorage({
+        [LAYOUT_KEY]: JSON.stringify({
+          state: makeState([bottomSearchPage, []], {
+            wallpaper: {
+              source: 'bing',
+              rotation: 'manual',
+              paused: true,
+              bingMarket: 'zh-CN',
+              unsplashKey: '',
+              unsplashTopic: 'wallpapers',
+              unsplashCustom: '',
+              unsplashOrder: 'popular',
+              wallhavenTopic: 'landscape',
+              wallhavenCustom: '',
+              wallhavenRange: '1M',
+              colorId: 'mist',
+              customColor: '',
+              dim: 15,
+              blur: 0,
+            },
+            appearance: {
+              labelStyle: 'auto',
+              showLabels: true,
+              iconSize: 'md',
+              pageSwitcherPosition: 'top',
+            },
+          }),
+          version: 5,
+        }),
+      });
+      await t.reload();
+      await t.page.waitForSelector('.layout', { state: 'visible' });
+    }
+
+    await t.page.getByTestId('workspace-tab-0').dblclick();
+    const metaPopover = t.page.getByTestId('workspace-meta-popover');
+    await metaPopover.waitFor({ state: 'visible' });
+
+    const metaAudit = await t.page.evaluate((expectedPos) => {
+      const switcher = document.querySelector('[data-testid="workspace-switcher"]');
+      const pop = document.querySelector('[data-testid="workspace-meta-popover"]');
+      if (!switcher || !pop) return { ok: false, reason: 'missing' };
+      const sr = switcher.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      const inBody = pop.parentElement === document.body;
+      const layer = pop.getAttribute('data-overlay-layer');
+      const zIndex = Number(window.getComputedStyle(pop).zIndex);
+      const centerDelta = Math.abs((pr.left + pr.right) / 2 - (sr.left + sr.right) / 2);
+      const verticalOk =
+        expectedPos === 'top' ? pr.top >= sr.bottom - 1 : pr.bottom <= sr.top + 1;
+      const inViewport =
+        pr.left >= 0 &&
+        pr.right <= window.innerWidth &&
+        pr.top >= 0 &&
+        pr.bottom <= window.innerHeight;
+      return {
+        ok:
+          inBody &&
+          layer === 'workspace-meta-popover' &&
+          zIndex === 420 &&
+          centerDelta <= 4 &&
+          verticalOk &&
+          inViewport,
+        inBody,
+        layer,
+        zIndex,
+        centerDelta,
+        verticalOk,
+        inViewport,
+      };
+    }, switcherPos);
+    t.assert(
+      metaAudit.ok,
+      `WorkspaceMetaPopover (${switcherPos}) 应 portal 至 body、zIndex=420 且居中于切换器: ${JSON.stringify(metaAudit)}`,
+    );
+    await t.shot(`07-workspace-meta-popover-${switcherPos}`);
+
+    await t.page.keyboard.press('Escape');
+    await metaPopover.waitFor({ state: 'hidden' });
+  }
+
+  // --- Check 7: WallpaperControls z-index=40 and More menu Escape isolation in Zen mode ---
+  await t.page.getByTestId('wallpaper-controls').waitFor({ state: 'visible' });
+  // Enter Zen mode via Alt+Z
+  await t.page.keyboard.press('Alt+z');
+  await t.page.waitForFunction(
+    () => !document.querySelector('[data-testid="workspace-switcher"]'),
+    null,
+    { timeout: 5_000 },
+  );
+
+  // Open WallpaperControls More menu
+  await t.page.getByTestId('wallpaper-controls').hover();
+  await t.page.locator('[data-testid="wallpaper-controls"] button[title="更多"]').click();
+  const wpMenu = t.page.getByTestId('wallpaper-controls-menu');
+  await wpMenu.waitFor({ state: 'visible' });
+
+  const wpAudit = await t.page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="wallpaper-controls"]');
+    const menu = document.querySelector('[data-testid="wallpaper-controls-menu"]');
+    if (!bar || !menu) return { ok: false, reason: 'missing' };
+    const barZ = Number(window.getComputedStyle(bar).zIndex);
+    const menuZ = Number(window.getComputedStyle(menu).zIndex);
+    const mr = menu.getBoundingClientRect();
+    const inBody = menu.parentElement === document.body;
+    const layer = menu.getAttribute('data-overlay-layer');
+    const inViewport =
+      mr.left >= 0 &&
+      mr.right <= window.innerWidth &&
+      mr.top >= 0 &&
+      mr.bottom <= window.innerHeight;
+    return {
+      ok:
+        inBody &&
+        layer === 'wallpaper-controls-menu' &&
+        barZ === 40 &&
+        menuZ === 400 &&
+        inViewport,
+      inBody,
+      layer,
+      barZ,
+      menuZ,
+      inViewport,
+    };
+  });
+  t.assert(
+    wpAudit.ok,
+    `WallpaperControls (z=40) 与 More 菜单 (z=400, body portal) 应层级正确且在视口内: ${JSON.stringify(wpAudit)}`,
+  );
+  await t.shot('08-zen-wallpaper-controls-menu');
+
+  // First Escape closes only the More menu while Zen mode remains active (workspace-switcher stays hidden)
+  await t.page.keyboard.press('Escape');
+  await wpMenu.waitFor({ state: 'hidden' });
+  const stillZen = await t.page.evaluate(
+    () => !document.querySelector('[data-testid="workspace-switcher"]'),
+  );
+  t.assert(stillZen, 'Zen 模式下按 Escape 关闭壁纸更多菜单后应保持 Zen 模式');
+
+  // Second Escape exits Zen mode (workspace-switcher reappears)
+  await t.page.keyboard.press('Escape');
+  await t.page.getByTestId('workspace-switcher').waitFor({ state: 'visible', timeout: 5_000 });
 
   t.assert(t.pageErrors.length === 0, `页面出现 pageerror: ${t.pageErrors[0]}`);
   t.log('popover-integrity E2E OK');

@@ -11,6 +11,7 @@ import {
   ListTodo,
   StickyNote,
   Timer,
+  CalendarCheck2,
 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
@@ -150,6 +151,15 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         >
             <Timer size={18} className="text-red-500 group-hover:text-white/80"/>
             <span className="text-sm">番茄钟</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('habit')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
+        >
+            <CalendarCheck2 size={18} className="text-emerald-500 group-hover:text-white/80"/>
+            <span className="text-sm">习惯打卡</span>
         </button>
         
         <div className="my-2 border-t border-zinc-200 dark:border-zinc-800"></div>

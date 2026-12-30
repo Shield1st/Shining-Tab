@@ -260,7 +260,12 @@ describe('PageIndicator workspace switcher and metadata popover', () => {
 
     // Open popover via edit button in edit mode
     fireEvent.click(screen.getByTestId('edit-workspace-meta'));
-    expect(screen.getByTestId('workspace-meta-popover')).toBeTruthy();
+    const popover = screen.getByTestId('workspace-meta-popover');
+    expect(popover).toBeTruthy();
+    expect(popover.parentElement).toBe(document.body);
+    expect(screen.getByTestId('workspace-switcher').contains(popover)).toBe(false);
+    expect(popover.getAttribute('data-overlay-layer')).toBe('workspace-meta-popover');
+    expect(popover.style.zIndex).toBe(String(Z_INDEX.workspaceMetaPopover));
 
     // Rename workspace and pick Lucide icon
     fireEvent.change(screen.getByTestId('workspace-name-input'), { target: { value: '开发' } });

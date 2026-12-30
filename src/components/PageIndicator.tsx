@@ -122,7 +122,10 @@ export function PageIndicator() {
                   aria-label={tabAriaLabel}
                   aria-current={isActive ? 'page' : undefined}
                   title={tabTooltip}
-                  onClick={() => setCurrentPage(index)}
+                  onClick={() => {
+                    setCurrentPage(index);
+                    setEditingPageIndex(null);
+                  }}
                   onDoubleClick={() => {
                     setCurrentPage(index);
                     setEditingPageIndex(index);

@@ -11,6 +11,7 @@ import {
   ListTodo,
   StickyNote,
   Timer,
+  CalendarCheck2,
   Plus,
   Settings,
   ChevronRight,
@@ -896,6 +897,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Timer size={16} className={iconClass} />
               <span>番茄钟</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('habit')}
+              className={`${itemClass} group`}
+            >
+              <CalendarCheck2 size={16} className={iconClass} />
+              <span>习惯打卡</span>
             </button>
           </div>
         )}

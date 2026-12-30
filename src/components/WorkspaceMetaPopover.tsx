@@ -1,27 +1,17 @@
 import {
-  useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { Eraser, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useLayoutStore, type PageIcon } from '../store/layoutStore';
 import { MAX_PAGE_NAME_LENGTH, sanitizePageIcon } from '../store/migrations';
-import { Z_INDEX, useOverlayEscape } from '../utils/overlayGuard';
-import {
-  clampCoordinate,
-  computeAnchoredPosition,
-  type PopoverPosition,
-  type PopoverSize,
-  type ViewportSize,
-} from '../utils/popoverPosition';
 import { WORKSPACE_EMOJI_PRESETS, WORKSPACE_ICON_OPTIONS } from '../utils/workspacePages';
+import { AnchoredPopover } from './AnchoredPopover';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
 interface WorkspaceMetaPopoverProps {
@@ -30,9 +20,6 @@ interface WorkspaceMetaPopoverProps {
   anchorRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
 }
-
-const POPOVER_OFFSET_PX = 12;
-const VIEWPORT_PADDING_PX = 12;
 
 export function WorkspaceMetaPopover({
   pageIndex,
@@ -47,113 +34,16 @@ export function WorkspaceMetaPopover({
   const [customEmoji, setCustomEmoji] = useState(
     pageMeta?.icon?.type === 'emoji' ? pageMeta.icon.value : '',
   );
-  const [coords, setCoords] = useState<PopoverPosition | null>(null);
 
-  const popoverRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const nameInputId = useId();
   const emojiInputId = useId();
 
-  useOverlayEscape('workspace-meta-popover', true, () => {
-    if (composingRef.current) return true;
-    onClose();
-    return true;
-  });
-
-  const updatePosition = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const popoverEl = popoverRef.current;
-    if (!popoverEl) return;
-
-    const popoverRect = popoverEl.getBoundingClientRect();
-    const popoverSize: PopoverSize = {
-      width: popoverRect.width || popoverEl.offsetWidth || 308,
-      height: popoverRect.height || popoverEl.offsetHeight || 340,
-    };
-    const viewport: ViewportSize = {
-      width: window.innerWidth,
-      height: window.innerHeight,
-    };
-
-    const anchorEl = anchorRef?.current;
-    if (!anchorEl) {
-      const fallbackLeft = clampCoordinate(
-        (viewport.width - popoverSize.width) / 2,
-        VIEWPORT_PADDING_PX,
-        viewport.width - VIEWPORT_PADDING_PX - popoverSize.width,
-      );
-      const rawFallbackTop =
-        position === 'top'
-          ? 76
-          : viewport.height - 96 - popoverSize.height;
-      const fallbackTop = clampCoordinate(
-        rawFallbackTop,
-        VIEWPORT_PADDING_PX,
-        viewport.height - VIEWPORT_PADDING_PX - popoverSize.height,
-      );
-      const fallback = { top: Math.round(fallbackTop), left: Math.round(fallbackLeft) };
-      setCoords((prev) =>
-        prev && prev.top === fallback.top && prev.left === fallback.left ? prev : fallback,
-      );
-      return;
-    }
-
-    const anchorRect = anchorEl.getBoundingClientRect();
-    const next = computeAnchoredPosition(anchorRect, popoverSize, viewport, {
-      placement: position === 'top' ? 'bottom-center' : 'top-center',
-      offset: POPOVER_OFFSET_PX,
-      viewportPadding: VIEWPORT_PADDING_PX,
-    });
-    setCoords((prev) =>
-      prev && prev.top === next.top && prev.left === next.left ? prev : next,
-    );
-  }, [anchorRef, position]);
-
-  useLayoutEffect(() => {
-    updatePosition();
-
-    const rafId = window.requestAnimationFrame(() => {
-      updatePosition();
-    });
-
-    const handleReposition = () => updatePosition();
-    window.addEventListener('resize', handleReposition);
-    window.addEventListener('scroll', handleReposition, true);
-
-    let resizeObserver: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== 'undefined' && popoverRef.current) {
-      resizeObserver = new ResizeObserver(handleReposition);
-      resizeObserver.observe(popoverRef.current);
-      if (anchorRef?.current) {
-        resizeObserver.observe(anchorRef.current);
-      }
-    }
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', handleReposition);
-      window.removeEventListener('scroll', handleReposition, true);
-      resizeObserver?.disconnect();
-    };
-  }, [updatePosition, anchorRef]);
-
   useEffect(() => {
     nameInputRef.current?.focus();
     nameInputRef.current?.select();
   }, [pageIndex]);
-
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (popoverRef.current?.contains(target)) return;
-      onClose();
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [onClose]);
 
   const currentIcon = pageMeta?.icon;
   const charCount = Array.from(draftName).length;
@@ -196,25 +86,23 @@ export function WorkspaceMetaPopover({
     updatePageMeta(pageIndex, { icon: null });
   };
 
-  if (typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      ref={popoverRef}
-      role="dialog"
-      aria-label="重命名页面"
-      data-testid="workspace-meta-popover"
-      data-overlay-layer="workspace-meta-popover"
-      className="w-[308px] max-w-[calc(100vw-24px)] rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100"
-      style={{
-        position: 'fixed',
-        top: coords?.top ?? -9999,
-        left: coords?.left ?? -9999,
-        visibility: coords ? 'visible' : 'hidden',
-        zIndex: Z_INDEX.workspaceMetaPopover,
+  return (
+    <AnchoredPopover
+      open
+      anchorRef={anchorRef}
+      onClose={onClose}
+      onEscape={() => {
+        if (composingRef.current) return true;
+        onClose();
+        return true;
       }}
+      layer="workspace-meta-popover"
+      placement={position === 'top' ? 'bottom-center' : 'top-center'}
+      offset={12}
+      role="dialog"
+      ariaLabel="重命名页面"
+      testId="workspace-meta-popover"
+      className="w-[308px] max-w-[calc(100vw-24px)] rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">
@@ -370,7 +258,6 @@ export function WorkspaceMetaPopover({
           完成
         </button>
       </div>
-    </div>,
-    document.body,
+    </AnchoredPopover>
   );
 }

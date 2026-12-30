@@ -14,6 +14,8 @@ import { EngineMenu, type EngineSelection } from './EngineMenu';
 import { SearchEngineIcon } from './engineIcons';
 import { useSuggestions } from './useSuggestions';
 import { openExternalUrl } from '../../utils/safeUrl';
+import { AnchoredPopover } from '../../components/AnchoredPopover';
+import { Z_INDEX, markEscapeEventHandled } from '../../utils/overlayGuard';
 
 /** DESIGN §10.5: engine pill, URL direct-open, suggestions and keyboard navigation. */
 export function SearchWidget() {
@@ -32,9 +34,9 @@ export function SearchWidget() {
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const engineButtonRef = useRef<HTMLButtonElement>(null);
-  const engineMenuRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
 
   const idPrefix = useId();
@@ -62,14 +64,9 @@ export function SearchWidget() {
       const target = event.target as Node | null;
       if (!target) return;
 
-      const insideEngineTriggerOrMenu =
-        Boolean(engineButtonRef.current?.contains(target)) ||
-        Boolean(engineMenuRef.current?.contains(target));
-      if (!insideEngineTriggerOrMenu) {
-        setEngineMenuOpen(false);
-      }
-
-      if (!rootRef.current?.contains(target)) {
+      const insideSuggestions =
+        target instanceof Element && Boolean(target.closest('[data-testid="search-suggestions"]'));
+      if (!rootRef.current?.contains(target) && !insideSuggestions) {
         setFocused(false);
       }
     };
@@ -159,11 +156,14 @@ export function SearchWidget() {
 
     if (event.key === 'Escape') {
       if (engineMenuOpen) {
+        event.preventDefault();
+        markEscapeEventHandled(event.nativeEvent);
         setEngineMenuOpen(false);
         return;
       }
       if (showSuggestions || activeIndex >= 0 || suggestionsDismissed) {
         event.preventDefault();
+        markEscapeEventHandled(event.nativeEvent);
         setSelectedIndex(-1);
         setSuggestionsDismissed(true);
         setQuery(baseQuery);
@@ -183,6 +183,7 @@ export function SearchWidget() {
     >
       <div className="flex h-full w-full items-center">
         <div
+          ref={pillRef}
           className="relative w-full rounded-[var(--widget-radius)] shadow-[0_8px_32px_rgba(0,0,0,0.10)] transition-shadow focus-within:shadow-[0_18px_46px_-14px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-[var(--glass-border)]"
           style={{ height: pillHeight }}
         >
@@ -226,7 +227,7 @@ export function SearchWidget() {
               {engineMenuOpen && (
                 <EngineMenu
                   id={engineMenuId}
-                  menuRef={engineMenuRef}
+                  anchorRef={engineButtonRef}
                   onSelect={({ searchEngine, activeCustomEngineId }: EngineSelection) => {
                     setGeneralConfig({ searchEngine, activeCustomEngineId });
                     setEngineMenuOpen(false);
@@ -331,54 +332,71 @@ export function SearchWidget() {
             </button>
           </div>
 
-          {showSuggestions && (
-            <div
-              id={listboxId}
-              role="listbox"
-              aria-label="搜索建议"
-              data-testid="search-suggestions"
-              className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] py-1 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-[length:var(--glass-blur)]"
-            >
-              {suggestions.map((suggestion, index) => {
-                const isActive = index === activeIndex;
-                const matched =
-                  prefix.length > 0 && suggestion.toLowerCase().startsWith(prefix)
-                    ? prefixLength
-                    : 0;
-                return (
-                  <button
-                    key={suggestion}
-                    id={optionId(index)}
-                    type="button"
-                    role="option"
-                    aria-selected={isActive}
-                    tabIndex={-1}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setSelectedIndex(index)}
-                    onClick={() => submit(formatSuggestionValue(suggestion))}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
-                      isActive
-                        ? 'bg-black/[0.08] text-zinc-950 dark:bg-white/15 dark:text-white'
-                        : 'text-zinc-800 hover:bg-black/5 dark:text-zinc-100 dark:hover:bg-white/10'
-                    }`}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {matched > 0 ? (
-                        <>
-                          <strong className="font-semibold text-[var(--accent)]">
-                            {suggestion.slice(0, matched)}
-                          </strong>
-                          {suggestion.slice(matched)}
-                        </>
-                      ) : (
-                        suggestion
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <AnchoredPopover
+            open={showSuggestions}
+            anchorRef={pillRef}
+            onClose={() => {
+              setSelectedIndex(-1);
+              setFocused(false);
+            }}
+            onEscape={() => {
+              if (composingRef.current) return true;
+              setSelectedIndex(-1);
+              setSuggestionsDismissed(true);
+              setQuery(baseQuery);
+              return true;
+            }}
+            layer="search-suggestions"
+            placement="bottom-start"
+            offset={8}
+            matchAnchorWidth
+            zIndex={Z_INDEX.popover}
+            id={listboxId}
+            role="listbox"
+            ariaLabel="搜索建议"
+            testId="search-suggestions"
+            onMouseDown={(event) => event.preventDefault()}
+            className="overflow-hidden rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] py-1 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-[length:var(--glass-blur)]"
+          >
+            {suggestions.map((suggestion, index) => {
+              const isActive = index === activeIndex;
+              const matched =
+                prefix.length > 0 && suggestion.toLowerCase().startsWith(prefix)
+                  ? prefixLength
+                  : 0;
+              return (
+                <button
+                  key={suggestion}
+                  id={optionId(index)}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  tabIndex={-1}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setSelectedIndex(index)}
+                  onClick={() => submit(formatSuggestionValue(suggestion))}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
+                    isActive
+                      ? 'bg-black/[0.08] text-zinc-950 dark:bg-white/15 dark:text-white'
+                      : 'text-zinc-800 hover:bg-black/5 dark:text-zinc-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {matched > 0 ? (
+                      <>
+                        <strong className="font-semibold text-[var(--accent)]">
+                          {suggestion.slice(0, matched)}
+                        </strong>
+                        {suggestion.slice(matched)}
+                      </>
+                    ) : (
+                      suggestion
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </AnchoredPopover>
         </div>
       </div>
     </div>

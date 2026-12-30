@@ -26,6 +26,147 @@ const TITLE_GRADIENTS = [
   'from-lime-400 to-green-500',
 ] as const;
 
+export interface BadgeColorPreset {
+  id: string;
+  label: string;
+  gradientClass: string;
+  swatchStyle: string;
+}
+
+export const EMOJI_GLASS_BG_ID = 'glass';
+
+export const BADGE_COLOR_PRESETS: readonly BadgeColorPreset[] = [
+  {
+    id: 'indigo',
+    label: '靛蓝',
+    gradientClass: 'from-indigo-500 to-violet-600',
+    swatchStyle: 'linear-gradient(135deg, #6366f1, #7c3aed)',
+  },
+  {
+    id: 'blue',
+    label: '蔚蓝',
+    gradientClass: 'from-blue-500 to-indigo-500',
+    swatchStyle: 'linear-gradient(135deg, #3b82f6, #6366f1)',
+  },
+  {
+    id: 'cyan',
+    label: '青蓝',
+    gradientClass: 'from-cyan-400 to-blue-500',
+    swatchStyle: 'linear-gradient(135deg, #22d3ee, #3b82f6)',
+  },
+  {
+    id: 'emerald',
+    label: '翠绿',
+    gradientClass: 'from-emerald-400 to-teal-500',
+    swatchStyle: 'linear-gradient(135deg, #34d399, #14b8a6)',
+  },
+  {
+    id: 'lime',
+    label: '青柠',
+    gradientClass: 'from-lime-400 to-green-500',
+    swatchStyle: 'linear-gradient(135deg, #a3e635, #22c55e)',
+  },
+  {
+    id: 'amber',
+    label: '琥珀',
+    gradientClass: 'from-amber-400 to-orange-500',
+    swatchStyle: 'linear-gradient(135deg, #fbbf24, #f97316)',
+  },
+  {
+    id: 'sunset',
+    label: '日落',
+    gradientClass: 'from-orange-400 to-pink-500',
+    swatchStyle: 'linear-gradient(135deg, #fb923c, #ec4899)',
+  },
+  {
+    id: 'rose',
+    label: '玫红',
+    gradientClass: 'from-rose-400 to-red-500',
+    swatchStyle: 'linear-gradient(135deg, #fb7185, #ef4444)',
+  },
+  {
+    id: 'purple',
+    label: '紫罗兰',
+    gradientClass: 'from-purple-500 to-fuchsia-500',
+    swatchStyle: 'linear-gradient(135deg, #a855f7, #d946ef)',
+  },
+  {
+    id: 'slate',
+    label: '深灰',
+    gradientClass: 'from-zinc-700 to-zinc-900',
+    swatchStyle: 'linear-gradient(135deg, #3f3f46, #18181b)',
+  },
+] as const;
+
+export const SHORTCUT_EMOJI_PRESETS: readonly string[] = [
+  '🚀', '💻', '📚', '📝', '🎯', '⚡', '🔥', '🌟',
+  '🎵', '🎬', '📧', '💬', '🛠️', '📊', '🎨', '🧠',
+  '🌐', '🔒', '📅', '🛒', '☕', '🏠', '🎮', '📌',
+] as const;
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{3,8}$/;
+const EMOJI_GLASS_BG_CLASS =
+  'border border-white/35 bg-white/70 backdrop-blur-md dark:border-white/15 dark:bg-zinc-800/75';
+
+export function clampBadgeText(text: string | undefined, maxLength = 4): string {
+  if (!text) return '';
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const limit = Math.max(1, Math.min(4, Math.floor(maxLength)));
+  return Array.from(trimmed).slice(0, limit).join('');
+}
+
+export function getShortcutBadgeText(iconText: string | undefined, title: string): string {
+  const clamped = clampBadgeText(iconText, 4);
+  if (clamped) return clamped;
+  return getShortcutLetter(title);
+}
+
+export function clampShortcutEmoji(input: string | undefined): string {
+  if (!input) return '';
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
+    const first = segmenter.segment(trimmed)[Symbol.iterator]().next();
+    if (!first.done && first.value?.segment) {
+      return first.value.segment;
+    }
+  }
+  return Array.from(trimmed).slice(0, 2).join('');
+}
+
+export function resolveShortcutBg(
+  iconBgColor: string | undefined,
+  mode: 'text' | 'emoji',
+  fallbackTitle: string,
+): { className: string; style?: { backgroundColor: string } } {
+  const trimmed = iconBgColor?.trim();
+
+  if (mode === 'emoji' && (!trimmed || trimmed === EMOJI_GLASS_BG_ID)) {
+    return { className: EMOJI_GLASS_BG_CLASS };
+  }
+
+  if (trimmed) {
+    const preset = BADGE_COLOR_PRESETS.find((item) => item.id === trimmed);
+    if (preset) {
+      return { className: `bg-gradient-to-br ${preset.gradientClass}` };
+    }
+    if (trimmed.startsWith('from-')) {
+      return { className: `bg-gradient-to-br ${trimmed}` };
+    }
+    if (HEX_COLOR_PATTERN.test(trimmed)) {
+      return { className: '', style: { backgroundColor: trimmed } };
+    }
+  }
+
+  if (mode === 'emoji') {
+    return { className: EMOJI_GLASS_BG_CLASS };
+  }
+
+  return { className: `bg-gradient-to-br ${getGradientFromTitle(fallbackTitle || '?')}` };
+}
+
 function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
   return new Promise((resolve) => {
     const reader = new FileReader();

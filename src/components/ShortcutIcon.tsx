@@ -3,10 +3,13 @@ import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import type { ShortcutIconMode } from '../store/layoutStore';
 import {
+  clampShortcutEmoji,
   getGradientFromTitle,
+  getShortcutBadgeText,
   getShortcutIconCandidates,
   getShortcutLetter,
   preloadFirstValidShortcutIcon,
+  resolveShortcutBg,
 } from '../utils/shortcutHelpers';
 
 interface ShortcutIconProps {
@@ -15,6 +18,9 @@ interface ShortcutIconProps {
   iconUrl?: string;
   base64Icon?: string;
   iconMode?: ShortcutIconMode;
+  iconText?: string;
+  iconBgColor?: string;
+  iconEmoji?: string;
   alt?: string;
   className?: string;
   imageClassName?: string;
@@ -24,12 +30,23 @@ interface ShortcutIconProps {
   showEmptyPlaceholder?: boolean;
 }
 
+function getBadgeScaleClass(text: string): string {
+  const length = Array.from(text).length;
+  if (length <= 1) return 'text-[1em]';
+  if (length === 2) return 'text-[0.82em]';
+  if (length === 3) return 'text-[0.66em]';
+  return 'text-[0.54em]';
+}
+
 export function ShortcutIcon({
   title,
   url,
   iconUrl,
   base64Icon,
   iconMode = 'auto',
+  iconText,
+  iconBgColor,
+  iconEmoji,
   alt,
   className,
   imageClassName,
@@ -79,7 +96,74 @@ export function ShortcutIcon({
     };
   }, [base64Icon, iconMode, isStoredIconBroken, lookupKey, remoteCandidates]);
 
-  const shouldUseStoredIcon = iconMode !== 'letter' && Boolean(base64Icon) && !isStoredIconBroken;
+  if (iconMode === 'text') {
+    const badgeText = getShortcutBadgeText(iconText, displayTitle || '?');
+    const bg = resolveShortcutBg(iconBgColor, 'text', displayTitle || '?');
+
+    return (
+      <div
+        data-shortcut-icon-root
+        className={twMerge(
+          clsx(
+            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+            className,
+          ),
+        )}
+      >
+        <div
+          data-icon-mode="text"
+          style={bg.style}
+          className={twMerge(
+            clsx(
+              'flex h-full w-full items-center justify-center rounded-xl px-1 text-white shadow-sm select-none',
+              letterClassName,
+              bg.className,
+            ),
+          )}
+        >
+          <span className={clsx('leading-none tracking-tight whitespace-nowrap', getBadgeScaleClass(badgeText))}>
+            {badgeText}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (iconMode === 'emoji') {
+    const emoji = clampShortcutEmoji(iconEmoji) || '✨';
+    const bg = resolveShortcutBg(iconBgColor, 'emoji', displayTitle || '?');
+
+    return (
+      <div
+        data-shortcut-icon-root
+        className={twMerge(
+          clsx(
+            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+            className,
+          ),
+        )}
+      >
+        <div
+          data-icon-mode="emoji"
+          style={bg.style}
+          className={twMerge(
+            clsx(
+              'flex h-full w-full items-center justify-center rounded-xl shadow-sm select-none',
+              letterClassName,
+              bg.className,
+            ),
+          )}
+        >
+          <span className="leading-none text-[1.05em]" role="img" aria-label={alt ?? displayTitle ?? '图标'}>
+            {emoji}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  const shouldUseStoredIcon =
+    (iconMode === 'auto' || iconMode === 'manual') && Boolean(base64Icon) && !isStoredIconBroken;
   const remoteIcon =
     iconMode === 'auto' && resolvedRemoteIcon.key === lookupKey ? resolvedRemoteIcon.src : null;
   const resolvedIcon = shouldUseStoredIcon ? base64Icon ?? null : remoteIcon;

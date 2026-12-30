@@ -9,6 +9,9 @@ interface ShortcutGlyphProps {
   iconUrl?: string
   base64Icon?: string
   iconMode?: ShortcutIconMode
+  iconText?: string
+  iconBgColor?: string
+  iconEmoji?: string
   className?: string
   iconWrapperClassName?: string
   iconClassName?: string
@@ -27,6 +30,9 @@ export function ShortcutGlyph({
   iconUrl,
   base64Icon,
   iconMode,
+  iconText,
+  iconBgColor,
+  iconEmoji,
   className,
   iconWrapperClassName,
   iconClassName,
@@ -62,6 +68,9 @@ export function ShortcutGlyph({
           iconUrl={iconUrl}
           base64Icon={base64Icon}
           iconMode={iconMode}
+          iconText={iconText}
+          iconBgColor={iconBgColor}
+          iconEmoji={iconEmoji}
           alt={displayTitle}
           className={twMerge(
             clsx(

@@ -114,7 +114,7 @@ describe('AddShortcutModal', () => {
     expect(added.data?.iconMode).toBe('auto');
   });
 
-  it('preserves explicit http URL, custom title, and letter icon fallback mode', () => {
+  it('preserves explicit http URL, custom title, and text badge icon mode', () => {
     useLayoutStore.setState({ isAddShortcutOpen: true });
 
     render(<AddShortcutModal />);
@@ -126,14 +126,127 @@ describe('AddShortcutModal', () => {
       target: { value: 'Local Dashboard' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '使用首字母' }));
+    fireEvent.click(screen.getByRole('tab', { name: '文字徽标' }));
+    fireEvent.change(screen.getByPlaceholderText('1-4 字，如 CI'), {
+      target: { value: 'DEV' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: '翠绿' }));
     fireEvent.click(screen.getByRole('button', { name: '确认添加' }));
 
     const added = useLayoutStore.getState().pages[0][0];
     expect(added.data?.url).toBe('http://localhost:3000/dashboard');
     expect(added.data?.title).toBe('Local Dashboard');
-    expect(added.data?.iconMode).toBe('letter');
+    expect(added.data?.iconMode).toBe('text');
+    expect(added.data?.iconText).toBe('DEV');
+    expect(added.data?.iconBgColor).toBe('emerald');
     expect(added.data?.base64Icon).toBeUndefined();
+  });
+
+  it('creates a shortcut directly into a target folder on page 2 with custom text badge', () => {
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      currentPage: 0,
+      pages: [
+        [],
+        [
+          {
+            i: 'folder-work',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '研发工具',
+              items: [
+                { id: 'w1', title: 'Git', url: 'https://git.example.com' },
+                { id: 'w2', title: 'Jira', url: 'https://jira.example.com' },
+              ],
+            },
+          },
+        ],
+      ],
+    });
+
+    render(<AddShortcutModal />);
+
+    fireEvent.change(screen.getByPlaceholderText('例如: bilibili.com'), {
+      target: { value: 'ci.internal.example' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('网站标题'), {
+      target: { value: '持续集成' },
+    });
+    fireEvent.change(screen.getByLabelText('添加到'), {
+      target: { value: 'folder:folder-work' },
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '文字徽标' }));
+    fireEvent.change(screen.getByPlaceholderText('1-4 字，如 CI'), {
+      target: { value: 'CI' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: '玫红' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认添加' }));
+
+    const state = useLayoutStore.getState();
+    expect(state.pages[0]).toHaveLength(0);
+    const workFolder = state.pages[1][0];
+    expect(workFolder.data?.items).toHaveLength(3);
+    expect(workFolder.data?.items?.[2]).toMatchObject({
+      title: '持续集成',
+      url: 'https://ci.internal.example',
+      iconMode: 'text',
+      iconText: 'CI',
+      iconBgColor: 'rose',
+    });
+  });
+
+  it('switches an existing shortcut to emoji mode and relocates it to page 2', async () => {
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      editingWidgetId: 'sc-read',
+      currentPage: 0,
+      pages: [
+        [
+          {
+            i: 'sc-read',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: {
+              title: '阅读清单',
+              url: 'https://read.example.com',
+              iconMode: 'letter',
+            },
+          },
+        ],
+        [],
+      ],
+    });
+
+    render(<AddShortcutModal />);
+
+    await waitFor(() => {
+      expect((screen.getByPlaceholderText('网站标题') as HTMLInputElement).value).toBe('阅读清单');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择 Emoji 📚' }));
+    fireEvent.click(screen.getByRole('radio', { name: '琥珀' }));
+    fireEvent.change(screen.getByLabelText('所在位置'), {
+      target: { value: 'page:1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+
+    const state = useLayoutStore.getState();
+    expect(state.pages[0]).toHaveLength(0);
+    expect(state.pages[1]).toHaveLength(1);
+    expect(state.pages[1][0].data).toMatchObject({
+      title: '阅读清单',
+      iconMode: 'emoji',
+      iconEmoji: '📚',
+      iconBgColor: 'amber',
+    });
   });
 
   it('populates existing shortcut fields in edit mode and saves updates', async () => {

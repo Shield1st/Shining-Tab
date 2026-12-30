@@ -384,4 +384,118 @@ describe('ContextMenu positioning, submenu flipping, keyboard handling, and dial
     expect(useToastStore.getState().toasts.some((item) => item.actionLabel === '撤销')).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(4);
   });
+
+  it('opens 移动到… submenu for grid shortcuts and moves to another page or folder via click and keyboard', () => {
+    useLayoutStore.setState({
+      currentPage: 0,
+      pages: [
+        [
+          {
+            i: 'shortcut-1',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'shortcut',
+            data: {
+              title: 'CI',
+              url: 'https://ci.example.com',
+              iconMode: 'text',
+              iconText: 'CI',
+              iconBgColor: 'emerald',
+            },
+          },
+        ],
+        [
+          {
+            i: 'folder-p2',
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '研发',
+              items: [
+                { id: 'w1', title: 'A', url: 'https://a.example.com' },
+                { id: 'w2', title: 'B', url: 'https://b.example.com' },
+              ],
+            },
+          },
+        ],
+      ],
+      contextMenuTarget: { type: 'layout-item', itemId: 'shortcut-1' },
+    });
+
+    const onClose = vi.fn();
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+
+    const moveTrigger = screen.getByRole('menuitem', { name: '移动到…' });
+    expect(moveTrigger.getAttribute('aria-haspopup')).toBe('menu');
+
+    // Keyboard open with ArrowRight
+    moveTrigger.focus();
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    const submenu = screen.getByTestId('context-submenu-move');
+    expect(submenu.getAttribute('role')).toBe('menu');
+    expect(screen.getByRole('menuitem', { name: '第 2 页' })).toBeTruthy();
+
+    // Move into folder on page 2
+    fireEvent.click(screen.getByRole('menuitem', { name: /研发.*第 2 页/ }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().pages[0]).toHaveLength(0);
+    const updatedFolder = useLayoutStore.getState().pages[1][0];
+    expect(updatedFolder.data?.items?.map((item) => item.id)).toEqual(['w1', 'w2', 'shortcut-1']);
+    expect(updatedFolder.data?.items?.[2]).toMatchObject({
+      iconMode: 'text',
+      iconText: 'CI',
+      iconBgColor: 'emerald',
+    });
+  });
+
+  it('lists 移出到桌面, other pages, and other folders for folder shortcuts and dissolves 2-item source folder', () => {
+    useLayoutStore.setState({
+      currentPage: 0,
+      openFolderId: 'folder-src',
+      pages: [
+        [
+          {
+            i: 'folder-src',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '来源',
+              items: [
+                { id: 'f-1', title: 'Docs', url: 'https://docs.example.com', iconMode: 'emoji', iconEmoji: '📚' },
+                { id: 'f-2', title: 'Mail', url: 'https://mail.example.com' },
+              ],
+            },
+          },
+        ],
+        [],
+      ],
+      contextMenuTarget: { type: 'folder-shortcut', folderId: 'folder-src', shortcutId: 'f-1' },
+    });
+
+    const onClose = vi.fn();
+    render(<ContextMenu position={{ x: 200, y: 200 }} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '移动到…' }));
+    expect(screen.getByRole('menuitem', { name: '移出到桌面' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: '第 2 页' }));
+
+    const state = useLayoutStore.getState();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(state.openFolderId).toBeNull();
+    expect(state.pages[0]).toHaveLength(1);
+    expect(state.pages[0][0].i).toBe('f-2');
+    expect(state.pages[1]).toHaveLength(1);
+    expect(state.pages[1][0].data).toMatchObject({
+      iconMode: 'emoji',
+      iconEmoji: '📚',
+    });
+  });
 });

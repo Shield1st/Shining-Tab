@@ -76,6 +76,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     pageMeta,
     currentPage,
     addItem,
+    createNote,
     removeItem,
     removeShortcutFromFolder,
     moveShortcutToPage,
@@ -99,6 +100,7 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       pageMeta: state.pageMeta,
       currentPage: state.currentPage,
       addItem: state.addItem,
+      createNote: state.createNote,
       removeItem: state.removeItem,
       removeShortcutFromFolder: state.removeShortcutFromFolder,
       moveShortcutToPage: state.moveShortcutToPage,
@@ -425,7 +427,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     const size = DEFAULT_ITEM_SIZES[type] ?? { w: 2, h: 2 };
     const id = `${type}-${Date.now()}`;
     const { x, y } = getGridPositionFromClientPoint(position.x, position.y, gridMetrics);
-    addItem({ i: id, x, y, w: size.w, h: size.h, type });
+    const data = type === 'note' ? { noteId: createNote() } : undefined;
+    addItem({ i: id, x, y, w: size.w, h: size.h, type, ...(data ? { data } : {}) });
     onClose();
   };
 

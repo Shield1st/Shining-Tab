@@ -11,7 +11,6 @@ interface WidgetContainerProps {
   id: string;
   type?: string;
   children: React.ReactNode;
-  title?: string;
   className?: string;
   contentClassName?: string;  // For controlling content div styles
   style?: React.CSSProperties;
@@ -30,7 +29,6 @@ export const WidgetContainer = memo(
         id,
         type,
         children,
-        title,
         className,
         contentClassName,
         style,
@@ -138,15 +136,6 @@ export const WidgetContainer = memo(
         )}
         {...props}
       >
-        {/* Header / Title - shown in edit mode */}
-        {title && (
-          <div className="absolute top-0 left-0 w-full p-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-            <span className="text-[10px] font-bold tracking-wider text-zinc-500/80 uppercase px-2 bg-white/50 rounded-full py-0.5 ml-1 backdrop-blur-md shadow-sm">
-              {title}
-            </span>
-          </div>
-        )}
-
         {/* Action Buttons - positioned OUTSIDE the widget (top-right corner, offset) */}
         <AnimatePresence>
           {isEditMode && (

@@ -22,7 +22,7 @@ import {
   PROVIDER_FETCH_TIMEOUT_MS,
   type FetchLike,
 } from './fetchWithTimeout';
-import { isRecord } from './record';
+import { isRecord } from '../../utils/record';
 
 export const UNSPLASH_API = 'https://api.unsplash.com';
 export const UNSPLASH_PER_PAGE = 30;

@@ -1,19 +1,15 @@
 // Background service worker: shortcut context menu + wallpaper prefetch alarm.
 import { engineConfigFrom, wallpaperEngine } from './wallpaper';
 import { migrateProductivity, migrateWallpaper, migrateWidgets } from './store/migrations';
-import {
-  LAYOUT_STORAGE_KEY,
-  prefetchWeatherForStoredCity,
-} from './widgets/weather/weatherCache';
+import { isRecord } from './utils/record';
+import { LAYOUT_STORAGE_KEY } from './utils/storage';
+import { prefetchWeatherForStoredCity } from './widgets/weather/weatherCache';
 import { POMODORO_ALARM_NAME, reconcilePomodoro } from './widgets/pomodoro/pomodoroTimer';
 
 const REFILL_ALARM = 'wallpaper-refill';
 const REFILL_PERIOD_MINUTES = 180;
 const WEATHER_ALARM = 'weather-refresh';
 const WEATHER_PERIOD_MINUTES = 60;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Reads persisted settings and tops up the queue for remote sources. Never throws. */
 const refillWallpaper = async (): Promise<void> => {

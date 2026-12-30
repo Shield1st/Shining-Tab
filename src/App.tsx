@@ -22,6 +22,7 @@ import { useTone } from './hooks/useTone'
 import { usePomodoroTicker } from './hooks/usePomodoroTicker'
 import { usePomodoroAmbientAudio } from './hooks/usePomodoroAmbientAudio'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
+import { useZenChromeVisibility } from './hooks/useZenChromeVisibility'
 import { Z_INDEX, useOverlayEscape } from './utils/overlayGuard'
 import { getToolbarActionTooltip } from './utils/shortcutRegistry'
 import { openProductivityTab } from './components/productivityNavigation'
@@ -99,6 +100,34 @@ const ToneSync = memo(function ToneSync() {
   useTone()
   return null
 })
+
+function ZenExitButton({ onExit, tooltip }: { onExit: () => void; tooltip: string }) {
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const isVisible = useZenChromeVisibility(true, { pinned: hovered || focused })
+
+  return (
+    <button
+      type="button"
+      data-testid="zen-mode-trigger"
+      onClick={onExit}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      title={tooltip}
+      aria-label={tooltip}
+      aria-pressed={true}
+      className={clsx(
+        'flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3.5 py-2 text-sm font-medium text-zinc-700 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:text-zinc-100',
+        isVisible ? 'opacity-100' : 'opacity-0',
+      )}
+    >
+      <Minimize2 size={15} />
+      <span>退出纯净壁纸</span>
+    </button>
+  )
+}
 
 function App() {
   const {
@@ -589,7 +618,7 @@ function App() {
             </>
           )}
 
-          {isPomodoroActive && (
+          {!isZenMode && isPomodoroActive && (
             <button
               type="button"
               data-testid="pomodoro-toolbar-pill"
@@ -638,18 +667,7 @@ function App() {
           )}
 
           {isZenMode ? (
-            <button
-              type="button"
-              data-testid="zen-mode-trigger"
-              onClick={toggleZenMode}
-              title={zenModeExitTooltip}
-              aria-label={zenModeExitTooltip}
-              aria-pressed={true}
-              className="flex items-center gap-1.5 rounded-[var(--widget-radius)] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3.5 py-2 text-sm font-medium text-zinc-700 opacity-0 shadow-md backdrop-blur-[length:var(--glass-blur)] transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 active:scale-95 motion-reduce:transition-none dark:text-zinc-100"
-            >
-              <Minimize2 size={15} />
-              <span>退出纯净壁纸</span>
-            </button>
+            <ZenExitButton onExit={toggleZenMode} tooltip={zenModeExitTooltip} />
           ) : (
             <div
               data-testid="top-toolbar"

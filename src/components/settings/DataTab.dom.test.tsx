@@ -26,17 +26,19 @@ const engineMocks = vi.hoisted(() => ({
   list: vi.fn(),
 }));
 
-vi.mock('../../utils/storage', () => ({
-  default: storageMock.storage,
-  flushPending: vi.fn(async () => undefined),
-  hasPendingWrites: vi.fn(() => false),
-  subscribeStorageChange: vi.fn(() => () => undefined),
-}));
+vi.mock('../../utils/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/storage')>();
+  return {
+    ...actual,
+    default: storageMock.storage,
+    flushPending: vi.fn(async () => undefined),
+    hasPendingWrites: vi.fn(() => false),
+    subscribeStorageChange: vi.fn(() => () => undefined),
+  };
+});
 
 vi.mock('../../utils/imageStorage', () => ({
   deleteImage: vi.fn(async () => undefined),
-  saveImage: vi.fn(async () => undefined),
-  getImage: vi.fn(async () => undefined),
 }));
 
 vi.mock('../../wallpaper', () => ({
@@ -48,11 +50,11 @@ import { useLayoutStore } from '../../store/layoutStore';
 import {
   clearRollbackSnapshot,
   getRollbackSnapshot,
-  LAYOUT_STORAGE_KEY,
   MAX_BACKUP_FILE_BYTES,
   saveRollbackSnapshot,
   type BackupFile,
 } from '../../utils/backup';
+import { LAYOUT_STORAGE_KEY } from '../../utils/storage';
 
 const sampleBackup = (): BackupFile => ({
   app: 'shining-tab',

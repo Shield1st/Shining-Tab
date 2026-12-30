@@ -15,6 +15,7 @@ import {
   type SearchEngineId,
 } from '../utils/searchEngine';
 import { isValidTimeZone } from '../widgets/clock/clockText';
+import { isRecord } from '../utils/record';
 import { sanitizeHttpUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl';
 import { DEFAULT_HABIT_ICON, pruneOldCheckIns } from '../widgets/habit/habitUtils';
 
@@ -407,7 +408,6 @@ export const resolveEngineQuery = (settings: WallpaperSettings): string => {
 // ---------------------------------------------------------------------------
 
 type Rec = Record<string, unknown>;
-const isRecord = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const VALID_ITEM_TYPES = new Set([
   'clock',
@@ -1036,9 +1036,6 @@ export const normalizePages = (pages: unknown[]): unknown[][] => {
   });
   return repairPages(typed);
 };
-
-/** Search widths (DESIGN §10.5 revised): short 6 / default 8 / long 10 columns. */
-export const SEARCH_VARIANT_WIDTHS: Record<string, number> = { short: 6, default: 8, long: 10 };
 
 const inferSearchVariant = (w: number): string => (w <= 6 ? 'short' : w <= 8 ? 'default' : 'long');
 

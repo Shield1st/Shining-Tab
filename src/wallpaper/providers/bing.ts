@@ -12,7 +12,7 @@ import {
   PROVIDER_FETCH_TIMEOUT_MS,
   type FetchLike,
 } from './fetchWithTimeout';
-import { isRecord } from './record';
+import { isRecord } from '../../utils/record';
 
 const BING_CN_ORIGIN = 'https://cn.bing.com';
 const BING_WWW_ORIGIN = 'https://www.bing.com';

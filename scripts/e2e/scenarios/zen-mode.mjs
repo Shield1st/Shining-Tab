@@ -141,11 +141,9 @@ export default async function zenMode(t) {
     (await t.page.getByTestId('focus-glance-bar').count()) === 0,
     '纯净壁纸下 FocusGlanceBar 应隐藏',
   );
-  const zenPomodoroPill = t.page.getByTestId('pomodoro-toolbar-pill');
-  await zenPomodoroPill.waitFor({ state: 'visible' });
   t.assert(
-    (await t.page.getByTestId('pomodoro-toolbar-label').textContent())?.trim() === '深度专注',
-    '纯净壁纸下运行中的番茄钟胶囊应保留并显示专注事项',
+    (await t.page.getByTestId('pomodoro-toolbar-pill').count()) === 0,
+    '纯净壁纸下顶部 pomodoro-toolbar-pill 应隐藏，避免与居中极简时钟重复显示',
   );
   t.assert(
     (await t.page.getByTestId('zen-hero-focus-subtitle').textContent())?.includes('深度专注'),
@@ -162,11 +160,25 @@ export default async function zenMode(t) {
   );
   const heroText = (await heroClock.textContent())?.trim() ?? '';
   t.assert(/\d{2}:\d{2}/.test(heroText), `居中极简时钟应显示时间，实测: ${heroText}`);
+
+  // Entry reveal: both zen-mode-trigger and wallpaper-controls start visible (opacity >= 0.95)
+  const wpControls = t.page.getByTestId('wallpaper-controls');
+  await wpControls.waitFor({ state: 'attached' });
+  await t.page.waitForFunction(() => {
+    const wp = document.querySelector('[data-testid="wallpaper-controls"]');
+    const exit = document.querySelector('[data-testid="zen-mode-trigger"]');
+    return (
+      wp &&
+      exit &&
+      Number.parseFloat(getComputedStyle(wp).opacity) >= 0.95 &&
+      Number.parseFloat(getComputedStyle(exit).opacity) >= 0.95
+    );
+  });
   await t.shot('02-zen-mode-active');
 
-  // 1a. Clicking Pomodoro pill in pure wallpaper mode opens Pomodoro tab without exiting Zen mode
-  await zenPomodoroPill.click();
-  await t.page.getByTestId('productivity-panel-pomodoro').waitFor({ state: 'visible' });
+  // 1a. Alt+P in pure wallpaper mode opens ProductivityDrawer without exiting Zen mode, and Escape closes only the drawer
+  await t.page.keyboard.press('Alt+p');
+  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'visible' });
   await t.page.keyboard.press('Escape');
   await t.page.getByTestId('productivity-drawer').waitFor({ state: 'hidden' });
   await heroClock.waitFor({ state: 'visible' });
@@ -198,41 +210,69 @@ export default async function zenMode(t) {
     '退出专注模式后不应残留编辑模式完成按钮',
   );
 
-  // Re-enter Zen mode for hover-reveal, reload persistence, Escape layering, Alt+Z, and CommandPalette checks
+  // Re-enter Zen mode for idle fade, pointer-wake, hover-pinning, wallpaper menu Escape, reload persistence, Alt+Z, and CommandPalette checks
   await trigger.click();
   await heroClock.waitFor({ state: 'visible' });
 
-  // 2. Idle Zen pills stay completely invisible (opacity === 0) until hover reveal
-  const wpControls = t.page.getByTestId('wallpaper-controls');
-  await wpControls.waitFor({ state: 'attached' });
+  // 2. Move pointer away from controls and verify both controls fade to opacity 0 after 2.5s idle
   await t.page.mouse.move(10, 400);
+  await t.page.waitForFunction(
+    () => {
+      const wp = document.querySelector('[data-testid="wallpaper-controls"]');
+      const exit = document.querySelector('[data-testid="zen-mode-trigger"]');
+      return (
+        wp &&
+        exit &&
+        Number.parseFloat(getComputedStyle(wp).opacity) === 0 &&
+        Number.parseFloat(getComputedStyle(exit).opacity) === 0
+      );
+    },
+    undefined,
+    { timeout: 6_000 },
+  );
+  const idleExitOpacity = await trigger.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  const idleWpOpacity = await wpControls.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  t.assert(idleExitOpacity === 0, `专注模式下退出按钮空闲透明度应为 0，实测 ${idleExitOpacity}`);
+  t.assert(idleWpOpacity === 0, `专注模式下壁纸控制条空闲透明度应为 0，实测 ${idleWpOpacity}`);
+
+  // Pointer movement anywhere in viewport wakes both zen-mode-trigger and wallpaper-controls
+  await t.page.mouse.move(400, 400);
   await t.page.waitForFunction(() => {
     const wp = document.querySelector('[data-testid="wallpaper-controls"]');
     const exit = document.querySelector('[data-testid="zen-mode-trigger"]');
     return (
       wp &&
       exit &&
-      Number.parseFloat(getComputedStyle(wp).opacity) === 0 &&
-      Number.parseFloat(getComputedStyle(exit).opacity) === 0
+      Number.parseFloat(getComputedStyle(wp).opacity) >= 0.95 &&
+      Number.parseFloat(getComputedStyle(exit).opacity) >= 0.95
     );
   });
-  const idleExitOpacity = await trigger.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
-  const idleWpOpacity = await wpControls.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
-  t.assert(idleExitOpacity === 0, `专注模式下退出按钮空闲透明度应为 0，实测 ${idleExitOpacity}`);
-  t.assert(idleWpOpacity === 0, `专注模式下壁纸控制条空闲透明度应为 0，实测 ${idleWpOpacity}`);
 
-  await trigger.hover();
-  await t.page.waitForFunction(() => {
-    const el = document.querySelector('[data-testid="zen-mode-trigger"]');
-    return el ? Number.parseFloat(getComputedStyle(el).opacity) >= 0.95 : false;
-  });
-
+  // Hovering wallpaper controls keeps them visible and opening overflow menu uses two-step Escape
   await wpControls.hover();
   await t.page.waitForFunction(() => {
     const el = document.querySelector('[data-testid="wallpaper-controls"]');
     return el ? Number.parseFloat(getComputedStyle(el).opacity) >= 0.95 : false;
   });
   await t.shot('03-zen-mode-hover-wallpaper-controls');
+
+  await wpControls.locator('button[title="更多"]').click();
+  const wallpaperMenu = t.page.locator('[data-overlay-layer="wallpaper-controls-menu"]');
+  await wallpaperMenu.waitFor({ state: 'visible' });
+
+  // 1st Escape closes only the wallpaper overflow menu, keeping Pure Wallpaper mode active
+  await t.page.keyboard.press('Escape');
+  await wallpaperMenu.waitFor({ state: 'hidden' });
+  await heroClock.waitFor({ state: 'visible' });
+
+  // 2nd Escape exits Pure Wallpaper mode
+  await t.page.keyboard.press('Escape');
+  await heroClock.waitFor({ state: 'hidden' });
+  await t.page.getByText('1 / 2').waitFor({ state: 'visible' });
+
+  // Re-enter Zen mode for reload persistence check
+  await trigger.click();
+  await heroClock.waitFor({ state: 'visible' });
 
   // 3. Reload persistence: Zen mode stays active across reload
   await t.reload();
@@ -273,6 +313,120 @@ export default async function zenMode(t) {
   await t.page.keyboard.press('Enter');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
+
+  // 7. Light & dark solid wallpaper subtitle contrast in Zen mode
+  const seedColorZen = async (customColor) => {
+    await t.clearAll();
+    await t.seedStorage({
+      [LAYOUT_KEY]: JSON.stringify({
+        state: {
+          pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+          currentPage: 0,
+          isZenMode: true,
+          wallpaper: {
+            source: 'color',
+            colorId: 'mist',
+            customColor,
+            rotation: 'manual',
+            paused: true,
+            dim: 0,
+            blur: 0,
+          },
+          appearance: { labelStyle: 'auto', showLabels: true, iconSize: 'md' },
+          widgets: {
+            clock: { hour24: true, showSeconds: false, showLunar: false },
+            weather: { locationMode: 'city', city: null },
+            search: { suggest: false },
+            showFocusGlance: true,
+          },
+          productivity: {
+            dailyFocus: '浅深色对比度验收',
+            dailyFocusCompleted: false,
+            todos: [],
+            notes: '',
+            pomodoro: {
+              phase: 'focus',
+              status: 'running',
+              remainingMs: 25 * 60_000,
+              endAt: Date.now() + 25 * 60_000,
+              focusLabel: '对比度验收',
+              completedToday: 0,
+              completedDate: '2026-12-29',
+              cycleCount: 0,
+            },
+          },
+        },
+        version: 5,
+      }),
+    });
+    await t.reload();
+    await t.page.getByTestId('zen-hero-focus-subtitle').waitFor({ state: 'visible' });
+  };
+
+  const isLightTranslucentBg = (bg) => {
+    const oklab = /^oklab\(\s*([0-9.]+)\s+[^/]+\/\s*([0-9.]+)\s*\)$/.exec(bg);
+    if (oklab) return Number(oklab[1]) > 0.9 && Number(oklab[2]) >= 0.5;
+    const rgba = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(bg);
+    if (rgba) return Number(rgba[1]) > 240 && Number(rgba[2]) > 240 && Number(rgba[3]) > 240;
+    return false;
+  };
+  const isDarkTranslucentBg = (bg) => {
+    const oklab = /^oklab\(\s*([0-9.]+)\s+[^/]+\/\s*([0-9.]+)\s*\)$/.exec(bg);
+    if (oklab) return Number(oklab[1]) < 0.1 && Number(oklab[2]) >= 0.15;
+    const rgba = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(bg);
+    if (rgba) return Number(rgba[1]) < 20 && Number(rgba[2]) < 20 && Number(rgba[3]) < 20;
+    return false;
+  };
+
+  await seedColorZen('#f8fafc');
+  const lightSubtitleStyle = await t.page.evaluate(() => {
+    const el = document.querySelector('[data-testid="zen-hero-focus-subtitle"]');
+    const style = el ? getComputedStyle(el) : null;
+    return {
+      tone: document.documentElement.dataset.tone,
+      isDark: document.documentElement.classList.contains('dark'),
+      color: style?.color ?? '',
+      bg: style?.backgroundColor ?? '',
+    };
+  });
+  t.assert(
+    lightSubtitleStyle.tone === 'dark' && !lightSubtitleStyle.isDark,
+    `浅色壁纸 #f8fafc 应为 data-tone="dark" 且非 .dark，实测: ${JSON.stringify(lightSubtitleStyle)}`,
+  );
+  t.assert(
+    lightSubtitleStyle.color === 'rgb(24, 24, 27)',
+    `浅色壁纸下专注副标题文字应为 rgb(24, 24, 27)，实测: ${lightSubtitleStyle.color}`,
+  );
+  t.assert(
+    isLightTranslucentBg(lightSubtitleStyle.bg),
+    `浅色壁纸下专注副标题背景应为浅色半透明胶囊 (bg-white/65)，实测: ${lightSubtitleStyle.bg}`,
+  );
+  await t.shot('04-zen-light-wallpaper-subtitle');
+
+  await seedColorZen('#1e1b4b');
+  const darkSubtitleStyle = await t.page.evaluate(() => {
+    const el = document.querySelector('[data-testid="zen-hero-focus-subtitle"]');
+    const style = el ? getComputedStyle(el) : null;
+    return {
+      tone: document.documentElement.dataset.tone,
+      isDark: document.documentElement.classList.contains('dark'),
+      color: style?.color ?? '',
+      bg: style?.backgroundColor ?? '',
+    };
+  });
+  t.assert(
+    darkSubtitleStyle.tone === 'light' && darkSubtitleStyle.isDark,
+    `深色壁纸 #1e1b4b 应为 data-tone="light" 且启用 .dark，实测: ${JSON.stringify(darkSubtitleStyle)}`,
+  );
+  t.assert(
+    darkSubtitleStyle.color === 'rgb(255, 255, 255)',
+    `深色壁纸下专注副标题文字应为 rgb(255, 255, 255)，实测: ${darkSubtitleStyle.color}`,
+  );
+  t.assert(
+    isDarkTranslucentBg(darkSubtitleStyle.bg),
+    `深色壁纸下专注副标题背景应为深色半透明胶囊 (bg-black/25)，实测: ${darkSubtitleStyle.bg}`,
+  );
+  await t.shot('05-zen-dark-wallpaper-subtitle');
 
   t.assert(t.pageErrors.length === 0, `页面报错: ${t.pageErrors.map(String).join('; ')}`);
 }

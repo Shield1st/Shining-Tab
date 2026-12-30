@@ -2,11 +2,11 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Edit2, Plus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { useShallow } from 'zustand/react/shallow'
@@ -17,6 +17,7 @@ import { Z_INDEX, markEscapeEventHandled } from '../utils/overlayGuard'
 import { openExternalUrl, sanitizeRasterIconDataUrl } from '../utils/safeUrl'
 import { useDismissibleLayer } from '../hooks/useDismissibleLayer'
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence'
 
 function getOriginMotion(originElement: HTMLElement | null) {
   if (!originElement || typeof window === 'undefined') {
@@ -136,6 +137,10 @@ function FolderShortcutButton({
   const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const didTriggerLongPressRef = useRef(false)
+  const { shouldRender: showBadges, isVisible: badgesVisible } = useAnimatedPresence(
+    isEditMode && !isDragging,
+    160,
+  )
 
   useEffect(
     () => () => {
@@ -292,50 +297,42 @@ function FolderShortcutButton({
         )}
       </button>
 
-      <AnimatePresence>
-        {isEditMode && !isDragging && (
-          <motion.button
-            key="folder-shortcut-edit"
+      {showBadges && (
+        <>
+          <button
             type="button"
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
             onClick={handleEdit}
             onMouseDown={(event) => {
               event.preventDefault()
               event.stopPropagation()
             }}
-            className="absolute left-1/2 top-0 z-20 flex h-6 w-6 -translate-x-9 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-zinc-600 shadow-lg transition-colors hover:bg-[var(--accent)] hover:text-white dark:border-zinc-900 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white"
+            className={clsx(
+              'absolute left-1/2 top-0 z-20 flex h-6 w-6 -translate-x-9 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-zinc-600 shadow-lg transition-[transform,opacity,background-color,color] duration-150 ease-out hover:scale-[1.08] hover:bg-[var(--accent)] hover:text-white active:scale-[0.92] motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 dark:border-zinc-900 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-[var(--accent)] dark:hover:text-white',
+              badgesVisible ? 'scale-100 opacity-100' : 'pointer-events-none scale-0 opacity-0',
+            )}
             title="编辑快捷方式"
             aria-label="编辑快捷方式"
             data-testid="folder-shortcut-edit"
           >
             <Edit2 size={10} strokeWidth={2.5} />
-          </motion.button>
-        )}
-        {isEditMode && !isDragging && (
-          <motion.button
-            key="folder-shortcut-delete"
+          </button>
+          <button
             type="button"
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
             onClick={handleDelete}
             onMouseDown={(event) => {
               event.preventDefault()
               event.stopPropagation()
             }}
-            className="absolute left-1/2 top-0 z-20 flex h-6 w-6 translate-x-3 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-lg transition-colors hover:bg-red-600 dark:border-zinc-900"
+            className={clsx(
+              'absolute left-1/2 top-0 z-20 flex h-6 w-6 translate-x-3 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-lg transition-[transform,opacity,background-color] duration-150 ease-out hover:scale-[1.08] hover:bg-red-600 active:scale-[0.92] motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 dark:border-zinc-900',
+              badgesVisible ? 'scale-100 opacity-100' : 'pointer-events-none scale-0 opacity-0',
+            )}
             title="删除快捷方式"
           >
             <X size={11} strokeWidth={3} />
-          </motion.button>
-        )}
-      </AnimatePresence>
+          </button>
+        </>
+      )}
     </div>
   )
 }
@@ -399,20 +396,41 @@ export function ShortcutFolderPanel() {
   const dragPreviewRef = useRef<HTMLDivElement | null>(null)
   const [reorderTarget, setReorderTarget] = useState<FolderReorderTarget | null>(null)
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
-  const folderItems = folderItem && Array.isArray(folderItem.data?.items) ? folderItem.data.items : []
+  const isFolderOpen = Boolean(folderItem)
+  const { shouldRender, isVisible, reducedMotion } = useAnimatedPresence(isFolderOpen, 240)
+  const [renderedFolderItem, setRenderedFolderItem] = useState(folderItem)
+  const [prevOpenFolderId, setPrevOpenFolderId] = useState<string | null>(null)
+  const [renderedOriginMotion, setRenderedOriginMotion] = useState(() => getOriginMotion(null))
+
+  if (folderItem && folderItem !== renderedFolderItem) {
+    setRenderedFolderItem(folderItem)
+  }
+
+  if (folderItem && folderItem.i !== prevOpenFolderId) {
+    setPrevOpenFolderId(folderItem.i)
+    const originElement =
+      typeof document !== 'undefined'
+        ? document.querySelector<HTMLElement>(`[data-folder-origin-id="${folderItem.i}"]`)
+        : null
+    setRenderedOriginMotion(getOriginMotion(originElement))
+  } else if (!folderItem && prevOpenFolderId !== null) {
+    setPrevOpenFolderId(null)
+  }
+
+  const displayFolderItem = folderItem ?? (shouldRender ? renderedFolderItem : null)
+  const folderItems =
+    displayFolderItem && Array.isArray(displayFolderItem.data?.items)
+      ? displayFolderItem.data.items
+      : []
   const activeFolderDrag =
     folderItem && draggingFolderShortcut?.folderId === folderItem.i ? draggingFolderShortcut : null
   const draggedShortcutId = activeFolderDrag?.shortcutId ?? null
   const activeReorderTarget = activeFolderDrag ? reorderTarget : null
-  const folderTitle = folderItem?.data?.title?.trim() || '文件夹'
+  const folderTitle = displayFolderItem?.data?.title?.trim() || '文件夹'
   const isRenamingTitle = Boolean(
     folderItem && (renamingFolderId === folderItem.i || pendingFolderRenameId === folderItem.i),
   )
   const showTitleInput = Boolean(folderItem && (isEditMode || isRenamingTitle))
-  const originElement = folderItem
-    ? document.querySelector<HTMLElement>(`[data-folder-origin-id="${folderItem.i}"]`)
-    : null
-  const originMotion = getOriginMotion(originElement)
 
   useEffect(() => {
     if (!openFolderId) return
@@ -693,58 +711,52 @@ export function ShortcutFolderPanel() {
     handleDragEnd()
   }
 
-  return (
-    <AnimatePresence>
-      {folderItem && (
-        <div
-          style={{ zIndex: Z_INDEX.folderPanel }}
-          className="pointer-events-none fixed inset-0"
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: draggingFolderShortcut ? 0.72 : 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className={clsx(
-              'absolute inset-0 bg-black/22 backdrop-blur-[18px]',
-              draggingFolderShortcut ? 'pointer-events-none' : 'pointer-events-auto',
-            )}
-            onMouseDown={() => setOpenFolderId(null)}
-          />
+  if (!shouldRender || !displayFolderItem) {
+    return null
+  }
 
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 py-14 sm:px-10">
-            <motion.div
-              ref={panelRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="shortcut-folder-panel-title"
-              tabIndex={-1}
-              data-folder-panel
-              data-overlay-surface
-              initial={{
-                opacity: 0,
-                scale: originMotion.scale,
-                x: originMotion.x,
-                y: originMotion.y,
-                filter: 'blur(10px)',
-              }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                x: 0,
-                y: 0,
-                filter: 'blur(0px)',
-              }}
-              exit={{
-                opacity: 0,
-                scale: Math.max(originMotion.scale, 0.42),
-                x: originMotion.x * 0.55,
-                y: originMotion.y * 0.55,
-                filter: 'blur(8px)',
-              }}
-              transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
-              className="pointer-events-auto relative w-full max-w-[46rem] focus:outline-none"
-            >
+  const isExiting = !isFolderOpen && shouldRender
+  const panelStyle = {
+    '--folder-origin-x': `${renderedOriginMotion.x}px`,
+    '--folder-origin-y': `${renderedOriginMotion.y}px`,
+    '--folder-origin-scale': String(renderedOriginMotion.scale),
+    '--folder-exit-x': `${renderedOriginMotion.x * 0.55}px`,
+    '--folder-exit-y': `${renderedOriginMotion.y * 0.55}px`,
+    '--folder-exit-scale': String(Math.max(renderedOriginMotion.scale, 0.42)),
+  } as CSSProperties
+
+  return (
+    <div
+      style={{ zIndex: Z_INDEX.folderPanel }}
+      className="pointer-events-none fixed inset-0"
+    >
+      <div
+        style={{
+          opacity: isVisible ? (draggingFolderShortcut ? 0.72 : 1) : 0,
+        }}
+        className={clsx(
+          'absolute inset-0 bg-black/22 backdrop-blur-[18px] transition-opacity duration-[220ms] ease-out motion-reduce:transition-none',
+          draggingFolderShortcut || !isFolderOpen ? 'pointer-events-none' : 'pointer-events-auto',
+        )}
+        onMouseDown={() => setOpenFolderId(null)}
+      />
+
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 py-14 sm:px-10">
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shortcut-folder-panel-title"
+          tabIndex={-1}
+          data-folder-panel
+          data-overlay-surface
+          style={panelStyle}
+          className={clsx(
+            'relative w-full max-w-[46rem] focus:outline-none',
+            !reducedMotion && (isExiting ? 'folder-panel-exit' : 'folder-panel-enter'),
+            isFolderOpen ? 'pointer-events-auto' : 'pointer-events-none',
+          )}
+        >
               <div className="absolute inset-x-14 -top-10 h-16 rounded-full bg-white/24 blur-3xl dark:bg-white/8" />
 
               <div className="relative overflow-hidden rounded-[2.75rem] border border-white/28 bg-[linear-gradient(180deg,rgba(255,255,255,0.26),rgba(255,255,255,0.1))] shadow-[0_34px_80px_rgba(15,23,42,0.24),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-[32px] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(255,255,255,0.1),rgba(0,0,0,0.2))]">
@@ -770,8 +782,8 @@ export function ShortcutFolderPanel() {
                         </span>
                         <input
                           ref={titleInputRef}
-                          key={`${folderItem.i}-${folderItem.data?.title ?? ''}`}
-                          defaultValue={folderItem.data?.title ?? ''}
+                          key={`${displayFolderItem.i}-${displayFolderItem.data?.title ?? ''}`}
+                          defaultValue={displayFolderItem.data?.title ?? ''}
                           onBlur={handleTitleBlur}
                           onKeyDown={handleTitleKeyDown}
                           className="w-full max-w-[18rem] rounded-full border border-white/20 bg-white/56 px-5 py-2 text-center text-xl font-semibold text-zinc-800 outline-none transition-all focus:border-[var(--accent)] focus:bg-white/80 dark:bg-zinc-900/55 dark:text-white dark:focus:bg-zinc-900"
@@ -784,7 +796,7 @@ export function ShortcutFolderPanel() {
                       <h3 className="max-w-[20rem] truncate text-xl font-semibold tracking-tight text-zinc-800 dark:text-white">
                         <button
                           type="button"
-                          onClick={() => setRenamingFolderId(folderItem.i)}
+                          onClick={() => setRenamingFolderId(displayFolderItem.i)}
                           title="点击重命名"
                           data-testid="folder-title-button"
                           className="group/title inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors hover:bg-white/35 focus:bg-white/45 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/15"
@@ -821,7 +833,7 @@ export function ShortcutFolderPanel() {
                           return (
                             <FolderShortcutButton
                               key={item.id}
-                              folderId={folderItem.i}
+                              folderId={displayFolderItem.i}
                               item={item}
                               isEditMode={isEditMode}
                               isDragging={draggedShortcutId === item.id}
@@ -856,10 +868,8 @@ export function ShortcutFolderPanel() {
                   </div>
                 </div>
               </div>
-            </motion.div>
+            </div>
           </div>
         </div>
-      )}
-    </AnimatePresence>
   )
 }

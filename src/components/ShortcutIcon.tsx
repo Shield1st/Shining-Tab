@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { twMerge } from 'tailwind-merge';
 import type { ShortcutIconMode } from '../store/layoutStore';
+import {
+  hasDarkBgClass,
+  hasHeightClass,
+  hasLightBgClass,
+  hasObjectFitClass,
+  hasRoundedClass,
+  hasShadowClass,
+  hasWidthClass,
+} from '../utils/classOverrides';
 import {
   clampShortcutEmoji,
   getGradientFromTitle,
@@ -99,29 +107,31 @@ export function ShortcutIcon({
     };
   }, [safeBase64Icon, iconMode, isStoredIconBroken, lookupKey, remoteCandidates]);
 
+  const rootClassName = clsx(
+    'flex shrink-0 items-center justify-center overflow-hidden',
+    !hasRoundedClass(className) && 'rounded-xl',
+    className,
+  );
+  const innerSurfaceDefaults = clsx(
+    'flex h-full w-full items-center justify-center select-none',
+    !hasRoundedClass(letterClassName) && 'rounded-xl',
+    !hasShadowClass(letterClassName) && 'shadow-sm',
+  );
+
   if (iconMode === 'text') {
     const badgeText = getShortcutBadgeText(iconText, displayTitle || '?');
     const bg = resolveShortcutBg(iconBgColor, 'text', displayTitle || '?');
 
     return (
-      <div
-        data-shortcut-icon-root
-        className={twMerge(
-          clsx(
-            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
-            className,
-          ),
-        )}
-      >
+      <div data-shortcut-icon-root className={rootClassName}>
         <div
           data-icon-mode="text"
           style={bg.style}
-          className={twMerge(
-            clsx(
-              'flex h-full w-full items-center justify-center rounded-xl px-1 text-white shadow-sm select-none',
-              letterClassName,
-              bg.className,
-            ),
+          className={clsx(
+            innerSurfaceDefaults,
+            'px-1 text-white',
+            letterClassName,
+            bg.className,
           )}
         >
           <span className={clsx('leading-none tracking-tight whitespace-nowrap', getBadgeScaleClass(badgeText))}>
@@ -137,24 +147,14 @@ export function ShortcutIcon({
     const bg = resolveShortcutBg(iconBgColor, 'emoji', displayTitle || '?');
 
     return (
-      <div
-        data-shortcut-icon-root
-        className={twMerge(
-          clsx(
-            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
-            className,
-          ),
-        )}
-      >
+      <div data-shortcut-icon-root className={rootClassName}>
         <div
           data-icon-mode="emoji"
           style={bg.style}
-          className={twMerge(
-            clsx(
-              'flex h-full w-full items-center justify-center rounded-xl shadow-sm select-none',
-              letterClassName,
-              bg.className,
-            ),
+          className={clsx(
+            innerSurfaceDefaults,
+            letterClassName,
+            bg.className,
           )}
         >
           <span className="leading-none text-[1.05em]" role="img" aria-label={alt ?? displayTitle ?? '图标'}>
@@ -172,14 +172,16 @@ export function ShortcutIcon({
   const resolvedIcon = shouldUseStoredIcon ? safeBase64Icon : remoteIcon;
 
   if (showEmptyPlaceholder && !resolvedIcon && !displayTitle) {
+    const combinedEmptyOverrides = clsx(className, emptyClassName);
     return (
       <div
-        className={twMerge(
-          clsx(
-          'flex items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800',
+        className={clsx(
+          'flex items-center justify-center border border-dashed border-zinc-200 dark:border-zinc-700',
+          !hasRoundedClass(combinedEmptyOverrides) && 'rounded-xl',
+          !hasLightBgClass(combinedEmptyOverrides) && 'bg-zinc-100',
+          !hasDarkBgClass(combinedEmptyOverrides) && 'dark:bg-zinc-800',
           className,
           emptyClassName,
-          ),
         )}
       >
         <div className="h-4 w-4 rounded-full bg-zinc-300 opacity-50 dark:bg-zinc-600" />
@@ -189,24 +191,17 @@ export function ShortcutIcon({
 
   if (resolvedIcon) {
     return (
-      <div
-        data-shortcut-icon-root
-        className={twMerge(
-          clsx(
-            'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
-            className,
-          ),
-        )}
-      >
+      <div data-shortcut-icon-root className={rootClassName}>
         <img
           src={resolvedIcon}
           alt={alt ?? displayTitle ?? '网站图标'}
           loading={loading}
-          className={twMerge(
-            clsx(
-              'h-full w-full rounded-xl object-contain',
-              imageClassName,
-            ),
+          className={clsx(
+            !hasHeightClass(imageClassName) && 'h-full',
+            !hasWidthClass(imageClassName) && 'w-full',
+            !hasRoundedClass(imageClassName) && 'rounded-xl',
+            !hasObjectFitClass(imageClassName) && 'object-contain',
+            imageClassName,
           )}
           onError={() => {
             if (shouldUseStoredIcon) {
@@ -222,22 +217,13 @@ export function ShortcutIcon({
   }
 
   return (
-    <div
-      data-shortcut-icon-root
-      className={twMerge(
-        clsx(
-          'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
-          className,
-        ),
-      )}
-    >
+    <div data-shortcut-icon-root className={rootClassName}>
       <div
-        className={twMerge(
-          clsx(
-            'flex h-full w-full items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm select-none',
-            getGradientFromTitle(displayTitle || '?'),
-            letterClassName,
-          ),
+        className={clsx(
+          innerSurfaceDefaults,
+          'bg-gradient-to-br text-white',
+          getGradientFromTitle(displayTitle || '?'),
+          letterClassName,
         )}
       >
         {getShortcutLetter(displayTitle || '?')}

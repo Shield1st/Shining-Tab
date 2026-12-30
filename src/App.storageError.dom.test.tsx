@@ -1,22 +1,10 @@
 // @vitest-environment jsdom
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { useLayoutStore } from './store/layoutStore';
 import { useToastStore } from './store/toastStore';
 import { useWallpaperRuntime } from './wallpaper/runtime';
 import storage, { flushPending } from './utils/storage';
-
-vi.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  motion: {
-    div: ({ children, className }: { children?: ReactNode; className?: string }) => (
-      <div className={className}>{children}</div>
-    ),
-  },
-  useReducedMotion: () => true,
-}));
-
 import App from './App';
 
 const initialLayoutState = useLayoutStore.getState();

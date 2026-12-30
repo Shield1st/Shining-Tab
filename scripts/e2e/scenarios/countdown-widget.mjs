@@ -82,6 +82,15 @@ async function assertNoOverflow(t, testId) {
 }
 
 export default async function countdownWidget(t) {
+  // 1. Seed a clean offline layout without countdown widget
+  await t.clearAll();
+  await t.page.setViewportSize({ width: 1440, height: 900 });
+  await t.seedStorage({
+    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
+  });
+
+  // Attach request listener after clearAll/seedStorage so initial bootstrap
+  // default-Bing discovery requests before offline seeding are not recorded.
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -90,12 +99,6 @@ export default async function countdownWidget(t) {
     }
   });
 
-  // 1. Seed a clean offline layout without countdown widget
-  await t.clearAll();
-  await t.page.setViewportSize({ width: 1440, height: 900 });
-  await t.seedStorage({
-    [LAYOUT_KEY]: JSON.stringify({ state: makeBaseState(), version: 5 }),
-  });
   await t.reload();
   await t.page.waitForSelector('.layout', { state: 'visible' });
 

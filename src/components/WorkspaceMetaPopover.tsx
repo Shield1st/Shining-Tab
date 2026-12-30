@@ -116,7 +116,7 @@ export function WorkspaceMetaPopover({
       role="dialog"
       ariaLabel="重命名页面"
       testId="workspace-meta-popover"
-      className="w-[308px] rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100"
+      className="w-[308px] max-w-[calc(100vw-24px)] rounded-[min(var(--widget-radius),24px)] border border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-4 text-zinc-800 shadow-2xl backdrop-blur-[length:var(--glass-blur)] dark:text-zinc-100"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">

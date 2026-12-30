@@ -91,4 +91,39 @@ describe('AppearanceTab', () => {
     fireEvent.click(screen.getByTestId('page-switcher-position-top'));
     expect(useLayoutStore.getState().appearance.pageSwitcherPosition).toBe('top');
   });
+
+  it('tunes glassOpacity independently, preserves basePreset, and resets to 100 on preset switch without altering clock typography', () => {
+    useLayoutStore.getState().setWidgetSettings({
+      clock: { fontStyle: 'serif', fontWeight: 'bold' },
+    });
+    render(<AppearanceTab />);
+
+    // Select jade preset first
+    fireEvent.click(screen.getByTestId('theme-preset-jade'));
+    const opacitySlider = screen.getByTestId('glass-opacity-slider') as HTMLInputElement;
+    expect(opacitySlider.value).toBe('100');
+    expect(screen.getByText('100%')).toBeTruthy();
+
+    // Drag glass opacity to 130%
+    fireEvent.change(opacitySlider, { target: { value: '130' } });
+    expect(useLayoutStore.getState().appearance).toMatchObject({
+      themePreset: 'custom',
+      basePreset: 'jade',
+      glassOpacity: 130,
+    });
+    expect(screen.getByText('130%')).toBeTruthy();
+    expect(screen.getByText(/基于「墨玉深邃」/)).toBeTruthy();
+
+    // Switching preset resets glassOpacity to 100 while preserving clock typography
+    fireEvent.click(screen.getByTestId('theme-preset-crystal'));
+    expect(useLayoutStore.getState().appearance).toMatchObject({
+      themePreset: 'crystal',
+      basePreset: 'crystal',
+      glassOpacity: 100,
+    });
+    expect(useLayoutStore.getState().widgets.clock).toMatchObject({
+      fontStyle: 'serif',
+      fontWeight: 'bold',
+    });
+  });
 });

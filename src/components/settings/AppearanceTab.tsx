@@ -6,6 +6,8 @@ import {
   ACCENT_PALETTE,
   GLASS_BLUR_MAX,
   GLASS_BLUR_MIN,
+  GLASS_OPACITY_MAX,
+  GLASS_OPACITY_MIN,
   THEME_PRESETS,
   WIDGET_RADIUS_OPTIONS,
   getAccentSwatch,
@@ -137,6 +139,28 @@ export function AppearanceTab() {
             onChange={(event) =>
               setAppearance(
                 resolveTunedAppearance(appearance, { glassBlur: Number(event.target.value) }),
+              )
+            }
+            className="w-full accent-[var(--accent)]"
+          />
+        </SettingsBlock>
+
+        <SettingsBlock
+          label="玻璃不透明度"
+          htmlFor="glass-opacity-slider"
+          labelRight={`${appearance.glassOpacity}%`}
+        >
+          <input
+            id="glass-opacity-slider"
+            data-testid="glass-opacity-slider"
+            type="range"
+            min={GLASS_OPACITY_MIN}
+            max={GLASS_OPACITY_MAX}
+            step={5}
+            value={appearance.glassOpacity}
+            onChange={(event) =>
+              setAppearance(
+                resolveTunedAppearance(appearance, { glassOpacity: Number(event.target.value) }),
               )
             }
             className="w-full accent-[var(--accent)]"

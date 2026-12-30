@@ -307,16 +307,19 @@ export default async function folderLifecycle(t) {
     'Blur 重命名为 工作台',
   );
 
-  // Escape revert (also closes panel via document Escape listener; reopen and verify reverted title)
+  // Escape revert: first Escape reverts & blurs without closing the panel; second Escape closes the panel
   const inputBeforeEsc = panel.locator('input[placeholder="文件夹"]');
   await inputBeforeEsc.fill('临时未提交标题');
   await inputBeforeEsc.press('Escape');
-  await waitPanelHidden(t);
+  t.assert(await panel.isVisible(), '重命名按 Escape 应保持文件夹面板打开');
+  t.assert((await inputBeforeEsc.inputValue()) === '工作台', 'Escape 应将输入框恢复为 工作台');
   const afterEsc = await readStored(t);
   t.assert(
     afterEsc.pages[0].find((i) => i.i === 'folder-main')?.data?.title === '工作台',
     `Escape 应撤销未提交重命名，实际为 ${afterEsc.pages[0].find((i) => i.i === 'folder-main')?.data?.title}`,
   );
+  await t.page.keyboard.press('Escape');
+  await waitPanelHidden(t);
 
   // Reopen & test empty-string fallback to 文件夹
   panel = await openFolder(t, 'folder-main');

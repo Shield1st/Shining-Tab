@@ -5,7 +5,7 @@ import { AnalogClock } from './AnalogClock';
 import { FlipClock } from './FlipClock';
 import { MinimalClock } from './MinimalClock';
 import { WideClock } from './WideClock';
-import { getDailyQuote } from './dailyQuotes';
+import { formatQuoteCopyText, getDailyQuote } from './dailyQuotes';
 import { resolveClockTypography } from './clockTypography';
 import type { ClockSettings } from './types';
 
@@ -70,21 +70,57 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(h12Sec).toBe('min(23cqw, 40cqh)');
     });
 
-    it('keeps 2x2 MinimalClock free of greeting and quote lines even when enabled', () => {
-      const { getByTestId, queryByText } = render(
+    it('renders compact greeting and truncated single-line quote on 2x2 MinimalClock when enabled', () => {
+      const now = at(15, 30, 0);
+      const { queryByTestId, rerender } = render(
+        <MinimalClock now={now} settings={makeSettings()} />,
+      );
+
+      expect(queryByTestId('clock-minimal-greeting')).toBeNull();
+      expect(queryByTestId('clock-minimal-quote')).toBeNull();
+
+      rerender(
         <MinimalClock
-          now={at(15, 30, 0)}
+          now={now}
           settings={makeSettings({
             showGreeting: true,
             greetingName: '林深',
+            showQuote: true,
+            hour24: false,
+            showSeconds: true,
+            showLunar: true,
+          })}
+        />,
+      );
+
+      const greetingEl = queryByTestId('clock-minimal-greeting');
+      const quoteEl = queryByTestId('clock-minimal-quote');
+      const timeRow = queryByTestId('clock-minimal-time');
+      const dailyQuote = getDailyQuote(now);
+
+      expect(greetingEl?.textContent).toBe('下午好，林深');
+      expect(greetingEl?.className).toContain('truncate');
+      expect(greetingEl?.getAttribute('title')).toBe('下午好，林深');
+      expect(quoteEl?.textContent).toBe(dailyQuote.text);
+      expect(quoteEl?.className).toContain('truncate');
+      expect(quoteEl?.getAttribute('title')).toBe(formatQuoteCopyText(dailyQuote));
+      expect(timeRow?.style.fontSize).toBe('min(20cqw, 26cqh)');
+
+      rerender(
+        <MinimalClock
+          now={now}
+          settings={makeSettings({
+            showGreeting: true,
+            greetingName: '',
             showQuote: true,
             customMotto: '保持专注',
           })}
         />,
       );
 
-      expect(getByTestId('clock-minimal').textContent).not.toContain('下午好');
-      expect(queryByText('保持专注')).toBeNull();
+      expect(queryByTestId('clock-minimal-greeting')?.textContent).toBe('下午好');
+      expect(queryByTestId('clock-minimal-quote')?.textContent).toBe('保持专注');
+      expect(queryByTestId('clock-minimal-quote')?.getAttribute('title')).toBe('保持专注');
     });
 
     it('applies --clock-font-family and --clock-font-weight while keeping tabular-nums', () => {
@@ -365,6 +401,36 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(getByTestId('clock-flip-seconds').querySelector('.flip-card-flaps')).not.toBeNull();
       expect(getByTestId('clock-flip-seconds').getAttribute('aria-label')).toBe('秒 59');
       expect(getByTestId('clock-flip-minutes').querySelector('.flip-card-flaps')).toBeNull();
+    });
+    it('applies --clock-font-family and --clock-font-weight on FlipClock root and digit row', () => {
+      const { getByTestId, rerender } = render(
+        <FlipClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ fontStyle: 'sans', fontWeight: 'thin' })}
+        />,
+      );
+
+      const root = getByTestId('clock-flip');
+      const digitRow = getByTestId('clock-flip-time');
+      expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+        resolveClockTypography({ fontStyle: 'sans', fontWeight: 'thin' }).fontFamily,
+      );
+      expect(root.style.getPropertyValue('--clock-font-weight')).toBe('250');
+      expect(digitRow.className).not.toContain('font-semibold');
+      expect(digitRow.style.fontFamily).toBe('var(--clock-font-family)');
+      expect(digitRow.style.fontWeight).toBe('var(--clock-font-weight)');
+      expect(digitRow.style.fontVariantNumeric).toBe('tabular-nums');
+
+      rerender(
+        <FlipClock
+          now={at(12, 34, 56)}
+          settings={makeSettings({ fontStyle: 'mono', fontWeight: 'bold' })}
+        />,
+      );
+      expect(root.style.getPropertyValue('--clock-font-family')).toBe(
+        resolveClockTypography({ fontStyle: 'mono', fontWeight: 'bold' }).fontFamily,
+      );
+      expect(root.style.getPropertyValue('--clock-font-weight')).toBe('600');
     });
   });
 });

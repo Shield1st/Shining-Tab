@@ -114,6 +114,32 @@ describe('clockText', () => {
       'min(16.5cqw, 70cqh)',
     );
     expect(wideClockTimeFontSize({ hour24: false, showSeconds: true })).toBe('min(14.5cqw, 70cqh)');
+
+    // Compact step-down when greeting or quote is active on 2×2 MinimalClock
+    expect(minimalClockTimeFontSize({ hour24: true, showSeconds: false, showGreeting: true })).toBe(
+      'min(30cqw, 32cqh)',
+    );
+    expect(minimalClockTimeFontSize({ hour24: false, showSeconds: true, showQuote: true })).toBe(
+      'min(21cqw, 32cqh)',
+    );
+    expect(
+      minimalClockTimeFontSize({
+        hour24: true,
+        showSeconds: false,
+        showGreeting: true,
+        showQuote: true,
+        showLunar: false,
+      }),
+    ).toBe('min(26cqw, 28cqh)');
+    expect(
+      minimalClockTimeFontSize({
+        hour24: false,
+        showSeconds: true,
+        showGreeting: true,
+        showQuote: true,
+        showLunar: true,
+      }),
+    ).toBe('min(20cqw, 26cqh)');
   });
 
   it('detects analog hand wrap boundaries at zero angles', () => {

@@ -2,10 +2,11 @@ import { X, Pin, LayoutTemplate, Edit2 } from 'lucide-react';
 import { useLayoutStore } from '../store/layoutStore';
 import { twMerge } from 'tailwind-merge';
 import clsx from 'clsx';
-import { forwardRef, useRef, useState } from 'react';
+import { forwardRef, memo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { AnchoredPopover } from './AnchoredPopover';
+import { FLOATING_GLASS_SURFACE_CLASS } from './ui/GlassModal';
 
 interface WidgetContainerProps {
   id: string;
@@ -16,27 +17,43 @@ interface WidgetContainerProps {
   style?: React.CSSProperties;
   pinned?: boolean;
   transparent?: boolean;
+  currentVariant?: string;
   onMouseDown?: React.MouseEventHandler;
   onMouseUp?: React.MouseEventHandler;
   onTouchEnd?: React.TouchEventHandler;
 }
 
-export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
-  ({ id, type, children, className, contentClassName, style, pinned, transparent = false, onMouseDown, onMouseUp, onTouchEnd, ...props }, ref) => {
-    const isEditMode = useLayoutStore((state) => state.isEditMode);
-    const setEditMode = useLayoutStore((state) => state.setEditMode);
-    const removeItem = useLayoutStore((state) => state.removeItem);
-    const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
-    const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId);
-    const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut);
-    const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut);
-    const togglePinned = useLayoutStore((state) => state.togglePinned);
-    const changeVariant = useLayoutStore((state) => state.changeVariant);
-    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const appearanceButtonRef = useRef<HTMLButtonElement>(null);
-    const currentVariant = useLayoutStore(
-      (state) => state.pages.flat().find((item) => item.i === id)?.data?.variant ?? 'default',
-    );
+export const WidgetContainer = memo(
+  forwardRef<HTMLDivElement, WidgetContainerProps>(
+    (
+      {
+        id,
+        type,
+        children,
+        className,
+        contentClassName,
+        style,
+        pinned,
+        transparent = false,
+        currentVariant = 'default',
+        onMouseDown,
+        onMouseUp,
+        onTouchEnd,
+        ...props
+      },
+      ref,
+    ) => {
+      const isEditMode = useLayoutStore((state) => state.isEditMode);
+      const setEditMode = useLayoutStore((state) => state.setEditMode);
+      const removeItem = useLayoutStore((state) => state.removeItem);
+      const setContextMenuTarget = useLayoutStore((state) => state.setContextMenuTarget);
+      const setEditingWidgetId = useLayoutStore((state) => state.setEditingWidgetId);
+      const setEditingFolderShortcut = useLayoutStore((state) => state.setEditingFolderShortcut);
+      const toggleAddShortcut = useLayoutStore((state) => state.toggleAddShortcut);
+      const togglePinned = useLayoutStore((state) => state.togglePinned);
+      const changeVariant = useLayoutStore((state) => state.changeVariant);
+      const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+      const appearanceButtonRef = useRef<HTMLButtonElement>(null);
     const [appearanceOpen, setAppearanceOpen] = useState(false);
     if (!isEditMode && appearanceOpen) {
       setAppearanceOpen(false);
@@ -162,7 +179,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                     offset={6}
                     testId="widget-appearance-menu"
                     onMouseDown={(e) => e.stopPropagation()}
-                    className="no-drag w-40 rounded-xl border border-black/5 bg-white/95 py-1 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/95"
+                    className={`no-drag w-40 rounded-[20px] p-1 ${FLOATING_GLASS_SURFACE_CLASS}`}
                   >
                     {variants.map((variant) => (
                       <button
@@ -174,7 +191,7 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
                           setAppearanceOpen(false);
                           changeVariant(id, variant.id, variant.w, variant.h);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-[var(--accent)] hover:text-white dark:text-zinc-200"
                       >
                         <span
                           className={
@@ -255,7 +272,8 @@ export const WidgetContainer = forwardRef<HTMLDivElement, WidgetContainerProps>(
         </div>
       </div>
     );
-  }
+    },
+  ),
 );
 
 WidgetContainer.displayName = 'WidgetContainer';

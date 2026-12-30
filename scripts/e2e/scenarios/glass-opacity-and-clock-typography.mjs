@@ -11,8 +11,11 @@ const HINT_KEY = 'shining_wallpaper_hint';
 const LEGACY_STATE = {
   pages: [
     [
-      { i: 'clock-min', x: 1, y: 0, w: 2, h: 2, type: 'clock', pinned: true, data: { variant: 'default' } },
-      { i: 'clock-wide', x: 4, y: 0, w: 4, h: 2, type: 'clock', pinned: true, data: { variant: 'wide' } },
+      { i: 'clock-min', x: 0, y: 0, w: 2, h: 2, type: 'clock', pinned: true, data: { variant: 'default' } },
+      { i: 'clock-wide', x: 2, y: 0, w: 4, h: 2, type: 'clock', pinned: true, data: { variant: 'wide' } },
+      { i: 'clock-flip', x: 6, y: 0, w: 4, h: 2, type: 'clock', pinned: true, data: { variant: 'flip' } },
+      { i: 'wc-compact', x: 10, y: 0, w: 2, h: 2, type: 'world-clock', pinned: true, data: { variant: 'default' } },
+      { i: 'wc-wide', x: 12, y: 0, w: 4, h: 2, type: 'world-clock', pinned: true, data: { variant: 'wide' } },
       { i: 'search', x: 4, y: 2, w: 8, h: 1, type: 'search', pinned: true, data: { variant: 'default' } },
     ],
   ],
@@ -47,6 +50,12 @@ const LEGACY_STATE = {
   },
   widgets: {
     clock: { hour24: true, showSeconds: false, showLunar: true },
+    worldClock: {
+      cities: [
+        { id: 'asia-tokyo', name: '东京', timeZone: 'Asia/Tokyo' },
+        { id: 'europe-london', name: '伦敦', timeZone: 'Europe/London' },
+      ],
+    },
     weather: { locationMode: 'city', city: null },
     search: { suggest: true },
   },
@@ -74,8 +83,9 @@ export default async function glassOpacityAndClockTypography(t) {
       };
     }, HINT_KEY);
 
-  const readComputedTypography = (testId) =>
-    t.page.getByTestId(testId).evaluate((el) => {
+  const readComputedTypography = (target) => {
+    const locator = typeof target === 'string' ? t.page.getByTestId(target) : target;
+    return locator.evaluate((el) => {
       const cs = window.getComputedStyle(el);
       return {
         fontFamily: cs.fontFamily,
@@ -83,6 +93,7 @@ export default async function glassOpacityAndClockTypography(t) {
         fontVariantNumeric: cs.fontVariantNumeric,
       };
     });
+  };
 
   const openSettingsTab = async (tab) => {
     await t.page.locator('[data-testid="settings-trigger"]').click();
@@ -122,6 +133,15 @@ export default async function glassOpacityAndClockTypography(t) {
 
   await t.page.getByTestId('clock-minimal-time').waitFor({ state: 'visible' });
   await t.page.getByTestId('clock-wide-time').waitFor({ state: 'visible' });
+  await t.page.getByTestId('clock-flip-time').waitFor({ state: 'visible' });
+  const wcCompactTime = t.page
+    .getByTestId('world-clock-compact')
+    .getByTestId('world-clock-time-asia-tokyo');
+  const wcWideTime = t.page
+    .getByTestId('world-clock-wide')
+    .getByTestId('world-clock-time-asia-tokyo');
+  await wcCompactTime.waitFor({ state: 'visible' });
+  await wcWideTime.waitFor({ state: 'visible' });
 
   let tokens = await readRootTokens();
   t.assert(
@@ -129,10 +149,18 @@ export default async function glassOpacityAndClockTypography(t) {
     `旧备份默认极光不透明度应为 rgba(255, 255, 255, 0.62)，实际 ${tokens.glassBg}`,
   );
   let minTypo = await readComputedTypography('clock-minimal-time');
+  let flipTypo = await readComputedTypography('clock-flip-time');
+  let wcCompactTypo = await readComputedTypography(wcCompactTime);
+  let wcWideTypo = await readComputedTypography(wcWideTime);
   t.assert(minTypo.fontWeight === '250', `默认极简时钟字重应为 250，实际 ${minTypo.fontWeight}`);
   t.assert(
     minTypo.fontVariantNumeric.includes('tabular-nums'),
     `默认极简时钟应保持 tabular-nums，实际 ${minTypo.fontVariantNumeric}`,
+  );
+  t.assert(flipTypo.fontWeight === '250', `默认翻页时钟字重应为 250，实际 ${flipTypo.fontWeight}`);
+  t.assert(
+    wcCompactTypo.fontWeight === '250' && wcWideTypo.fontWeight === '250',
+    `默认世界时钟字重应为 250，实际 compact=${wcCompactTypo.fontWeight}, wide=${wcWideTypo.fontWeight}`,
   );
 
   // 2. Tune glass opacity on Jade preset -> updates --glass-bg immediately, preserves basePreset & glassBgElevated
@@ -183,6 +211,9 @@ export default async function glassOpacityAndClockTypography(t) {
 
   minTypo = await readComputedTypography('clock-minimal-time');
   const wideTypo = await readComputedTypography('clock-wide-time');
+  flipTypo = await readComputedTypography('clock-flip-time');
+  wcCompactTypo = await readComputedTypography(wcCompactTime);
+  wcWideTypo = await readComputedTypography(wcWideTime);
   t.assert(
     /Georgia|serif/i.test(minTypo.fontFamily) && minTypo.fontWeight === '600',
     `极简时钟应更新为衬线+600，实际 ${JSON.stringify(minTypo)}`,
@@ -190,6 +221,18 @@ export default async function glassOpacityAndClockTypography(t) {
   t.assert(
     /Georgia|serif/i.test(wideTypo.fontFamily) && wideTypo.fontWeight === '600',
     `宽幅时钟应更新为衬线+600，实际 ${JSON.stringify(wideTypo)}`,
+  );
+  t.assert(
+    /Georgia|serif/i.test(flipTypo.fontFamily) && flipTypo.fontWeight === '600',
+    `翻页时钟应更新为衬线+600，实际 ${JSON.stringify(flipTypo)}`,
+  );
+  t.assert(
+    /Georgia|serif/i.test(wcCompactTypo.fontFamily) && wcCompactTypo.fontWeight === '600',
+    `紧凑世界时钟应更新为衬线+600，实际 ${JSON.stringify(wcCompactTypo)}`,
+  );
+  t.assert(
+    /Georgia|serif/i.test(wcWideTypo.fontFamily) && wcWideTypo.fontWeight === '600',
+    `宽幅世界时钟应更新为衬线+600，实际 ${JSON.stringify(wcWideTypo)}`,
   );
   await t.shot('03-canvas-opacity-and-clock');
 
@@ -294,9 +337,23 @@ export default async function glassOpacityAndClockTypography(t) {
   await closeSettingsDrawer();
 
   minTypo = await readComputedTypography('clock-minimal-time');
+  flipTypo = await readComputedTypography('clock-flip-time');
+  wcCompactTypo = await readComputedTypography(wcCompactTime);
+  wcWideTypo = await readComputedTypography(wcWideTime);
   t.assert(
     /mono|Consolas/i.test(minTypo.fontFamily) && minTypo.fontWeight === '400',
     `切换主题预设不应覆盖时钟字体与字重，实际 ${JSON.stringify(minTypo)}`,
+  );
+  t.assert(
+    /mono|Consolas/i.test(flipTypo.fontFamily) && flipTypo.fontWeight === '400',
+    `翻页时钟应更新为等宽+400，实际 ${JSON.stringify(flipTypo)}`,
+  );
+  t.assert(
+    /mono|Consolas/i.test(wcCompactTypo.fontFamily) &&
+      wcCompactTypo.fontWeight === '400' &&
+      /mono|Consolas/i.test(wcWideTypo.fontFamily) &&
+      wcWideTypo.fontWeight === '400',
+    `世界时钟应更新为等宽+400，实际 compact=${JSON.stringify(wcCompactTypo)}, wide=${JSON.stringify(wcWideTypo)}`,
   );
 
   t.assert(

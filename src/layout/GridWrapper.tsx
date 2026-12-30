@@ -19,6 +19,7 @@ import { ShortcutWidget } from '../widgets/ShortcutWidget'
 import { FolderWidget } from '../widgets/FolderWidget'
 import { WeatherWidget } from '../widgets/weather/WeatherWidget'
 import { CalendarWidget } from '../widgets/calendar/CalendarWidget'
+import { CountdownWidget } from '../widgets/countdown/CountdownWidget'
 import { TimeProgressWidget } from '../widgets/time-progress/TimeProgressWidget'
 import { TodoWidget } from '../widgets/todo/TodoWidget'
 import { NoteWidget } from '../widgets/notes/NoteWidget'
@@ -387,6 +388,8 @@ export function GridWrapper() {
         return <WeatherWidget id={item.i} />
       case 'calendar':
         return <CalendarWidget id={item.i} />
+      case 'countdown':
+        return <CountdownWidget id={item.i} />
       case 'time-progress':
         return <TimeProgressWidget id={item.i} />
       case 'todo':
@@ -462,6 +465,7 @@ export function GridWrapper() {
                   type={item.type}
                   pinned={item.pinned}
                   transparent={isTransparent}
+                  currentVariant={item.data?.variant ?? 'default'}
                   className={clsx(
                     isShortcutLike && '!overflow-visible',
                   )}

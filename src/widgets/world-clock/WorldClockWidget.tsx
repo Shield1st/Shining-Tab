@@ -2,6 +2,7 @@ import { Globe2 } from 'lucide-react';
 import { openSettingsTab } from '../../components/settings/navigation';
 import { useLayoutStore } from '../../store/layoutStore';
 import { formatRelativeOffset, formatTimeInZone } from '../clock/clockText';
+import { CLOCK_TIME_TYPOGRAPHY_STYLE, clockTypographyVars } from '../clock/clockTypography';
 import { useNow } from '../useNow';
 import { useWidgetVariant } from '../useWidgetVariant';
 
@@ -17,8 +18,11 @@ const WIDE_LIMIT = 4;
 export function WorldClockWidget({ id }: { id?: string }) {
   const cities = useLayoutStore((state) => state.widgets.worldClock.cities);
   const hour24 = useLayoutStore((state) => state.widgets.clock.hour24);
+  const fontStyle = useLayoutStore((state) => state.widgets.clock.fontStyle);
+  const fontWeight = useLayoutStore((state) => state.widgets.clock.fontWeight);
   const variant = useWidgetVariant(id);
   const now = useNow(MINUTE_MS);
+  const typographyVars = clockTypographyVars({ fontStyle, fontWeight });
 
   const isWide = variant === 'wide';
   const visibleCities = cities.slice(0, isWide ? WIDE_LIMIT : COMPACT_LIMIT);
@@ -29,6 +33,7 @@ export function WorldClockWidget({ id }: { id?: string }) {
         data-testid={isWide ? 'world-clock-wide' : 'world-clock-compact'}
         className="flex h-full w-full select-none flex-col items-center justify-center px-3 text-center"
         style={{
+          ...typographyVars,
           containerType: 'size',
           color: 'var(--fg)',
           textShadow: 'var(--text-halo)',
@@ -67,6 +72,7 @@ export function WorldClockWidget({ id }: { id?: string }) {
         data-testid="world-clock-wide"
         className="grid h-full w-full select-none grid-cols-2 content-center"
         style={{
+          ...typographyVars,
           containerType: 'size',
           color: 'var(--fg)',
           textShadow: 'var(--text-halo)',
@@ -104,8 +110,12 @@ export function WorldClockWidget({ id }: { id?: string }) {
                 </span>
               </div>
               <div
-                className="flex shrink-0 items-baseline whitespace-nowrap font-light leading-none"
-                style={{ fontSize: hour24 ? 'min(7.8cqw, 24cqh)' : 'min(5.6cqw, 18cqh)' }}
+                data-testid={`world-clock-time-${city.id}`}
+                className="flex shrink-0 items-baseline whitespace-nowrap leading-none"
+                style={{
+                  ...CLOCK_TIME_TYPOGRAPHY_STYLE,
+                  fontSize: hour24 ? 'min(7.8cqw, 24cqh)' : 'min(5.6cqw, 18cqh)',
+                }}
               >
                 <span>{time.main}</span>
                 {time.meridiem && (
@@ -133,6 +143,7 @@ export function WorldClockWidget({ id }: { id?: string }) {
       data-testid="world-clock-compact"
       className="flex h-full w-full select-none flex-col justify-center"
       style={{
+        ...typographyVars,
         containerType: 'size',
         color: 'var(--fg)',
         textShadow: 'var(--text-halo)',
@@ -169,8 +180,12 @@ export function WorldClockWidget({ id }: { id?: string }) {
               </span>
             </div>
             <div
-              className="flex shrink-0 items-baseline whitespace-nowrap font-light leading-none"
-              style={{ fontSize: hour24 ? 'min(18cqw, 21cqh)' : 'min(15cqw, 18cqh)' }}
+              data-testid={`world-clock-time-${city.id}`}
+              className="flex shrink-0 items-baseline whitespace-nowrap leading-none"
+              style={{
+                ...CLOCK_TIME_TYPOGRAPHY_STYLE,
+                fontSize: hour24 ? 'min(18cqw, 21cqh)' : 'min(15cqw, 18cqh)',
+              }}
             >
               <span>{time.main}</span>
               {time.meridiem && (

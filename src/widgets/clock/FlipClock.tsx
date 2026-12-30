@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatDate, formatTime, lunarText, weekdayShort } from './clockText';
+import { CLOCK_TIME_TYPOGRAPHY_STYLE, clockTypographyVars } from './clockTypography';
 import type { ClockSettings } from './types';
 
 interface FlipClockProps {
@@ -117,14 +118,17 @@ export function FlipClock({ now, settings }: FlipClockProps) {
       data-testid="clock-flip"
       className="flex h-full w-full select-none flex-col items-center justify-center"
       style={{
+        ...clockTypographyVars(settings),
         containerType: 'size',
         color: 'var(--fg)',
         fontVariantNumeric: 'tabular-nums',
       }}
     >
       <div
-        className="flex items-center justify-center whitespace-nowrap font-semibold"
+        data-testid="clock-flip-time"
+        className="flex items-center justify-center whitespace-nowrap"
         style={{
+          ...CLOCK_TIME_TYPOGRAPHY_STYLE,
           fontSize: cardFontSize,
           gap: '0.22em',
           lineHeight: 1,

@@ -7,6 +7,7 @@ import {
   Search,
   Cloud,
   Calendar,
+  CalendarClock,
   Hourglass,
   ListTodo,
   StickyNote,
@@ -85,11 +86,14 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     setContextMenuTarget,
     setEditingWidgetId,
     setEditingFolderShortcut,
+    setEditingCountdownTarget,
     openInNewTab,
     setPendingAddPosition,
     changeVariant,
     setOpenFolderId,
     setPendingFolderRenameId,
+    wallpaperSource,
+    wallpaperPaused,
   } = useLayoutStore(
     useShallow((state) => ({
       pages: state.pages,
@@ -105,16 +109,17 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
       setContextMenuTarget: state.setContextMenuTarget,
       setEditingWidgetId: state.setEditingWidgetId,
       setEditingFolderShortcut: state.setEditingFolderShortcut,
+      setEditingCountdownTarget: state.setEditingCountdownTarget,
       openInNewTab: state.general.openInNewTab,
       setPendingAddPosition: state.setPendingAddPosition,
       changeVariant: state.changeVariant,
       setOpenFolderId: state.setOpenFolderId,
       setPendingFolderRenameId: state.setPendingFolderRenameId,
+      wallpaperSource: state.wallpaper.source,
+      wallpaperPaused: state.wallpaper.paused,
     })),
   );
 
-  const wallpaperSource = useLayoutStore((state) => state.wallpaper.source);
-  const wallpaperPaused = useLayoutStore((state) => state.wallpaper.paused);
   const targetItem = useLayoutStore((state) => {
     const target = state.contextMenuTarget;
     if (target?.type !== 'layout-item') return null;
@@ -482,6 +487,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     } else if (targetItem?.type === 'shortcut') {
       setEditingWidgetId(targetItem.i);
       toggleAddShortcut();
+    } else if (targetItem?.type === 'countdown') {
+      setEditingCountdownTarget({ widgetId: targetItem.i });
     }
     setContextMenuTarget(null);
     onClose();
@@ -718,6 +725,16 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
           </>
         )}
 
+        {targetItem?.type === 'countdown' && (
+          <>
+            <button type="button" role="menuitem" onClick={handleEdit} className={`${itemClass} group`}>
+              <Edit2 size={16} className={iconClass} />
+              <span>编辑日程</span>
+            </button>
+            <div role="separator" className="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10" />
+          </>
+        )}
+
         {targetItem && variants && (
           <>
             <div
@@ -887,6 +904,15 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
             >
               <Calendar size={16} className={iconClass} />
               <span>日历</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleAddWidget('countdown')}
+              className={`${itemClass} group`}
+            >
+              <CalendarClock size={16} className={iconClass} />
+              <span>倒数日</span>
             </button>
             <button
               type="button"

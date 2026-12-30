@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { useLayoutStore, type ShortcutIconMode } from '../store/layoutStore'
 import { ShortcutGlyph } from '../components/ShortcutGlyph'
 import { sanitizeHttpUrl } from '../utils/safeUrl'
@@ -16,7 +17,7 @@ interface ShortcutWidgetProps {
   }
 }
 
-export function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
+export const ShortcutWidget = memo(function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
   const {
     title = '新快捷方式',
     url = '',
@@ -28,7 +29,7 @@ export function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
     iconEmoji,
   } = data || {}
   const isEditMode = useLayoutStore((state) => state.isEditMode)
-  const general = useLayoutStore((state) => state.general)
+  const openInNewTab = useLayoutStore((state) => state.general.openInNewTab)
   const recordShortcutLaunch = useLayoutStore((state) => state.recordShortcutLaunch)
   const safeUrl = sanitizeHttpUrl(url)
 
@@ -48,8 +49,8 @@ export function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
   return (
     <a
       href={safeUrl ?? undefined}
-      target={general.openInNewTab ? '_blank' : '_self'}
-      rel={general.openInNewTab ? 'noopener noreferrer' : undefined}
+      target={openInNewTab ? '_blank' : '_self'}
+      rel={openInNewTab ? 'noopener noreferrer' : undefined}
       onClick={handleClick}
       className={`group flex h-full w-full flex-col items-center justify-center transition-all ${isEditMode ? 'cursor-grab' : 'cursor-pointer'}`}
       draggable={false}
@@ -67,4 +68,4 @@ export function ShortcutWidget({ id, data }: ShortcutWidgetProps) {
       />
     </a>
   )
-}
+})

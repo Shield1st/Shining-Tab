@@ -350,30 +350,40 @@ export function WidgetsTab() {
             />
           }
         />
-        <SettingsRow
-          label="显示时段问候"
-          htmlFor="clock-show-greeting"
-          control={
-            <Switch
-              id="clock-show-greeting"
-              testId="clock-show-greeting-switch"
-              checked={clock.showGreeting}
-              onChange={(showGreeting) => setWidgetSettings({ clock: { showGreeting } })}
-            />
-          }
-        />
-        <SettingsRow
-          label="显示每日一言"
-          htmlFor="clock-show-quote"
-          control={
-            <Switch
-              id="clock-show-quote"
-              testId="clock-show-quote-switch"
-              checked={clock.showQuote}
-              onChange={(showQuote) => setWidgetSettings({ clock: { showQuote } })}
-            />
-          }
-        />
+        <SettingsBlock
+          testId="clock-show-greeting-block"
+          hint="显示在极简、大字横幅与纯净壁纸时钟"
+        >
+          <SettingsRow
+            label="显示时段问候"
+            htmlFor="clock-show-greeting"
+            control={
+              <Switch
+                id="clock-show-greeting"
+                testId="clock-show-greeting-switch"
+                checked={clock.showGreeting}
+                onChange={(showGreeting) => setWidgetSettings({ clock: { showGreeting } })}
+              />
+            }
+          />
+        </SettingsBlock>
+        <SettingsBlock
+          testId="clock-show-quote-block"
+          hint="显示在极简、大字横幅与纯净壁纸时钟"
+        >
+          <SettingsRow
+            label="显示每日一言"
+            htmlFor="clock-show-quote"
+            control={
+              <Switch
+                id="clock-show-quote"
+                testId="clock-show-quote-switch"
+                checked={clock.showQuote}
+                onChange={(showQuote) => setWidgetSettings({ clock: { showQuote } })}
+              />
+            }
+          />
+        </SettingsBlock>
         <SettingsBlock label="时钟字体">
           <SegmentedControl
             value={clock.fontStyle}
@@ -396,7 +406,7 @@ export function WidgetsTab() {
           <SettingsBlock
             label="问候称呼（可选）"
             htmlFor="clock-greeting-name"
-            hint="留空时仅显示时段问候，显示在纯净壁纸与大字横幅时钟"
+            hint="留空时仅显示时段问候，显示在极简、大字横幅与纯净壁纸时钟"
           >
             <input
               id="clock-greeting-name"

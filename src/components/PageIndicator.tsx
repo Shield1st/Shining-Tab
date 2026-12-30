@@ -11,6 +11,7 @@ export function PageIndicator() {
         setCurrentPage,
         addPage,
         isEditMode,
+        isZenMode,
         toggleDeletePageDialog,
         hasNonPinnedItems
     } = useLayoutStore(
@@ -20,6 +21,7 @@ export function PageIndicator() {
             setCurrentPage: state.setCurrentPage,
             addPage: state.addPage,
             isEditMode: state.isEditMode,
+            isZenMode: state.isZenMode,
             toggleDeletePageDialog: state.toggleDeletePageDialog,
             hasNonPinnedItems: state.hasNonPinnedItems,
         })),
@@ -37,8 +39,8 @@ export function PageIndicator() {
         }
     };
 
-    // Don't show anything if only 1 page and not in edit mode
-    if (totalPages === 1 && !isEditMode) {
+    // Don't show anything in Zen mode, or if only 1 page and not in edit mode
+    if (isZenMode || (totalPages === 1 && !isEditMode)) {
         return null;
     }
 

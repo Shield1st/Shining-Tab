@@ -9,6 +9,7 @@ const MAX_PAGES = 5;
 export type SwitchPageCommandId = `switch-page:${number}`;
 
 export type WorkspaceCommandId =
+  | 'toggle-zen-mode'
   | 'toggle-edit-mode'
   | 'open-settings-wallpaper'
   | 'open-settings-appearance'
@@ -87,6 +88,7 @@ export interface LocalSearchResults {
 
 export interface WorkspaceCommandOptions {
   isEditMode: boolean;
+  isZenMode?: boolean;
   wallpaperSource: WallpaperSourceId;
   pageCount?: number;
   currentPage?: number;
@@ -237,6 +239,7 @@ function getPomodoroPhaseName(phase: PomodoroPhase): string {
 export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandSearchItem[] {
   const {
     isEditMode,
+    isZenMode = false,
     wallpaperSource,
     pageCount = 1,
     currentPage = 0,
@@ -308,6 +311,24 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       title: '跳过当前番茄阶段',
       subtitle: '切换到下一专注或休息阶段',
       keywords: ['跳过', '下一阶段', '番茄', '番茄钟', '休息', 'skip', 'next', 'pomodoro'],
+    },
+    {
+      kind: 'command',
+      id: 'command:toggle-zen-mode',
+      commandId: 'toggle-zen-mode',
+      title: isZenMode ? '退出专注模式' : '进入专注模式',
+      subtitle: '隐藏组件，仅保留壁纸与极简时钟',
+      keywords: [
+        '专注',
+        '专注模式',
+        '切换专注模式',
+        '极简',
+        '禅',
+        '壁纸',
+        'zen',
+        'focus',
+        'minimal',
+      ],
     },
     {
       kind: 'command',
@@ -555,6 +576,7 @@ export function searchLocalItems(query: string, options: LocalSearchOptions): Lo
   const { shortcuts, folders } = indexLayoutItems(options.pages);
   const commands = getWorkspaceCommands({
     isEditMode: options.isEditMode,
+    isZenMode: options.isZenMode,
     wallpaperSource: options.wallpaperSource,
     pageCount: options.pages.length,
     currentPage: options.currentPage,

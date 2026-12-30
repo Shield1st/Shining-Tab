@@ -24,6 +24,8 @@ import {
   LayoutGrid,
   Lock,
   LockOpen,
+  Maximize2,
+  Minimize2,
   Palette,
   Pause,
   Play,
@@ -129,11 +131,13 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function CommandGlyph({
   commandId,
+  isZenMode,
   pomodoroStatus,
   wallpaperPaused,
   wallpaperFavorite,
 }: {
   commandId: WorkspaceCommandId;
+  isZenMode: boolean;
   pomodoroStatus: PomodoroStatus;
   wallpaperPaused: boolean;
   wallpaperFavorite: boolean;
@@ -157,6 +161,8 @@ function CommandGlyph({
       return <SkipForward size={16} />;
     case 'add-page':
       return <FilePlus2 size={16} />;
+    case 'toggle-zen-mode':
+      return isZenMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />;
     case 'toggle-edit-mode':
       return <Edit2 size={16} />;
     case 'add-shortcut':
@@ -189,6 +195,7 @@ export function CommandPalette() {
     pages,
     currentPage,
     isEditMode,
+    isZenMode,
     wallpaperSource,
     wallpaperPaused,
     pomodoroStatus,
@@ -199,6 +206,7 @@ export function CommandPalette() {
     addPage,
     setOpenFolderId,
     toggleEditMode,
+    toggleZenMode,
     toggleAddShortcut,
     setEditingWidgetId,
     setEditingFolderShortcut,
@@ -215,6 +223,7 @@ export function CommandPalette() {
       pages: state.pages,
       currentPage: state.currentPage,
       isEditMode: state.isEditMode,
+      isZenMode: state.isZenMode,
       wallpaperSource: state.wallpaper.source,
       wallpaperPaused: state.wallpaper.paused,
       pomodoroStatus: state.productivity.pomodoro.status,
@@ -225,6 +234,7 @@ export function CommandPalette() {
       addPage: state.addPage,
       setOpenFolderId: state.setOpenFolderId,
       toggleEditMode: state.toggleEditMode,
+      toggleZenMode: state.toggleZenMode,
       toggleAddShortcut: state.toggleAddShortcut,
       setEditingWidgetId: state.setEditingWidgetId,
       setEditingFolderShortcut: state.setEditingFolderShortcut,
@@ -302,6 +312,7 @@ export function CommandPalette() {
         pages,
         currentPage,
         isEditMode,
+        isZenMode,
         wallpaperSource,
         pomodoroStatus,
         pomodoroPhase,
@@ -314,6 +325,7 @@ export function CommandPalette() {
       pages,
       currentPage,
       isEditMode,
+      isZenMode,
       wallpaperSource,
       pomodoroStatus,
       pomodoroPhase,
@@ -516,6 +528,9 @@ export function CommandPalette() {
               skipPomodoroPhase();
               toast('已跳过当前番茄阶段');
               return;
+            case 'toggle-zen-mode':
+              toggleZenMode();
+              return;
             case 'toggle-edit-mode':
               toggleEditMode();
               return;
@@ -557,6 +572,7 @@ export function CommandPalette() {
       addPage,
       setOpenFolderId,
       toggleEditMode,
+      toggleZenMode,
       toggleAddShortcut,
       setEditingWidgetId,
       setEditingFolderShortcut,
@@ -805,6 +821,7 @@ export function CommandPalette() {
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05] text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
                               <CommandGlyph
                                 commandId={item.commandId}
+                                isZenMode={isZenMode}
                                 pomodoroStatus={pomodoroStatus}
                                 wallpaperPaused={wallpaperPaused}
                                 wallpaperFavorite={wallpaperFavorite}

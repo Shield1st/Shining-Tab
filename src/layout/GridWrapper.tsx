@@ -269,7 +269,7 @@ export function GridWrapper() {
     let isScrolling = false
 
     const handleWheel = (event: WheelEvent) => {
-      if (isEditMode) return
+      if (isEditMode || useLayoutStore.getState().isZenMode) return
       if (isScrolling) return
       if (hasBlockingOverlay()) return
       if (isEventInsideScrollableAncestor(event.target)) return

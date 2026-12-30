@@ -35,7 +35,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
 
       const state = useLayoutStore.getState();
 
-      // 1. Escape: dismiss top-most overlay, or exit edit mode if no overlay is open.
+      // 1. Escape: dismiss top-most overlay, exit edit mode, or exit Zen mode.
       if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (event.defaultPrevented || isEscapeEventHandled(event)) return;
 
@@ -47,6 +47,10 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
           event.preventDefault();
           markEscapeEventHandled(event);
           state.setEditMode(false);
+        } else if (state.isZenMode) {
+          event.preventDefault();
+          markEscapeEventHandled(event);
+          state.setZenMode(false);
         }
         return;
       }
@@ -107,11 +111,33 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         return;
       }
 
-      // 5. Alt+1..5: jump directly to page 0..4 when edit mode is off and no overlay is open.
+      // 4b. Alt+Z: toggle Zen focus mode when focus is outside editable elements and no overlay is active.
+      const isAltZ =
+        event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        (event.key.toLowerCase() === 'z' || event.code === 'KeyZ');
+
+      if (isAltZ) {
+        if (!hasBlockingOverlay() && !isEditableTarget(event.target)) {
+          event.preventDefault();
+          onCloseAddMenuRef.current?.();
+          state.toggleZenMode();
+        }
+        return;
+      }
+
+      // 5. Alt+1..5: jump directly to page 0..4 when edit/Zen mode is off and no overlay is open.
       if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         const digit = getAltPageDigit(event);
         if (digit !== null) {
-          if (state.isEditMode || hasBlockingOverlay() || isEditableTarget(event.target)) {
+          if (
+            state.isEditMode ||
+            state.isZenMode ||
+            hasBlockingOverlay() ||
+            isEditableTarget(event.target)
+          ) {
             return;
           }
           const targetPage = digit - 1;
@@ -123,7 +149,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         }
       }
 
-      // 6. ArrowLeft / ArrowRight: step pages when multi-page, edit mode off, no overlay, non-editable.
+      // 6. ArrowLeft / ArrowRight: step pages when multi-page, edit/Zen mode off, no overlay, non-editable.
       if (
         (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
         !event.metaKey &&
@@ -134,6 +160,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         if (
           state.pages.length <= 1 ||
           state.isEditMode ||
+          state.isZenMode ||
           hasBlockingOverlay() ||
           isEditableTarget(event.target)
         ) {
@@ -150,9 +177,14 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions = {}): voi
         return;
       }
 
-      // 7. `/`: focus search input when edit mode is off, no overlay is open, non-editable.
+      // 7. `/`: focus search input when edit/Zen mode is off, no overlay is open, non-editable.
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (state.isEditMode || hasBlockingOverlay() || isEditableTarget(event.target)) {
+        if (
+          state.isEditMode ||
+          state.isZenMode ||
+          hasBlockingOverlay() ||
+          isEditableTarget(event.target)
+        ) {
           return;
         }
 

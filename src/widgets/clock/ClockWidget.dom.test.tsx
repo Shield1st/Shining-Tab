@@ -283,13 +283,22 @@ describe('ClockWidget typography, container sizing, and wrap guards', () => {
       expect(getByTestId('clock-flip-meta').textContent).toContain('·');
     });
 
-    it('respects 12-hour meridiem, showSeconds, and showLunar=false', () => {
+    it('respects 12-hour meridiem outside the hour card, showSeconds, and showLunar=false', () => {
       const { getByTestId } = render(
         <FlipClock now={at(15, 5, 9)} settings={makeSettings({ hour24: false, showSeconds: true, showLunar: false })} />,
       );
 
-      expect(getByTestId('clock-flip-hours').getAttribute('aria-label')).toBe('小时 03');
-      expect(getByTestId('clock-flip-meridiem').textContent).toBe('下午');
+      const root = getByTestId('clock-flip');
+      const hoursCard = getByTestId('clock-flip-hours');
+      const meridiem = getByTestId('clock-flip-meridiem');
+      const mainRow = root.firstElementChild as HTMLElement;
+
+      expect(hoursCard.getAttribute('aria-label')).toBe('小时 03');
+      expect(meridiem.textContent).toBe('下午');
+      expect(hoursCard.contains(meridiem)).toBe(false);
+      expect(mainRow.contains(meridiem)).toBe(true);
+      expect(meridiem.style.fontSize).toBe('clamp(11px, 4.2cqw, 14px)');
+      expect(mainRow.style.fontSize).toBe('min(11.4cqw, 40cqh)');
       expect(getByTestId('clock-flip-seconds').getAttribute('aria-label')).toBe('秒 09');
       expect(getByTestId('clock-flip-meta').textContent).toBe('11月16日 周一');
     });

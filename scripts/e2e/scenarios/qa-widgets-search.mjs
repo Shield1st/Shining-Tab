@@ -37,7 +37,7 @@ const makeState = (overrides = {}) => ({
 const readStored = (t) => t.evalExt(async (key) => JSON.parse((await chrome.storage.local.get(key))[key]).state, LAYOUT_KEY);
 
 const openSettings = async (t, tab = 'widgets') => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId(`settings-tab-${tab}`).click();
 };

@@ -512,11 +512,13 @@ export function ProductivityDrawer() {
   const isCommandPaletteOpen = useLayoutStore((state) => state.isCommandPaletteOpen);
   const isAddShortcutOpen = useLayoutStore((state) => state.isAddShortcutOpen);
   const isDeletePageDialogOpen = useLayoutStore((state) => state.isDeletePageDialogOpen);
+  const isShortcutHelpOpen = useLayoutStore((state) => state.isShortcutHelpOpen);
   const [tab, setTab] = useState<ProductivityTab>(readTab);
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useDialogFocusTrap(drawerRef, isProductivityOpen, {
-    paused: isCommandPaletteOpen || isAddShortcutOpen || isDeletePageDialogOpen,
+    paused:
+      isCommandPaletteOpen || isAddShortcutOpen || isDeletePageDialogOpen || isShortcutHelpOpen,
   });
 
   useEffect(() => {
@@ -559,6 +561,7 @@ export function ProductivityDrawer() {
         aria-labelledby="productivity-drawer-title"
         tabIndex={-1}
         data-testid="productivity-drawer"
+        data-overlay-surface
         className="flex h-full w-[440px] flex-col border-l border-[var(--glass-border)] bg-[var(--glass-bg-elevated)] p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.25)] backdrop-blur-[length:var(--glass-blur)] focus:outline-none"
       >
         <div className="mb-5 flex items-center justify-between">

@@ -42,7 +42,7 @@ const makeBaseState = (pages) => ({
 });
 
 const openDataTab = async (t) => {
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-data').click();
   await t.page.getByTestId('settings-panel-data').waitFor({ state: 'visible' });
@@ -127,7 +127,7 @@ export default async function bookmarksHtmlImport(t) {
   await t.reload();
 
   // Seed one local wallpaper so we verify bookmark import & rollback preserve local wallpapers.
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('wallpaper-source-local').click();
   await t.page.getByTestId('local-file-input').setInputFiles(LOCAL_WALLPAPER_FILE);
@@ -265,7 +265,7 @@ export default async function bookmarksHtmlImport(t) {
   const rollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-rollback-button').click();
   await rollbackLoad;
-  await t.page.waitForSelector('button[title="设置"]');
+  await t.page.waitForSelector('[data-testid="settings-trigger"]');
   await t.page.waitForTimeout(500);
 
   const afterRollbackState = await readStoredState(t);
@@ -339,7 +339,7 @@ export default async function bookmarksHtmlImport(t) {
   const flatRollbackLoad = t.page.waitForEvent('load', { timeout: 30_000 });
   await t.page.getByTestId('backup-rollback-button').click();
   await flatRollbackLoad;
-  await t.page.waitForSelector('button[title="设置"]', { state: 'visible' });
+  await t.page.waitForSelector('[data-testid="settings-trigger"]', { state: 'visible' });
 
   const afterFlatRollbackState = await readStoredState(t);
   const flatRolledBackIds = afterFlatRollbackState.pages[0].map((item) => item.i).sort();

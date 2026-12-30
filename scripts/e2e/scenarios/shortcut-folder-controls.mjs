@@ -130,7 +130,7 @@ export default async function shortcutFolderControls(t) {
 
   // Click desktop shortcut Edit button -> opens AddShortcutModal populated with that shortcut
   await editBtn.click();
-  const dialog = t.page.locator('[role="dialog"]:not([data-folder-panel])');
+  const dialog = t.page.getByRole('dialog', { name: /快捷方式/ });
   await dialog.waitFor({ state: 'visible' });
   t.assert(
     (await dialog.getByRole('heading').innerText()).includes('编辑快捷方式'),
@@ -268,7 +268,7 @@ export default async function shortcutFolderControls(t) {
 
   // Destination should be pre-selected to folder:<createdFolder.i>
   await t.page.waitForFunction(
-    (expected) => document.querySelector('[role="dialog"] select')?.value === expected,
+    (expected) => document.querySelector('[role="dialog"]:not([data-folder-panel]) select')?.value === expected,
     `folder:${createdFolder.i}`,
   );
 

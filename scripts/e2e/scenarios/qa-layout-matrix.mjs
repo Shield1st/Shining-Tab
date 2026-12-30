@@ -132,7 +132,7 @@ export default async function qaLayoutMatrix(t) {
   t.log('1280 METRICS', JSON.stringify({ layout: compact.layout, scrollWidth: compact.scrollWidth }));
   assertMatrix(t, '1280x720 md', compact, 1121, 88);
   // 设置抽屉在 1280 下也应完整可见
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const drawer = await t.page.getByTestId('settings-drawer').boundingBox();
   t.log('1280 DRAWER', JSON.stringify(drawer));

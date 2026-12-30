@@ -2,7 +2,7 @@
 export default async function qaRealAddShortcut(t) {
   await t.clearAll();
   await t.reload();
-  await t.page.waitForSelector('button[title="设置"]');
+  await t.page.waitForSelector('[data-testid="settings-trigger"]');
   await t.page.locator('button[title="编辑布局"]').click();
   await t.page.waitForTimeout(300);
   await t.page.mouse.click(300, 700, { button: 'right' });

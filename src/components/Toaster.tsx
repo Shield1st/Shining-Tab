@@ -1,17 +1,38 @@
 import clsx from 'clsx';
+import { useShallow } from 'zustand/react/shallow';
+import { useLayoutStore } from '../store/layoutStore';
 import { useToastStore } from '../store/toastStore';
 import { Z_INDEX } from '../utils/overlayGuard';
+import { hasCustomPageMeta } from '../utils/workspacePages';
 
 export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
   const remove = useToastStore((state) => state.remove);
+  const { totalPages, firstPageMeta, isEditMode, isZenMode, pageSwitcherPosition } = useLayoutStore(
+    useShallow((state) => ({
+      totalPages: state.pages.length,
+      firstPageMeta: state.pageMeta[0],
+      isEditMode: state.isEditMode,
+      isZenMode: state.isZenMode,
+      pageSwitcherPosition: state.appearance.pageSwitcherPosition,
+    })),
+  );
+
   if (toasts.length === 0) return null;
+
+  const isBottomPageIndicatorVisible =
+    !isZenMode &&
+    pageSwitcherPosition !== 'top' &&
+    (totalPages > 1 || hasCustomPageMeta(firstPageMeta) || isEditMode);
 
   return (
     <div
       data-testid="toaster"
       style={{ zIndex: Z_INDEX.toast }}
-      className="pointer-events-none fixed bottom-32 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"
+      className={clsx(
+        'pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2',
+        isBottomPageIndicatorVisible ? 'bottom-28' : 'bottom-6',
+      )}
     >
       {toasts.map((item) => (
         <div

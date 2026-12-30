@@ -33,7 +33,7 @@ export default async function settings(t) {
   await t.reload();
   await t.page.getByTestId('wallpaper-controls').waitFor({ state: 'visible' });
 
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   const tabs = await t.page.getByRole('tab').allTextContents();
   t.assert(JSON.stringify(tabs) === JSON.stringify(['壁纸', '外观', '组件', '搜索', '数据']), `分栏文案异常: ${tabs}`);
@@ -81,7 +81,7 @@ export default async function settings(t) {
 
   const before = await t.page.getByTestId('wallpaper-controls').textContent();
   t.log('controls before clear:', before);
-  await t.page.locator('button[title="设置"]').click();
+  await t.page.locator('[data-testid="settings-trigger"]').click();
   await t.page.getByTestId('settings-drawer').waitFor({ state: 'visible' });
   await t.page.getByTestId('settings-tab-wallpaper').click();
   const beforeText = await t.page.getByTestId('cache-stats').textContent();

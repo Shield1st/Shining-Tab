@@ -316,7 +316,7 @@ export default async function multipageAndMenus(t) {
   await addMenu.getByRole('button', { name: '网页快捷方式' }).click();
   await widgetLibraryHeading.waitFor({ state: 'hidden' });
 
-  const shortcutModal = t.page.locator('[role="dialog"]:not([data-folder-panel])');
+  const shortcutModal = t.page.getByRole('dialog', { name: /快捷方式/ });
   await shortcutModal.waitFor({ state: 'visible' });
   t.assert(
     await shortcutModal.getByText('添加网页快捷方式', { exact: true }).isVisible(),

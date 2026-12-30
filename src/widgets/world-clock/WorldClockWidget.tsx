@@ -83,7 +83,7 @@ export function WorldClockWidget({ id }: { id?: string }) {
             <div
               key={city.id}
               data-testid={`world-clock-item-${city.id}`}
-              className="flex min-w-0 items-center justify-between gap-2"
+              className="flex min-w-0 items-center justify-between gap-1.5"
             >
               <div className="flex min-w-0 flex-col">
                 <span
@@ -105,7 +105,7 @@ export function WorldClockWidget({ id }: { id?: string }) {
               </div>
               <div
                 className="flex shrink-0 items-baseline whitespace-nowrap font-light leading-none"
-                style={{ fontSize: 'min(7.8cqw, 24cqh)' }}
+                style={{ fontSize: hour24 ? 'min(7.8cqw, 24cqh)' : 'min(5.6cqw, 18cqh)' }}
               >
                 <span>{time.main}</span>
                 {time.meridiem && (

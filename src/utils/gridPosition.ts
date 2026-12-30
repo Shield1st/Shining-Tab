@@ -13,11 +13,76 @@ export interface GridCellRect {
   height: number;
 }
 
+export interface LayoutRect {
+  left: number;
+  top: number;
+}
+
+export interface ClientRectBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export type FolderExtractPreviewState =
+  | {
+      mode: 'valid';
+      rect: GridCellRect;
+      position: GridCoordinates;
+    }
+  | {
+      mode: 'invalid';
+      left: number;
+      top: number;
+    }
+  | null;
+
 const LAYOUT_SELECTOR = '.layout';
 
-function getLayoutRect(): DOMRect | null {
+export function getLayoutRect(): DOMRect | null {
   const layoutElement = document.querySelector(LAYOUT_SELECTOR);
   return layoutElement ? layoutElement.getBoundingClientRect() : null;
+}
+
+export function isPointInsideAnyRect(
+  clientX: number,
+  clientY: number,
+  rects: readonly ClientRectBounds[],
+): boolean {
+  return rects.some(
+    (rect) =>
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom,
+  );
+}
+
+export function areFolderExtractPreviewsEqual(
+  previous: FolderExtractPreviewState,
+  next: FolderExtractPreviewState,
+): boolean {
+  if (previous === next) {
+    return true;
+  }
+  if (!previous || !next || previous.mode !== next.mode) {
+    return false;
+  }
+  if (previous.mode === 'invalid' && next.mode === 'invalid') {
+    return previous.left === next.left && previous.top === next.top;
+  }
+  if (previous.mode === 'valid' && next.mode === 'valid') {
+    return (
+      previous.position.x === next.position.x &&
+      previous.position.y === next.position.y &&
+      previous.rect.left === next.rect.left &&
+      previous.rect.top === next.rect.top &&
+      previous.rect.width === next.rect.width &&
+      previous.rect.height === next.rect.height
+    );
+  }
+  return false;
 }
 
 /** Converts a client point into a grid cell using the same metrics as the rendered grid. */
@@ -25,8 +90,9 @@ export function getGridPositionFromClientPoint(
   clientX: number,
   clientY: number,
   metrics: GridMetrics,
+  layoutRect?: LayoutRect | null,
 ): GridCoordinates {
-  const rect = getLayoutRect();
+  const rect = layoutRect === undefined ? getLayoutRect() : layoutRect;
   if (!rect) {
     return { x: 0, y: 0 };
   }
@@ -42,8 +108,9 @@ export function getGridPositionFromClientPoint(
 export function getGridCellRectFromCoordinates(
   coordinates: GridCoordinates,
   metrics: GridMetrics,
+  layoutRect?: LayoutRect | null,
 ): GridCellRect | null {
-  const rect = getLayoutRect();
+  const rect = layoutRect === undefined ? getLayoutRect() : layoutRect;
   if (!rect) {
     return null;
   }

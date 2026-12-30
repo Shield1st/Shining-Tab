@@ -37,6 +37,7 @@ import {
 import { useGridMetrics } from '../layout/gridMetrics';
 import { WIDGET_VARIANTS } from './widgetVariants';
 import { useOverlayEscape } from '../utils/overlayGuard';
+import { openExternalUrl } from '../utils/safeUrl';
 
 type SubmenuId = 'appearance' | 'add-widget' | 'move';
 
@@ -424,11 +425,11 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
 
   const handleOpen = () => {
     if (folderShortcutTarget?.url) {
-      window.open(folderShortcutTarget.url, openInNewTab ? '_blank' : '_self');
+      openExternalUrl(folderShortcutTarget.url, openInNewTab);
     }
 
     if (targetItem?.type === 'shortcut' && targetItem.data?.url) {
-      window.open(targetItem.data.url, openInNewTab ? '_blank' : '_self');
+      openExternalUrl(targetItem.data.url, openInNewTab);
     }
 
     if (targetItem?.type === 'folder') {

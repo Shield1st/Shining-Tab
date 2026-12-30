@@ -13,6 +13,7 @@ import {
 import { EngineMenu } from './EngineMenu';
 import { SearchEngineIcon } from './engineIcons';
 import { useSuggestions } from './useSuggestions';
+import { openExternalUrl } from '../../utils/safeUrl';
 
 /** DESIGN §10.5: engine pill, URL direct-open, suggestions and keyboard navigation. */
 export function SearchWidget() {
@@ -66,7 +67,7 @@ export function SearchWidget() {
   }, []);
 
   const open = (url: string) => {
-    window.open(url, general.openInNewTab ? '_blank' : '_self');
+    openExternalUrl(url, general.openInNewTab);
   };
 
   const submit = (raw: string) => {

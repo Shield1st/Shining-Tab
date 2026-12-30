@@ -552,4 +552,14 @@ describe('migrateLayoutState', () => {
     expect(capped[0][0].data?.variant).toBe('list');
     expect(capped[0][0].data?.countdownEvents).toHaveLength(12);
   });
+
+  it('normalizes an empty persisted pages array to a single empty page', () => {
+    const migratedV5 = migrateLayoutState({ pages: [], currentPage: 2 }, 5);
+    expect(migratedV5.pages).toEqual([[]]);
+    expect(migratedV5.currentPage).toBe(0);
+
+    const migratedV4 = migrateLayoutState({ pages: [], currentPage: 1 }, 4);
+    expect(migratedV4.pages).toEqual([[]]);
+    expect(migratedV4.currentPage).toBe(0);
+  });
 });

@@ -176,6 +176,11 @@ export interface TodoItem {
   createdAt: number;
 }
 
+export interface PomodoroHistoryEntry {
+  count: number;
+  minutes: number;
+}
+
 export interface PomodoroState {
   phase: PomodoroPhase;
   status: PomodoroStatus;
@@ -185,6 +190,7 @@ export interface PomodoroState {
   completedToday: number;
   completedDate: string;
   cycleCount: number;
+  history: Record<string, PomodoroHistoryEntry>;
 }
 
 export interface HabitItem {
@@ -229,6 +235,7 @@ export const DEFAULT_PRODUCTIVITY_STATE: ProductivityState = {
     completedToday: 0,
     completedDate: '',
     cycleCount: 0,
+    history: {},
   },
 };
 
@@ -245,6 +252,21 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   showLunar: true,
   showHolidays: true,
 };
+
+export type CountdownEventMode = 'countdown' | 'anniversary';
+
+export interface CountdownEvent {
+  id: string;
+  title: string;
+  targetDate: string;
+  mode: CountdownEventMode;
+  repeatYearly: boolean;
+  emoji: string;
+  accentColor: AccentColorId;
+  createdAt: string;
+}
+
+export const MAX_COUNTDOWN_EVENTS = 12;
 
 export interface WorldClockCity {
   id: string;
@@ -326,6 +348,7 @@ export const DEFAULT_ITEM_SIZES: Record<string, { w: number; h: number }> = {
   weather: { w: 2, h: 2 },
   search: { w: 8, h: 1 },
   calendar: { w: 2, h: 2 },
+  countdown: { w: 2, h: 2 },
   'time-progress': { w: 2, h: 2 },
   todo: { w: 2, h: 2 },
   note: { w: 2, h: 2 },
@@ -415,6 +438,7 @@ const VALID_ITEM_TYPES = new Set([
   'weather',
   'search',
   'calendar',
+  'countdown',
   'time-progress',
   'todo',
   'note',
@@ -463,6 +487,14 @@ const sanitizeFolderItem = (raw: unknown): Rec | null => {
 };
 
 const sanitizeItemData = (type: string, rawData: unknown): Rec | undefined => {
+  if (type === 'countdown') {
+    const record = isRecord(rawData) ? rawData : {};
+    return {
+      variant: pick(record.variant, COUNTDOWN_VARIANTS, 'default'),
+      countdownEvents: sanitizeCountdownEvents(record.countdownEvents),
+    };
+  }
+
   if (!isRecord(rawData)) return undefined;
 
   if (type === 'shortcut') {
@@ -889,6 +921,59 @@ export const migrateWidgets = (raw: unknown): WidgetSettings => {
 const POMODORO_AMBIENT_SOUNDS: readonly PomodoroAmbientSound[] = ['off', 'white', 'rain', 'warm'];
 const POMODORO_PHASES: readonly PomodoroPhase[] = ['focus', 'shortBreak', 'longBreak'];
 const POMODORO_STATUSES: readonly PomodoroStatus[] = ['idle', 'running', 'paused'];
+export const MAX_POMODORO_HISTORY_DAYS = 7;
+
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const isValidDateKey = (key: string): boolean => {
+  const match = DATE_KEY_RE.exec(key);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
+export const sanitizePomodoroHistory = (
+  raw: unknown,
+): Record<string, PomodoroHistoryEntry> => {
+  if (!isRecord(raw)) return {};
+  const entries: [string, PomodoroHistoryEntry][] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isValidDateKey(key) || !isRecord(value)) continue;
+    const { count, minutes } = value;
+    if (
+      typeof count !== 'number' ||
+      !Number.isFinite(count) ||
+      count < 0 ||
+      typeof minutes !== 'number' ||
+      !Number.isFinite(minutes) ||
+      minutes < 0
+    ) {
+      continue;
+    }
+    entries.push([
+      key,
+      {
+        count: Math.floor(count),
+        minutes: Math.floor(minutes),
+      },
+    ]);
+  }
+  entries.sort((a, b) => b[0].localeCompare(a[0]));
+  const bounded = entries.slice(0, MAX_POMODORO_HISTORY_DAYS).reverse();
+  const result: Record<string, PomodoroHistoryEntry> = {};
+  for (const [key, entry] of bounded) {
+    result[key] = entry;
+  }
+  return result;
+};
 
 const phaseMinutes = (phase: PomodoroPhase, settings: PomodoroSettings): number => {
   switch (phase) {
@@ -992,8 +1077,84 @@ export const migrateProductivity = (
       completedDate:
         typeof rawPomodoro.completedDate === 'string' ? rawPomodoro.completedDate : '',
       cycleCount: clampNumber(rawPomodoro.cycleCount, 0, 3, 0),
+      history: sanitizePomodoroHistory(rawPomodoro.history),
     },
   };
+};
+
+const COUNTDOWN_MODES: readonly CountdownEventMode[] = ['countdown', 'anniversary'];
+const COUNTDOWN_VARIANTS = ['default', 'list'] as const;
+
+const isValidCalendarDateString = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(year, month - 1, day);
+  return (
+    probe.getFullYear() === year &&
+    probe.getMonth() === month - 1 &&
+    probe.getDate() === day
+  );
+};
+
+const formatTodayLocalDate = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+/** Sanitizes persisted countdown event lists, dropping malformed dates and clamping to MAX_COUNTDOWN_EVENTS. */
+export const sanitizeCountdownEvents = (raw: unknown): CountdownEvent[] => {
+  if (!Array.isArray(raw)) return [];
+  const today = formatTodayLocalDate();
+  const events: CountdownEvent[] = [];
+  const seenIds = new Set<string>();
+
+  for (let index = 0; index < raw.length && events.length < MAX_COUNTDOWN_EVENTS; index += 1) {
+    const entry = raw[index];
+    if (!isRecord(entry)) continue;
+
+    const title = typeof entry.title === 'string' ? entry.title.trim().slice(0, 40) : '';
+    if (!title) continue;
+
+    const rawTargetDate = typeof entry.targetDate === 'string' ? entry.targetDate.trim() : '';
+    if (!isValidCalendarDateString(rawTargetDate)) continue;
+
+    let id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (!id || seenIds.has(id)) {
+      let suffix = index + 1;
+      id = `countdown-ev-${suffix}`;
+      while (seenIds.has(id)) {
+        suffix += 1;
+        id = `countdown-ev-${suffix}`;
+      }
+    }
+    seenIds.add(id);
+
+    const rawCreatedAt = typeof entry.createdAt === 'string' ? entry.createdAt.trim() : '';
+    const createdAt = isValidCalendarDateString(rawCreatedAt) ? rawCreatedAt : today;
+    const rawEmoji = typeof entry.emoji === 'string' ? entry.emoji.trim() : '';
+    const emoji = rawEmoji ? Array.from(rawEmoji).slice(0, 2).join('') : '📅';
+
+    events.push({
+      id,
+      title,
+      targetDate: rawTargetDate,
+      mode: pick(entry.mode, COUNTDOWN_MODES, 'countdown'),
+      repeatYearly: bool(entry.repeatYearly, false),
+      emoji,
+      accentColor: pick(entry.accentColor, ACCENT_COLORS, 'indigo'),
+      createdAt,
+    });
+  }
+
+  return events;
 };
 
 /** Fills missing sizes from DEFAULT_ITEM_SIZES, sanitizes items by allowlist, and repairs overlaps / out-of-grid items. */
@@ -1018,7 +1179,6 @@ export const normalizePages = (pages: unknown[]): unknown[][] => {
         w = 4;
         h = 2;
       }
-
       const sanitized: PlacedItem & Rec = {
         i: rawItem.i,
         x,

@@ -125,10 +125,12 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
   await assertComputedSurfaceToken(
     t.page,
     t.page.getByTestId('workspace-tab-0'),
-    {
-      color: expected.accent,
-      matchesRootToken: { color: '--accent' },
-    },
+    expected.isDark
+      ? { color: '#ffffff' }
+      : {
+          color: expected.accent,
+          matchesRootToken: { color: '--accent' },
+        },
     { label: `${labelPrefix} - 分页指示器当前页标签` },
   );
 
@@ -161,11 +163,11 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
     t.page,
     palette,
     {
-      backgroundColor: expected.glassBg,
+      backgroundColor: expected.glassBgElevated,
       backdropBlurPx: expected.glassBlur,
       borderRadius: expected.widgetRadius,
       matchesRootToken: {
-        backgroundColor: '--glass-bg',
+        backgroundColor: '--glass-bg-elevated',
         backdropBlur: '--glass-blur',
         borderRadius: '--widget-radius',
       },
@@ -178,6 +180,9 @@ async function verifyCanvasControls(t, labelPrefix, expected) {
 }
 
 export default async function visualGateThemes(t) {
+  // Unload the default-state initial page (which defaults to Bing wallpaper) before monitoring requests.
+  await t.clearAll();
+
   const externalRequests = [];
   t.page.on('request', (req) => {
     const url = req.url();
@@ -192,14 +197,14 @@ export default async function visualGateThemes(t) {
       colorId: 'mist',
       label: '浅色模式',
       jadeBg: 'rgba(236, 246, 242, 0.72)',
-      customBg: 'rgba(255, 255, 255, 0.62)',
+      jadeBgElevated: 'rgba(238, 248, 244, 0.90)',
     },
     {
       scheme: 'dark',
       colorId: 'midnight',
       label: '深色模式',
       jadeBg: 'rgba(9, 20, 18, 0.56)',
-      customBg: 'rgba(12, 14, 24, 0.34)',
+      jadeBgElevated: 'rgba(10, 24, 21, 0.86)',
     },
   ];
 
@@ -219,14 +224,19 @@ export default async function visualGateThemes(t) {
     await closeSettings(t.page);
     await t.shot(`themes-${mode.scheme}-jade`);
 
+    const isDark = mode.scheme === 'dark';
+
     await verifyCanvasControls(t, `${mode.label}/墨玉深邃预设`, {
+      isDark,
       glassBg: mode.jadeBg,
+      glassBgElevated: mode.jadeBgElevated,
       glassBlur: 28,
       widgetRadius: '24px',
       accent: '#10b981',
     });
 
     // Switch to custom tuning: blur=8px, radius=sharp(16px), accent=rose(#f43f5e)
+    // basePreset ('jade') is preserved so the Jade glass surface palette stays active.
     await openAppearanceTab(t.page);
     await t.page.getByTestId('glass-blur-slider').fill('8');
     await t.page.getByTestId('widget-radius-sharp').click();
@@ -235,7 +245,9 @@ export default async function visualGateThemes(t) {
     await t.shot(`themes-${mode.scheme}-custom`);
 
     await verifyCanvasControls(t, `${mode.label}/自定义微调`, {
-      glassBg: mode.customBg,
+      isDark,
+      glassBg: mode.jadeBg,
+      glassBgElevated: mode.jadeBgElevated,
       glassBlur: 8,
       widgetRadius: '16px',
       accent: '#f43f5e',

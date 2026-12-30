@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,10 +10,10 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useDismissibleLayer } from '../hooks/useDismissibleLayer';
 import {
   OVERLAY_Z_INDEX,
   Z_INDEX,
-  useOverlayEscape,
   type OverlayLayer,
 } from '../utils/overlayGuard';
 import {
@@ -76,11 +75,16 @@ export function AnchoredPopover({
   const popoverRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<PopoverLayout | null>(null);
 
-  useOverlayEscape(
-    layer ?? 'widget-appearance-popover',
-    open && Boolean(layer),
-    onEscape ?? onClose,
-  );
+  useDismissibleLayer({
+    open,
+    layer: layer ?? 'widget-appearance-popover',
+    onDismiss: onClose,
+    onEscape,
+    containerRef: popoverRef,
+    triggerRef: anchorRef,
+    dismissOnEscape: Boolean(layer),
+    dismissOnOutsideClick: true,
+  });
 
   const updatePosition = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -165,21 +169,6 @@ export function AnchoredPopover({
       resizeObserver?.disconnect();
     };
   }, [open, updatePosition, anchorRef]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const handleOutsideMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (popoverRef.current?.contains(target)) return;
-      if (anchorRef?.current?.contains(target)) return;
-      onClose();
-    };
-
-    document.addEventListener('mousedown', handleOutsideMouseDown);
-    return () => document.removeEventListener('mousedown', handleOutsideMouseDown);
-  }, [open, onClose, anchorRef]);
 
   if (!open || typeof document === 'undefined') {
     return null;

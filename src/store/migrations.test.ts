@@ -341,12 +341,54 @@ describe('migrateLayoutState', () => {
       completedToday: 3,
       completedDate: '2026-12-29',
       cycleCount: 3,
+      history: {},
     });
 
     const migrated = migrateLayoutState({ isProductivityOpen: true }, 5);
     expect(migrated).not.toHaveProperty('isProductivityOpen');
     expect(migrated.productivity).toEqual(DEFAULT_PRODUCTIVITY_STATE);
     expect((migrated.widgets as { showFocusGlance: boolean }).showFocusGlance).toBe(false);
+  });
+
+  it('sanitizes pomodoro.history keys, values, and bounds to the 7 most recent days', () => {
+    const productivity = migrateProductivity(
+      {
+        pomodoro: {
+          history: {
+            '2026-12-20': { count: 1, minutes: 25 },
+            '2026-12-21': { count: 2, minutes: 50 },
+            '2026-12-22': { count: 1, minutes: 25 },
+            '2026-12-23': { count: 3.8, minutes: 75.9 },
+            '2026-12-24': { count: 1, minutes: 25 },
+            '2026-12-25': { count: 2, minutes: 50 },
+            '2026-12-26': { count: 1, minutes: 25 },
+            '2026-12-27': { count: 4, minutes: 100 },
+            '2026-12-28': { count: 2, minutes: 50 },
+            '2026-02-30': { count: 5, minutes: 125 }, // invalid calendar date
+            'not-a-date': { count: 1, minutes: 25 },
+            '2026-12-29': { count: -1, minutes: 25 }, // negative count
+            '2026-12-30': { count: 1, minutes: Number.NaN }, // non-finite minutes
+          },
+        },
+      },
+      DEFAULT_POMODORO_SETTINGS,
+    );
+
+    expect(Object.keys(productivity.pomodoro.history)).toEqual([
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+    ]);
+    expect(productivity.pomodoro.history['2026-12-23']).toEqual({ count: 3, minutes: 75 });
+    expect(productivity.pomodoro.history['2026-12-28']).toEqual({ count: 2, minutes: 50 });
+
+    // Missing or malformed history defaults safely to {}
+    expect(migrateProductivity({ pomodoro: {} }).pomodoro.history).toEqual({});
+    expect(migrateProductivity({ pomodoro: { history: ['bad'] } }).pomodoro.history).toEqual({});
   });
 
   it('defaults showFocusGlance to false for legacy snapshots and invalid values, preserving true', () => {
@@ -543,6 +585,130 @@ describe('migrateLayoutState', () => {
     expect(migrateLayoutState({ isZenMode: 'yes' }, 5).isZenMode).toBe(false);
     expect(migrateLayoutState({ isZenMode: true }, 5).isZenMode).toBe(true);
     expect(migrateLayoutState({ isZenMode: false }, 4).isZenMode).toBe(false);
+  });
+
+  it('sanitizes countdown widget payloads in normalizePages without losing other page items', () => {
+    const rawPages = [
+      [
+        { i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true },
+        {
+          i: 'countdown-1',
+          x: 5,
+          y: 2,
+          type: 'countdown',
+          data: {
+            variant: 'invalid-variant',
+            countdownEvents: [
+              {
+                id: '',
+                title: '期末考试',
+                targetDate: '2026-06-20',
+                mode: 'countdown',
+                repeatYearly: true,
+                emoji: '🎓',
+                accentColor: 'neon-pink',
+                createdAt: 'not-a-date',
+              },
+              {
+                id: 'bad-date',
+                title: '无效日期',
+                targetDate: '2025-02-29',
+                mode: 'countdown',
+                repeatYearly: false,
+                emoji: '❌',
+                accentColor: 'rose',
+                createdAt: '2026-01-01',
+              },
+              {
+                id: 'ev-dup',
+                title: '结婚纪念日',
+                targetDate: '2024-05-20',
+                mode: 'anniversary',
+                repeatYearly: false,
+                emoji: '',
+                accentColor: 'rose',
+                createdAt: '2024-05-20',
+              },
+              {
+                id: 'ev-dup',
+                title: '重复ID测试',
+                targetDate: '2026-10-01',
+                mode: 'unknown-mode',
+                repeatYearly: 'yes',
+                emoji: '✈️',
+                accentColor: 'sky',
+                createdAt: '2026-01-01',
+              },
+            ],
+          },
+        },
+      ],
+    ];
+
+    const normalized = normalizePages(rawPages) as Array<
+      Array<{
+        i: string;
+        w: number;
+        h: number;
+        type: string;
+        data?: { variant?: string; countdownEvents?: Array<Record<string, unknown>> };
+      }>
+    >;
+
+    expect(normalized[0]).toHaveLength(2);
+    expect(normalized[0][0]).toMatchObject({ i: 'clock', type: 'clock' });
+
+    const countdownItem = normalized[0][1];
+    expect(countdownItem).toMatchObject({ i: 'countdown-1', w: 2, h: 2, type: 'countdown' });
+    expect(countdownItem.data?.variant).toBe('default');
+
+    const events = countdownItem.data?.countdownEvents ?? [];
+    expect(events).toHaveLength(3);
+    expect(events[0]).toMatchObject({
+      id: 'countdown-ev-1',
+      title: '期末考试',
+      targetDate: '2026-06-20',
+      mode: 'countdown',
+      repeatYearly: true,
+      emoji: '🎓',
+      accentColor: 'indigo',
+    });
+    expect(typeof events[0].createdAt).toBe('string');
+    expect(events[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    expect(events[1]).toMatchObject({
+      id: 'ev-dup',
+      title: '结婚纪念日',
+      targetDate: '2024-05-20',
+      mode: 'anniversary',
+      emoji: '📅',
+      accentColor: 'rose',
+    });
+    expect(events[2]).toMatchObject({
+      title: '重复ID测试',
+      targetDate: '2026-10-01',
+      mode: 'countdown',
+      repeatYearly: false,
+      accentColor: 'sky',
+    });
+    expect(events[2].id).not.toBe('ev-dup');
+
+    // Enforces 12-event maximum cap
+    const manyEvents = Array.from({ length: 16 }, (_, idx) => ({
+      id: `ev-${idx}`,
+      title: `日程 ${idx + 1}`,
+      targetDate: '2026-12-31',
+      mode: 'countdown',
+      repeatYearly: false,
+      emoji: '🎯',
+      accentColor: 'indigo',
+      createdAt: '2026-01-01',
+    }));
+    const capped = normalizePages([
+      [{ i: 'countdown-cap', x: 0, y: 0, w: 4, h: 2, type: 'countdown', data: { variant: 'list', countdownEvents: manyEvents } }],
+    ]) as Array<Array<{ data?: { variant?: string; countdownEvents?: unknown[] } }>>;
+    expect(capped[0][0].data?.variant).toBe('list');
+    expect(capped[0][0].data?.countdownEvents).toHaveLength(12);
   });
 
   it('normalizes pageMeta entries, truncates names to 16 chars, strips invalid icons, and matches pageCount', () => {

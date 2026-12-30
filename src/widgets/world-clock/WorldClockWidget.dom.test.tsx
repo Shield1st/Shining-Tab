@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { useLayoutStore } from '../../store/layoutStore';
 import { isValidTimeZone } from '../clock/clockText';
+import { resolveClockTypography } from '../clock/clockTypography';
 import { CURATED_WORLD_CITIES, searchCuratedCities } from './cities';
 import { WorldClockWidget } from './WorldClockWidget';
 
@@ -121,5 +122,53 @@ describe('WorldClockWidget and curated city catalog', () => {
     const { getByTestId, getByText } = render(<WorldClockWidget id="wc-compact" />);
     expect(getByText('未添加城市')).toBeTruthy();
     expect(getByTestId('world-clock-open-settings')).toBeTruthy();
+  });
+
+  it('applies clock fontStyle and fontWeight tokens to both wide and compact time readouts', () => {
+    useLayoutStore.setState((state) => ({
+      ...state,
+      widgets: {
+        ...state.widgets,
+        clock: { ...state.widgets.clock, fontStyle: 'mono', fontWeight: 'bold' },
+      },
+    }));
+
+    const expectedMonoBold = resolveClockTypography({ fontStyle: 'mono', fontWeight: 'bold' });
+
+    const wide = render(<WorldClockWidget id="wc-wide" />);
+    const wideRoot = wide.getByTestId('world-clock-wide');
+    const wideTime = wide.getByTestId('world-clock-time-asia-tokyo');
+    expect(wideRoot.style.getPropertyValue('--clock-font-family')).toBe(expectedMonoBold.fontFamily);
+    expect(wideRoot.style.getPropertyValue('--clock-font-weight')).toBe('600');
+    expect(wideTime.className).not.toContain('font-light');
+    expect(wideTime.style.fontFamily).toBe('var(--clock-font-family)');
+    expect(wideTime.style.fontWeight).toBe('var(--clock-font-weight)');
+    expect(wideTime.style.fontVariantNumeric).toBe('tabular-nums');
+    wide.unmount();
+
+    useLayoutStore.setState((state) => ({
+      ...state,
+      widgets: {
+        ...state.widgets,
+        clock: { ...state.widgets.clock, fontStyle: 'serif', fontWeight: 'regular' },
+      },
+    }));
+
+    const expectedSerifRegular = resolveClockTypography({
+      fontStyle: 'serif',
+      fontWeight: 'regular',
+    });
+
+    const compact = render(<WorldClockWidget id="wc-compact" />);
+    const compactRoot = compact.getByTestId('world-clock-compact');
+    const compactTime = compact.getByTestId('world-clock-time-asia-tokyo');
+    expect(compactRoot.style.getPropertyValue('--clock-font-family')).toBe(
+      expectedSerifRegular.fontFamily,
+    );
+    expect(compactRoot.style.getPropertyValue('--clock-font-weight')).toBe('400');
+    expect(compactTime.className).not.toContain('font-light');
+    expect(compactTime.style.fontFamily).toBe('var(--clock-font-family)');
+    expect(compactTime.style.fontWeight).toBe('var(--clock-font-weight)');
+    expect(compactTime.style.fontVariantNumeric).toBe('tabular-nums');
   });
 });

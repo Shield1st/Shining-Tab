@@ -4,7 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../store/layoutStore';
 import { resetOverlayStackForTests } from '../utils/overlayGuard';
 import { WidgetContainer } from './WidgetContainer';
-import { DeletePageDialog } from './DeletePageDialog';
+import { PageIndicator } from './PageIndicator';
 import { ShortcutFolderPanel } from './ShortcutFolderPanel';
 import { ShortcutIcon } from './ShortcutIcon';
 import { ShortcutGlyph } from './ShortcutGlyph';
@@ -109,22 +109,22 @@ describe('CSS animated presence and clsx class composition', () => {
     expect(screen.queryByTitle('删除')).toBeNull();
   });
 
-  it('delays DeletePageDialog unmount until exit transition completes', () => {
-    resetStore({ isDeletePageDialogOpen: true, currentPage: 1 });
-    render(<DeletePageDialog />);
+  it('delays PageIndicator edit controls unmount until exit transition completes', () => {
+    resetStore({ isEditMode: true, currentPage: 1 });
+    render(<PageIndicator />);
 
-    expect(screen.getByRole('dialog', { name: '删除页面' })).toBeTruthy();
+    expect(screen.getByTitle('添加新页面')).toBeTruthy();
 
     act(() => {
-      useLayoutStore.setState({ isDeletePageDialogOpen: false });
+      useLayoutStore.setState({ isEditMode: false });
     });
     // Still mounted while exiting
-    expect(screen.getByRole('dialog', { name: '删除页面' })).toBeTruthy();
+    expect(screen.getByTitle('添加新页面')).toBeTruthy();
 
     act(() => {
       vi.advanceTimersByTime(200);
     });
-    expect(screen.queryByRole('dialog', { name: '删除页面' })).toBeNull();
+    expect(screen.queryByTitle('添加新页面')).toBeNull();
   });
 
   it('keeps ShortcutFolderPanel content visible during exit transition and unmounts afterward', () => {

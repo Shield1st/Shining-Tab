@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WallpaperMeta } from '../wallpaper/types';
 import { fitsInGrid, GRID_COLS, GRID_ROWS, overlaps } from '../layout/placement';
 import type { LayoutItem } from '../store/layoutStore';
+import { migrateLayoutState } from '../store/migrations';
 
 const engineMocks = vi.hoisted(() => ({
   exportForBackup: vi.fn(),
@@ -578,6 +579,10 @@ describe('restoreBackup', () => {
         completedToday: 2,
         completedDate: '2026-12-29',
         cycleCount: 2,
+        history: {
+          '2026-12-28': { count: 1, minutes: 25 },
+          '2026-12-29': { count: 2, minutes: 50 },
+        },
       },
     };
     const storedEnvelope = {
@@ -601,6 +606,40 @@ describe('restoreBackup', () => {
     expect(restoredRaw).toBeTruthy();
     const restored = JSON.parse(restoredRaw!);
     expect(restored.state.productivity).toEqual(productivityState);
+
+    // Legacy v5 backup missing pomodoro.history imports cleanly with history defaulted to {}
+    const legacyBackup = parseBackup(
+      JSON.stringify({
+        ...exported,
+        layoutStorage: {
+          version: 5,
+          state: {
+            pages: [[{ i: 'clock', x: 2, y: 0, w: 2, h: 2, type: 'clock', pinned: true }]],
+            currentPage: 0,
+            productivity: {
+              ...productivityState,
+              pomodoro: {
+                phase: 'focus',
+                status: 'idle',
+                remainingMs: 1_500_000,
+                endAt: null,
+                focusLabel: '',
+                completedToday: 1,
+                completedDate: '2026-12-29',
+                cycleCount: 1,
+              },
+            },
+          },
+        },
+      }),
+    );
+    await restoreBackup(legacyBackup);
+    const legacyRestored = JSON.parse(storageMock.values.get(LAYOUT_STORAGE_KEY)!);
+    const rehydrated = migrateLayoutState(legacyRestored.state, legacyRestored.version);
+    expect(
+      (rehydrated.productivity as { pomodoro: { history: Record<string, unknown> } }).pomodoro
+        .history,
+    ).toEqual({});
   });
 });
 
@@ -1252,6 +1291,89 @@ describe('selective overwrite and rollback snapshot', () => {
         }),
       ]),
     );
+  });
+
+  it('round-trips countdown widgets, variants, and events across export, overwrite restore, and merge clone', async () => {
+    const countdownEvents = [
+      {
+        id: 'cd-1',
+        title: '期末考试',
+        targetDate: '2026-06-20',
+        mode: 'countdown' as const,
+        repeatYearly: false,
+        emoji: '🎓',
+        accentColor: 'indigo' as const,
+        createdAt: '2026-06-01',
+      },
+      {
+        id: 'cd-2',
+        title: '结婚纪念日',
+        targetDate: '2024-05-20',
+        mode: 'anniversary' as const,
+        repeatYearly: true,
+        emoji: '💍',
+        accentColor: 'rose' as const,
+        createdAt: '2024-05-20',
+      },
+    ];
+
+    const pages: LayoutItem[][] = [
+      [
+        {
+          i: 'countdown-main',
+          x: 2,
+          y: 2,
+          w: 4,
+          h: 2,
+          type: 'countdown',
+          data: {
+            variant: 'list',
+            countdownEvents,
+          },
+        },
+      ],
+    ];
+
+    storageMock.values.set(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        state: { pages, currentPage: 0 },
+        version: 5,
+      }),
+    );
+
+    const exported = await createBackup(() => ({ state: { pages: [[]], currentPage: 0 }, version: 5 }));
+    const parsed = parseBackup(JSON.stringify(exported));
+
+    // Clear storage and overwrite-restore from parsed backup
+    storageMock.values.clear();
+    await restoreBackup(parsed, { mode: 'overwrite', saveSnapshot: false });
+
+    const restoredRaw = storageMock.values.get(LAYOUT_STORAGE_KEY);
+    expect(restoredRaw).toBeTruthy();
+    const restored = JSON.parse(restoredRaw!);
+    const restoredCountdown = restored.state.pages[0].find(
+      (item: LayoutItem) => item.i === 'countdown-main',
+    );
+    expect(restoredCountdown).toMatchObject({
+      i: 'countdown-main',
+      w: 4,
+      h: 2,
+      type: 'countdown',
+      data: {
+        variant: 'list',
+        countdownEvents,
+      },
+    });
+
+    // Verify mergeShortcutPages deep-clones countdownEvents (mutating output does not mutate input)
+    const { pages: mergedPages } = mergeShortcutPages(pages, [[]]);
+    const clonedEvent = mergedPages[0][0].data?.countdownEvents?.[0];
+    expect(clonedEvent).toEqual(countdownEvents[0]);
+    if (clonedEvent) {
+      clonedEvent.title = '被修改的标题';
+    }
+    expect(countdownEvents[0].title).toBe('期末考试');
   });
 
   it('falls back to fallbackEnvelope when persisted layout storage contains corrupt JSON during createBackup', async () => {

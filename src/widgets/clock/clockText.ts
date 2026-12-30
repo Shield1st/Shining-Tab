@@ -262,15 +262,41 @@ export function lunarText(date: Date): string | null {
 export interface ClockFontMode {
   hour24: boolean;
   showSeconds: boolean;
+  showLunar?: boolean;
+  showGreeting?: boolean;
+  showQuote?: boolean;
 }
 
 /**
  * Mode-aware container-query font size for 2×2 MinimalClock.
  * Preserves min(34cqw, 40cqh) for 24-hour mode without seconds and steps down
- * the cqw cap when meridiem (`上午`/`下午`) or seconds are shown so the single-line
- * row never overflows the 2×2 cell across S = 44–160px.
+ * the cqw/cqh caps when meridiem (`上午`/`下午`), seconds, greeting, quote, or
+ * lunar lines are active so all rows fit cleanly inside the 2×2 cell across S = 44–160px.
  */
-export function minimalClockTimeFontSize({ hour24, showSeconds }: ClockFontMode): string {
+export function minimalClockTimeFontSize({
+  hour24,
+  showSeconds,
+  showLunar = false,
+  showGreeting = false,
+  showQuote = false,
+}: ClockFontMode): string {
+  const extraLines = (showGreeting ? 1 : 0) + (showQuote ? 1 : 0);
+
+  if (extraLines >= 2) {
+    const cqhCap = showLunar ? '26cqh' : '28cqh';
+    if (hour24 && !showSeconds) return `min(26cqw, ${cqhCap})`;
+    if (hour24 && showSeconds) return `min(23cqw, ${cqhCap})`;
+    if (!hour24 && !showSeconds) return `min(22cqw, ${cqhCap})`;
+    return `min(20cqw, ${cqhCap})`;
+  }
+
+  if (extraLines === 1) {
+    if (hour24 && !showSeconds) return 'min(30cqw, 32cqh)';
+    if (hour24 && showSeconds) return 'min(25cqw, 32cqh)';
+    if (!hour24 && !showSeconds) return 'min(24cqw, 32cqh)';
+    return 'min(21cqw, 32cqh)';
+  }
+
   if (hour24 && !showSeconds) return 'min(34cqw, 40cqh)';
   if (hour24 && showSeconds) return 'min(28cqw, 40cqh)';
   if (!hour24 && !showSeconds) return 'min(26cqw, 40cqh)';

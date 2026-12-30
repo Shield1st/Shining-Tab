@@ -19,11 +19,13 @@ import {
   sanitizePageIcon,
   sanitizePageName,
   type AppearanceSettings,
+  type CountdownEvent,
   type GeneralConfig,
   type PageIcon,
   type PageMeta,
   type PomodoroPhase,
   type ProductivityState,
+  type TodoItem,
   type WallpaperSettings,
   type WidgetSettings,
 } from './migrations';
@@ -109,6 +111,7 @@ export interface LayoutItemData {
   iconBgColor?: string;
   iconEmoji?: string;
   items?: FolderShortcutItem[];
+  countdownEvents?: CountdownEvent[];
   [key: string]: unknown;
 }
 
@@ -118,6 +121,7 @@ export type WidgetType =
   | 'search'
   | 'weather'
   | 'calendar'
+  | 'countdown'
   | 'time-progress'
   | 'todo'
   | 'note'
@@ -163,6 +167,11 @@ interface FolderShortcutEditTarget {
   shortcutId: string;
 }
 
+export interface CountdownEditorTarget {
+  widgetId: string;
+  eventId?: string;
+}
+
 interface LayoutState {
   pages: LayoutItem[][];
   pageMeta: PageMeta[];
@@ -179,6 +188,7 @@ interface LayoutState {
   contextMenuTarget: ContextMenuTarget | null;
   editingWidgetId: string | null;
   editingFolderShortcut: FolderShortcutEditTarget | null;
+  editingCountdownTarget: CountdownEditorTarget | null;
   pendingAddPosition: { x: number; y: number } | null;
   pendingShortcutData: { url: string; title: string } | null;
   pendingShortcutFolderId: string | null;
@@ -209,6 +219,7 @@ interface LayoutState {
   setContextMenuTarget: (target: ContextMenuTarget | null) => void;
   setEditingWidgetId: (id: string | null) => void;
   setEditingFolderShortcut: (target: FolderShortcutEditTarget | null) => void;
+  setEditingCountdownTarget: (target: CountdownEditorTarget | null) => void;
   setPendingAddPosition: (pos: { x: number; y: number } | null) => void;
   setPendingShortcutData: (data: { url: string; title: string } | null) => void;
   setPendingShortcutFolderId: (folderId: string | null) => void;
@@ -261,9 +272,15 @@ interface LayoutState {
   setDailyFocus: (text: string) => void;
   toggleDailyFocusCompleted: () => void;
   addTodo: (text: string) => void;
+  updateTodoText: (id: string, text: string) => void;
+  reorderTodo: (id: string, direction: 'up' | 'down') => void;
   toggleTodo: (id: string) => void;
   removeTodo: (id: string) => void;
   clearCompletedTodos: () => void;
+  promoteTodoToFocus: (
+    id: string,
+    options?: { startPomodoro?: boolean; nowMs?: number },
+  ) => void;
   addHabit: (name: string, icon?: string) => void;
   toggleHabitCheckIn: (id: string, dateKey?: string) => void;
   renameHabit: (id: string, name: string, icon?: string) => void;
@@ -380,6 +397,9 @@ function cloneLayoutItem(item: LayoutItem): LayoutItem {
           items: Array.isArray(item.data.items)
             ? item.data.items.map((shortcut) => ({ ...shortcut }))
             : item.data.items,
+          countdownEvents: Array.isArray(item.data.countdownEvents)
+            ? item.data.countdownEvents.map((event) => ({ ...event }))
+            : item.data.countdownEvents,
         }
       : undefined,
   };
@@ -399,6 +419,8 @@ function getItemLabel(item: LayoutItem): string {
       return '天气';
     case 'calendar':
       return '日历';
+    case 'countdown':
+      return '倒数日';
     case 'time-progress':
       return '时间进度';
     case 'todo':
@@ -542,6 +564,7 @@ export const useLayoutStore = create<LayoutState>()(
       contextMenuTarget: null,
       editingWidgetId: null,
       editingFolderShortcut: null,
+      editingCountdownTarget: null,
       pendingAddPosition: null,
       pendingShortcutData: null,
       pendingShortcutFolderId: null,
@@ -622,6 +645,7 @@ export const useLayoutStore = create<LayoutState>()(
                 isEditMode: false,
                 contextMenuTarget: null,
                 openFolderId: null,
+                editingCountdownTarget: null,
               }
             : { isZenMode: false },
         ),
@@ -634,6 +658,7 @@ export const useLayoutStore = create<LayoutState>()(
                 isEditMode: false,
                 contextMenuTarget: null,
                 openFolderId: null,
+                editingCountdownTarget: null,
               },
         ),
       toggleSettings: () =>
@@ -711,6 +736,7 @@ export const useLayoutStore = create<LayoutState>()(
       setContextMenuTarget: (target) => set({ contextMenuTarget: target }),
       setEditingWidgetId: (id) => set({ editingWidgetId: id }),
       setEditingFolderShortcut: (target) => set({ editingFolderShortcut: target }),
+      setEditingCountdownTarget: (target) => set({ editingCountdownTarget: target }),
       setPendingAddPosition: (pos) => set({ pendingAddPosition: pos }),
       setPendingShortcutData: (data) => set({ pendingShortcutData: data }),
       setPendingShortcutFolderId: (folderId) => set({ pendingShortcutFolderId: folderId }),
@@ -864,6 +890,8 @@ export const useLayoutStore = create<LayoutState>()(
               ? null
               : state.contextMenuTarget,
           editingWidgetId: state.editingWidgetId === id ? null : state.editingWidgetId,
+          editingCountdownTarget:
+            state.editingCountdownTarget?.widgetId === id ? null : state.editingCountdownTarget,
           draggingFolderShortcut:
             state.draggingFolderShortcut?.folderId === id ? null : state.draggingFolderShortcut,
         }));
@@ -1658,6 +1686,41 @@ export const useLayoutStore = create<LayoutState>()(
         }));
       },
 
+      updateTodoText: (id, text) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        set((state) => {
+          const index = state.productivity.todos.findIndex((item) => item.id === id);
+          if (index === -1 || state.productivity.todos[index].text === trimmed) return {};
+          return {
+            productivity: {
+              ...state.productivity,
+              todos: state.productivity.todos.map((item) =>
+                item.id === id ? { ...item, text: trimmed } : item,
+              ),
+            },
+          };
+        });
+      },
+
+      reorderTodo: (id, direction) =>
+        set((state) => {
+          const todos = state.productivity.todos;
+          const index = todos.findIndex((item) => item.id === id);
+          if (index === -1) return {};
+          const targetIndex = direction === 'up' ? index - 1 : index + 1;
+          if (targetIndex < 0 || targetIndex >= todos.length) return {};
+          const nextTodos = [...todos];
+          const [moved] = nextTodos.splice(index, 1);
+          nextTodos.splice(targetIndex, 0, moved);
+          return {
+            productivity: {
+              ...state.productivity,
+              todos: nextTodos,
+            },
+          };
+        }),
+
       toggleTodo: (id) =>
         set((state) => ({
           productivity: {
@@ -1668,21 +1731,116 @@ export const useLayoutStore = create<LayoutState>()(
           },
         })),
 
-      removeTodo: (id) =>
+      removeTodo: (id) => {
+        const { productivity } = get();
+        const index = productivity.todos.findIndex((item) => item.id === id);
+        if (index === -1) return;
+        const snapshot: TodoItem = { ...productivity.todos[index] };
+
         set((state) => ({
           productivity: {
             ...state.productivity,
             todos: state.productivity.todos.filter((item) => item.id !== id),
           },
-        })),
+        }));
 
-      clearCompletedTodos: () =>
+        toast(`已删除「${snapshot.text}」`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            set((state) => {
+              if (state.productivity.todos.some((item) => item.id === snapshot.id)) {
+                return {};
+              }
+              const nextTodos = [...state.productivity.todos];
+              const insertAt = Math.min(Math.max(0, index), nextTodos.length);
+              nextTodos.splice(insertAt, 0, { ...snapshot });
+              return {
+                productivity: {
+                  ...state.productivity,
+                  todos: nextTodos,
+                },
+              };
+            });
+          },
+        });
+      },
+
+      clearCompletedTodos: () => {
+        const { productivity } = get();
+        const removed: Array<{ item: TodoItem; index: number }> = [];
+        productivity.todos.forEach((item, index) => {
+          if (item.completed) {
+            removed.push({ item: { ...item }, index });
+          }
+        });
+        if (removed.length === 0) return;
+
         set((state) => ({
           productivity: {
             ...state.productivity,
             todos: state.productivity.todos.filter((item) => !item.completed),
           },
-        })),
+        }));
+
+        toast(`已清理 ${removed.length} 条已完成待办`, {
+          actionLabel: '撤销',
+          onAction: () => {
+            set((state) => {
+              const nextTodos = [...state.productivity.todos];
+              const existingIds = new Set(nextTodos.map((item) => item.id));
+              for (const { item, index } of removed) {
+                if (existingIds.has(item.id)) continue;
+                const insertAt = Math.min(Math.max(0, index), nextTodos.length);
+                nextTodos.splice(insertAt, 0, { ...item });
+                existingIds.add(item.id);
+              }
+              return {
+                productivity: {
+                  ...state.productivity,
+                  todos: nextTodos,
+                },
+              };
+            });
+          },
+        });
+      },
+
+      promoteTodoToFocus: (id, options) => {
+        const { productivity, widgets } = get();
+        const target = productivity.todos.find((item) => item.id === id);
+        if (!target) return;
+        const trimmed = target.text.trim();
+        if (!trimmed) return;
+
+        if (options?.startPomodoro) {
+          const nowMs = options.nowMs ?? Date.now();
+          const switched = switchPomodoroPhaseState(
+            { ...productivity.pomodoro, focusLabel: trimmed },
+            'focus',
+            widgets.pomodoro,
+            nowMs,
+          );
+          const started = startPomodoro(switched, widgets.pomodoro, nowMs);
+          syncPomodoroAlarm(started.endAt);
+          set((state) => ({
+            productivity: {
+              ...state.productivity,
+              dailyFocus: trimmed,
+              dailyFocusCompleted: false,
+              pomodoro: started,
+            },
+          }));
+          return;
+        }
+
+        set((state) => ({
+          productivity: {
+            ...state.productivity,
+            dailyFocus: trimmed,
+            dailyFocusCompleted: false,
+          },
+        }));
+      },
 
       addHabit: (name, icon) => {
         const trimmed = name.trim();

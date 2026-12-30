@@ -9,9 +9,12 @@ import {
   POMODORO_ALARM_NAME,
   completePomodoroPhase,
   formatPomodoroDisplay,
+  getLastNDaysKeys,
   getLocalDateKey,
+  getRecentPomodoroHistory,
   getRemainingMs,
   pausePomodoro,
+  prunePomodoroHistory,
   reconcilePomodoro,
   resetPomodoro,
   startPomodoro,
@@ -136,5 +139,68 @@ describe('pomodoroTimer', () => {
 
     syncPomodoroAlarm(null);
     expect(clear).toHaveBeenCalledWith(POMODORO_ALARM_NAME);
+  });
+
+  it('records focus completions into 7-day history, survives midnight rollover, and prunes older entries', () => {
+    const customSettings: PomodoroSettings = { ...SETTINGS, focusMinutes: 30 };
+    const day1 = new Date(2026, 4, 10, 9, 0, 0).getTime();
+    const day1Key = getLocalDateKey(day1);
+
+    // Completing two focus sessions on day 1 accumulates count and minutes
+    const first = completePomodoroPhase(BASE_STATE, customSettings, day1);
+    expect(first.next.history[day1Key]).toEqual({ count: 1, minutes: 30 });
+
+    // Completing break does not modify history
+    const afterBreak = completePomodoroPhase(first.next, customSettings, day1);
+    expect(afterBreak.next.history[day1Key]).toEqual({ count: 1, minutes: 30 });
+
+    const second = completePomodoroPhase(afterBreak.next, customSettings, day1);
+    expect(second.next.history[day1Key]).toEqual({ count: 2, minutes: 60 });
+
+    // Midnight rollover to day 2 resets completedToday but preserves day 1 history
+    const day2 = new Date(2026, 4, 11, 8, 0, 0).getTime();
+    const day2Key = getLocalDateKey(day2);
+    const rolledDay2 = reconcilePomodoro(second.next, customSettings, day2);
+    expect(rolledDay2.state.completedToday).toBe(0);
+    expect(rolledDay2.state.completedDate).toBe(day2Key);
+    expect(rolledDay2.state.history[day1Key]).toEqual({ count: 2, minutes: 60 });
+
+    // Completing a focus session on day 2 adds day 2 while keeping day 1
+    const day2Focus = completePomodoroPhase(
+      { ...rolledDay2.state, phase: 'focus' },
+      SETTINGS,
+      day2,
+    );
+    expect(day2Focus.next.history).toEqual({
+      [day1Key]: { count: 2, minutes: 60 },
+      [day2Key]: { count: 1, minutes: 25 },
+    });
+
+    // Advancing 7 days after day 1 (day 8) prunes day 1 while keeping day 2 (within 7 days)
+    const day8 = new Date(2026, 4, 17, 9, 0, 0).getTime();
+    const rolledDay8 = reconcilePomodoro(day2Focus.next, SETTINGS, day8);
+    expect(rolledDay8.state.history[day1Key]).toBeUndefined();
+    expect(rolledDay8.state.history[day2Key]).toEqual({ count: 1, minutes: 25 });
+
+    // Recent 7-day summary helper computes 7 days, totals, and maxCount
+    const summary = getRecentPomodoroHistory(day2Focus.next.history, day2);
+    expect(summary.days).toHaveLength(7);
+    expect(summary.days.map((d) => d.dateKey)).toEqual(getLastNDaysKeys(day2, 7));
+    expect(summary.days[6].isToday).toBe(true);
+    expect(summary.days[5].isToday).toBe(false);
+    expect(summary.totalSessions).toBe(3);
+    expect(summary.totalMinutes).toBe(85);
+    expect(summary.maxCount).toBe(2);
+
+    // prunePomodoroHistory drops entries outside the 7-day window
+    expect(
+      prunePomodoroHistory(
+        {
+          '2026-05-01': { count: 4, minutes: 100 },
+          [day2Key]: { count: 1, minutes: 25 },
+        },
+        day2,
+      ),
+    ).toEqual({ [day2Key]: { count: 1, minutes: 25 } });
   });
 });

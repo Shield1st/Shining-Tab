@@ -7,6 +7,7 @@ import {
   Search,
   Cloud,
   Calendar,
+  CalendarClock,
   Hourglass,
   FolderPlus,
   ListTodo,
@@ -17,6 +18,7 @@ import {
 import { useLayoutStore } from '../store/layoutStore';
 import { DEFAULT_ITEM_SIZES } from '../store/migrations';
 import { AnchoredPopover } from './AnchoredPopover';
+import { FLOATING_GLASS_PANEL_CLASS } from './ui/GlassModal';
 
 interface AddWidgetMenuProps {
   onClose: () => void;
@@ -78,7 +80,7 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
       placement="bottom-end"
       offset={8}
       testId="add-widget-menu"
-      className="w-64 bg-[var(--glass-bg-elevated)] backdrop-blur-[length:var(--glass-blur)] border border-[var(--glass-border)] rounded-[min(var(--widget-radius),24px)] shadow-2xl p-2"
+      className={`w-64 p-2 ${FLOATING_GLASS_PANEL_CLASS}`}
     >
       <div className="px-2 py-2 mb-1">
         <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">组件库</h3>
@@ -123,6 +125,15 @@ export function AddWidgetMenu({ onClose, anchorRef }: AddWidgetMenuProps) {
         >
             <Calendar size={18} className="text-rose-500 group-hover:text-white/80"/>
             <span className="text-sm">日历</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleAddWidget('countdown')}
+          className="w-full flex items-center gap-3 px-3 py-2 text-left text-zinc-700 dark:text-zinc-200 hover:bg-[var(--accent)] hover:text-white rounded-lg transition-colors group"
+        >
+            <CalendarClock size={18} className="text-indigo-500 group-hover:text-white/80"/>
+            <span className="text-sm">倒数日</span>
         </button>
 
         <button

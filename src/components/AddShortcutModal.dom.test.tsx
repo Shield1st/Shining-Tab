@@ -963,4 +963,58 @@ describe('AddShortcutModal', () => {
     fireEvent.change(urlInput, { target: { value: 'https://' } });
     expect(container.querySelector('[data-icon-mode="text"]')?.textContent?.trim()).toBe('?');
   });
+
+  it('displays custom workspace names and falls back to 第 N 页 in destination options', () => {
+    useLayoutStore.setState({
+      isAddShortcutOpen: true,
+      currentPage: 0,
+      pages: [
+        [],
+        [
+          {
+            i: 'folder-dev',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '研发工具',
+              items: [],
+            },
+          },
+        ],
+        [
+          {
+            i: 'folder-misc',
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            type: 'folder',
+            data: {
+              title: '临时收藏',
+              items: [],
+            },
+          },
+        ],
+      ],
+      pageMeta: [{ name: '主工作区' }, { name: '开发空间' }, { name: '' }],
+    });
+
+    render(<AddShortcutModal />);
+
+    const select = screen.getByLabelText('保存到') as HTMLSelectElement;
+    const optionTexts = Array.from(select.querySelectorAll('option')).map((opt) =>
+      opt.textContent?.trim(),
+    );
+
+    expect(optionTexts).toEqual([
+      '主工作区',
+      '开发空间',
+      '第 3 页',
+      '开发空间 · 研发工具',
+      '第 3 页 · 临时收藏',
+    ]);
+  });
 });

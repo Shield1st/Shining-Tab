@@ -15,11 +15,8 @@ import {
   type SearchEngineId,
 } from '../../utils/searchEngine';
 import { openSettingsTab } from '../../components/settings/navigation';
-import {
-  Z_INDEX,
-  markEscapeEventHandled,
-  useOverlayEscape,
-} from '../../utils/overlayGuard';
+import { AnchoredPopover } from '../../components/AnchoredPopover';
+import { markEscapeEventHandled } from '../../utils/overlayGuard';
 import { SearchEngineIcon } from './engineIcons';
 
 export interface EngineSelection {
@@ -29,7 +26,7 @@ export interface EngineSelection {
 
 interface EngineMenuProps {
   id?: string;
-  menuRef?: RefObject<HTMLDivElement | null>;
+  anchorRef?: RefObject<HTMLElement | null>;
   onSelect: (selection: EngineSelection) => void;
   onClose: (restoreFocus?: boolean) => void;
 }
@@ -57,13 +54,9 @@ type EngineMenuItem =
       testId: string;
     };
 
-/** DESIGN §10.5 engine dropdown, positioned by the caller. */
-export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) {
+/** DESIGN §10.5 engine dropdown, portaled via AnchoredPopover. */
+export function EngineMenu({ id, anchorRef, onSelect, onClose }: EngineMenuProps) {
   const general = useLayoutStore((state) => state.general);
-
-  useOverlayEscape('search-engine-menu', true, () => {
-    onClose(true);
-  });
 
   const validCustomEngines = useMemo(
     () =>
@@ -185,16 +178,20 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
   const manageIndex = menuItems.length - 1;
 
   return (
-    <div
-      ref={menuRef}
+    <AnchoredPopover
+      open
+      anchorRef={anchorRef}
+      onClose={() => onClose(false)}
+      onEscape={() => onClose(true)}
+      layer="search-engine-menu"
+      placement="bottom-start"
+      offset={8}
       id={id}
       role="menu"
-      aria-label="搜索引擎"
-      data-testid="search-engine-menu"
-      data-overlay-layer="search-engine-menu"
+      ariaLabel="搜索引擎"
+      testId="search-engine-menu"
       onKeyDown={handleKeyDown}
-      style={{ zIndex: Z_INDEX.popover }}
-      className="absolute left-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
+      className="w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/85 p-1.5 shadow-[0_16px_24px_-12px_rgba(0,0,0,0.32)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/80"
     >
       {menuItems.map((item, index) => {
         const showCustomDivider = validCustomEngines.length > 0 && index === firstCustomIndex;
@@ -272,6 +269,6 @@ export function EngineMenu({ id, menuRef, onSelect, onClose }: EngineMenuProps) 
           </div>
         );
       })}
-    </div>
+    </AnchoredPopover>
   );
 }

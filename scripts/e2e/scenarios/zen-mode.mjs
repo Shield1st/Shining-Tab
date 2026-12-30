@@ -117,41 +117,54 @@ export default async function zenMode(t) {
   await t.page.locator('button[title="Done"]').waitFor({ state: 'visible' });
   await t.page.getByTestId('pomodoro-toolbar-pill').waitFor({ state: 'visible' });
 
-  // 1. Enter Zen mode via toolbar trigger
+  // 1. Enter pure wallpaper mode via toolbar trigger
   const trigger = t.page.getByTestId('zen-mode-trigger');
-  t.assert((await trigger.getAttribute('title')) === '专注模式', '默认状态下按钮提示应为「专注模式」');
+  t.assert((await trigger.getAttribute('title')) === '纯净壁纸', '默认状态下按钮提示应为「纯净壁纸」');
   await trigger.click();
 
   const heroClock = t.page.getByTestId('zen-hero-clock');
   await heroClock.waitFor({ state: 'visible' });
   t.assert(
     (await t.page.getByTestId('workspace-grid-layer').getAttribute('aria-hidden')) === 'true',
-    '进入专注模式后网格层应设置 aria-hidden="true"',
+    '进入纯净壁纸后网格层应设置 aria-hidden="true"',
   );
   t.assert(
     await t.page.getByTestId('workspace-grid-layer').evaluate((el) => el.hasAttribute('inert')),
-    '进入专注模式后网格层应设置 inert 属性',
+    '进入纯净壁纸后网格层应设置 inert 属性',
   );
-  t.assert((await t.page.getByText('1 / 2').count()) === 0, '专注模式下 PageIndicator 应隐藏');
+  t.assert((await t.page.getByText('1 / 2').count()) === 0, '纯净壁纸下 PageIndicator 应隐藏');
   t.assert(
     (await t.page.getByTestId('focus-glance-bar').count()) === 0,
-    '专注模式下 FocusGlanceBar 应隐藏',
+    '纯净壁纸下 FocusGlanceBar 应隐藏',
+  );
+  const zenPomodoroPill = t.page.getByTestId('pomodoro-toolbar-pill');
+  await zenPomodoroPill.waitFor({ state: 'visible' });
+  t.assert(
+    (await t.page.getByTestId('pomodoro-toolbar-label').textContent())?.trim() === '深度专注',
+    '纯净壁纸下运行中的番茄钟胶囊应保留并显示专注事项',
   );
   t.assert(
-    (await t.page.getByTestId('pomodoro-toolbar-pill').count()) === 0,
-    '专注模式下 pomodoro-toolbar-pill 应隐藏',
+    (await t.page.getByTestId('zen-hero-focus-subtitle').textContent())?.includes('深度专注'),
+    '居中极简时钟下方应显示当前专注事项与倒计时',
   );
   t.assert(
     (await t.page.locator('button[title="Done"]').count()) === 0,
-    '专注模式下编辑模式按钮应隐藏',
+    '纯净壁纸下编辑模式按钮应隐藏',
   );
   t.assert(
-    (await trigger.getAttribute('title')) === '退出专注模式',
-    '专注模式下按钮提示应为「退出专注模式」',
+    (await trigger.getAttribute('title')) === '退出纯净壁纸',
+    '纯净壁纸下按钮提示应为「退出纯净壁纸」',
   );
   const heroText = (await heroClock.textContent())?.trim() ?? '';
   t.assert(/\d{2}:\d{2}/.test(heroText), `居中极简时钟应显示时间，实测: ${heroText}`);
   await t.shot('02-zen-mode-active');
+
+  // 1a. Clicking Pomodoro pill in pure wallpaper mode opens Pomodoro tab without exiting Zen mode
+  await zenPomodoroPill.click();
+  await t.page.getByTestId('productivity-panel-pomodoro').waitFor({ state: 'visible' });
+  await t.page.keyboard.press('Escape');
+  await t.page.getByTestId('productivity-drawer').waitFor({ state: 'hidden' });
+  await heroClock.waitFor({ state: 'visible' });
 
   // 1b. Shortcut guards in Zen mode: /, ArrowRight, ArrowLeft, and Alt+2 must be blocked
   await t.page.keyboard.press('/');
@@ -222,10 +235,10 @@ export default async function zenMode(t) {
   await t.page.keyboard.press('Alt+z');
   await t.page.getByTestId('zen-hero-clock').waitFor({ state: 'hidden' });
 
-  // 6. CommandPalette toggles Zen mode on and off
+  // 6. CommandPalette toggles pure wallpaper mode on and off
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
-  await t.page.getByTestId('command-palette-input').fill('进入专注模式');
+  await t.page.getByTestId('command-palette-input').fill('进入纯净壁纸');
   const zenCmd = t.page.getByTestId('palette-item-command:toggle-zen-mode');
   await zenCmd.waitFor({ state: 'visible' });
   await t.page.keyboard.press('Enter');
@@ -234,7 +247,7 @@ export default async function zenMode(t) {
 
   await t.page.keyboard.press('Control+k');
   await t.page.getByTestId('command-palette').waitFor({ state: 'visible' });
-  await t.page.getByTestId('command-palette-input').fill('退出专注模式');
+  await t.page.getByTestId('command-palette-input').fill('退出纯净壁纸');
   await t.page.getByTestId('palette-item-command:toggle-zen-mode').waitFor({ state: 'visible' });
   await t.page.keyboard.press('Enter');
   await t.page.getByTestId('command-palette').waitFor({ state: 'hidden' });

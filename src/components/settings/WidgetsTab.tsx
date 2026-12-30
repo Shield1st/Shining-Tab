@@ -23,6 +23,12 @@ const SHORT_BREAK_OPTIONS = [
   { id: '15', name: '15 分钟' },
 ] as const;
 
+const LONG_BREAK_OPTIONS = [
+  { id: '15', name: '15 分钟' },
+  { id: '20', name: '20 分钟' },
+  { id: '30', name: '30 分钟' },
+] as const;
+
 const CALENDAR_WEEK_START_OPTIONS = [
   { id: 'monday', name: '周一' },
   { id: 'sunday', name: '周日' },
@@ -275,6 +281,18 @@ export function WidgetsTab() {
           />
         </SettingsBlock>
 
+        <SettingsBlock label="长休时长">
+          <SegmentedControl
+            value={String(pomodoro.longBreakMinutes)}
+            options={LONG_BREAK_OPTIONS}
+            onChange={(value) =>
+              setWidgetSettings({ pomodoro: { longBreakMinutes: Number(value) } })
+            }
+            testIdPrefix="pomodoro-long-break-minutes"
+            ariaLabel="长休时长"
+          />
+        </SettingsBlock>
+
         <SettingsRow
           label="极简计时显示"
           htmlFor="pomodoro-calm-mode"
@@ -301,6 +319,9 @@ export function WidgetsTab() {
             />
           }
         />
+        <HintText testId="widgets-focus-glance-hint">
+          开启后在左上角显示今日专注与未完成待办，为空时可一键新建。
+        </HintText>
       </SettingsSection>
     </div>
   );

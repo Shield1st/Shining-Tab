@@ -1457,7 +1457,14 @@ export const useLayoutStore = create<LayoutState>()(
 
       startPomodoroTimer: (nowMs = Date.now()) => {
         const { productivity, widgets } = get();
-        const next = startPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        const started = startPomodoro(productivity.pomodoro, widgets.pomodoro, nowMs);
+        const trimmedDailyFocus = productivity.dailyFocus.trim();
+        const next =
+          started.phase === 'focus' &&
+          started.focusLabel.trim().length === 0 &&
+          trimmedDailyFocus.length > 0
+            ? { ...started, focusLabel: trimmedDailyFocus }
+            : started;
         syncPomodoroAlarm(next.endAt);
         set({ productivity: { ...productivity, pomodoro: next } });
       },

@@ -325,9 +325,11 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
       kind: 'command',
       id: 'command:toggle-zen-mode',
       commandId: 'toggle-zen-mode',
-      title: isZenMode ? '退出专注模式' : '进入专注模式',
+      title: isZenMode ? '退出纯净壁纸' : '进入纯净壁纸',
       subtitle: '隐藏组件，仅保留壁纸与极简时钟',
       keywords: [
+        '纯净壁纸',
+        '切换纯净壁纸',
         '专注',
         '专注模式',
         '切换专注模式',
@@ -337,6 +339,8 @@ export function getWorkspaceCommands(options: WorkspaceCommandOptions): CommandS
         'zen',
         'focus',
         'minimal',
+        'ambient',
+        'wallpaper',
       ],
     },
     {

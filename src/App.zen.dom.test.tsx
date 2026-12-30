@@ -128,17 +128,20 @@ describe('App Zen mode UI branch', () => {
     vi.restoreAllMocks();
   });
 
-  it('toggles zen-mode-trigger aria-pressed, hides normal toolbar and pomodoro pill, mounts ZenHeroClock, and makes workspace-grid-layer inert', () => {
+  it('toggles zen-mode-trigger aria-pressed, keeps active pomodoro pill visible with focus label, mounts ZenHeroClock, and makes workspace-grid-layer inert', () => {
     render(<App />);
 
     // Initial non-Zen state
     const enterTrigger = screen.getByTestId('zen-mode-trigger');
     expect(enterTrigger.getAttribute('aria-pressed')).toBe('false');
-    expect(enterTrigger.getAttribute('title')).toBe('专注模式');
+    expect(enterTrigger.getAttribute('title')).toBe('纯净壁纸');
     expect(screen.getByTestId('productivity-trigger')).toBeTruthy();
     expect(screen.getByTitle('Edit Layout')).toBeTruthy();
     expect(screen.getByTitle('Settings')).toBeTruthy();
-    expect(screen.getByTestId('pomodoro-toolbar-pill')).toBeTruthy();
+    const initialPill = screen.getByTestId('pomodoro-toolbar-pill');
+    expect(initialPill).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('专注完成今日目标');
+    expect(initialPill.getAttribute('title')).toContain('专注完成今日目标');
     expect(screen.getByTestId('focus-glance-bar')).toBeTruthy();
     expect(screen.queryByTestId('zen-hero-clock')).toBeNull();
 
@@ -148,25 +151,33 @@ describe('App Zen mode UI branch', () => {
     expect(gridLayer.className).toContain('opacity-100');
     expect(gridLayer.className).not.toContain('opacity-0');
 
-    // Enter Zen mode
+    // Enter pure wallpaper mode
     fireEvent.click(enterTrigger);
 
     const exitTrigger = screen.getByTestId('zen-mode-trigger');
     expect(exitTrigger.getAttribute('aria-pressed')).toBe('true');
-    expect(exitTrigger.getAttribute('title')).toBe('退出专注模式');
+    expect(exitTrigger.getAttribute('title')).toBe('退出纯净壁纸');
     expect(screen.queryByTestId('productivity-trigger')).toBeNull();
     expect(screen.queryByTitle('Edit Layout')).toBeNull();
     expect(screen.queryByTitle('Settings')).toBeNull();
-    expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
+    // Active Pomodoro pill stays mounted in pure wallpaper mode
+    const zenPill = screen.getByTestId('pomodoro-toolbar-pill');
+    expect(zenPill).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('专注完成今日目标');
     expect(screen.queryByTestId('focus-glance-bar')).toBeNull();
     expect(screen.getByTestId('zen-hero-clock')).toBeTruthy();
+
+    // Clicking the Pomodoro pill opens ProductivityDrawer without exiting pure wallpaper mode
+    fireEvent.click(zenPill);
+    expect(useLayoutStore.getState().isProductivityOpen).toBe(true);
+    expect(useLayoutStore.getState().isZenMode).toBe(true);
 
     expect(gridLayer.getAttribute('aria-hidden')).toBe('true');
     expect(gridLayer.hasAttribute('inert')).toBe(true);
     expect(gridLayer.className).toContain('opacity-0');
     expect(gridLayer.className).toContain('pointer-events-none');
 
-    // Exit Zen mode
+    // Exit pure wallpaper mode
     fireEvent.click(exitTrigger);
 
     const restoredTrigger = screen.getByTestId('zen-mode-trigger');
@@ -182,5 +193,41 @@ describe('App Zen mode UI branch', () => {
     expect(gridLayer.hasAttribute('inert')).toBe(false);
     expect(gridLayer.className).toContain('opacity-100');
     expect(gridLayer.className).not.toContain('opacity-0');
+  });
+
+  it('keeps pomodoro-toolbar-pill hidden in pure wallpaper mode when pomodoro is idle and prefers explicit focusLabel', () => {
+    useLayoutStore.setState((state) => ({
+      isZenMode: true,
+      productivity: {
+        ...state.productivity,
+        dailyFocus: '今日目标',
+        pomodoro: {
+          ...state.productivity.pomodoro,
+          status: 'idle',
+          endAt: null,
+          focusLabel: '',
+        },
+      },
+    }));
+
+    const { rerender } = render(<App />);
+    expect(screen.queryByTestId('pomodoro-toolbar-pill')).toBeNull();
+
+    useLayoutStore.setState((state) => ({
+      productivity: {
+        ...state.productivity,
+        pomodoro: {
+          ...state.productivity.pomodoro,
+          status: 'paused',
+          focusLabel: '  深度代码评审  ',
+        },
+      },
+    }));
+    rerender(<App />);
+
+    const pausedPill = screen.getByTestId('pomodoro-toolbar-pill');
+    expect(pausedPill.getAttribute('data-status')).toBe('paused');
+    expect(screen.getByTestId('pomodoro-toolbar-label').textContent).toBe('深度代码评审');
+    expect(pausedPill.getAttribute('title')).toContain('深度代码评审');
   });
 });
